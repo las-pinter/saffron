@@ -74,13 +74,39 @@ Settings, all optional, as environment variables (see `compose.yaml`):
 | `SAFFRON_BIND` | `127.0.0.1:8640` (`0.0.0.0:8640` in the image) | Listen address. |
 | `SAFFRON_DATA_DIR` | `data` (`/data` in the image) | Database directory. |
 | `SAFFRON_TIMEZONE` | `Europe/Helsinki` | The installation's IANA time zone: the daily fund price refresh falls due here after 20:00, and a hand-entered price counts towards this zone's calendar day. |
+| `SAFFRON_BACKUP_DIR` | `backups` inside the data directory | Where the nightly copies are written. |
 
 ### Backups
 
-Back up the whole data directory. Besides the database, it holds `secret.key`,
-the key that encrypts stored secrets such as two-factor seeds. Keep the two
-together: Saffron refuses to start when the database holds such secrets but
-`secret.key` is missing or is not the key that sealed them.
+Saffron copies its database every day at 03:00 in `SAFFRON_TIMEZONE`, the first
+tick after that hour, into `saffron-YYYY-MM-DD.db` under the backup directory.
+The copy is SQLite's `VACUUM INTO`, a consistent snapshot taken while the server
+keeps running. The newest thirty copies are kept, each with a copy of
+`secret.key` named for its day (`secret-YYYY-MM-DD.key`), so an older copy keeps
+the key that sealed it even after the key is replaced.
+
+Back up the whole data directory as well. Besides the database, it holds
+`secret.key`, the key that encrypts stored secrets such as two-factor seeds.
+Keep the two together: Saffron refuses to start when the database holds such
+secrets but `secret.key` is missing or is not the key that sealed them. A
+database copy alone does not reveal a sealed secret.
+
+To restore, stop the server and delete `saffron.db-wal` and `saffron.db-shm`
+first: a `-wal` left by a crash would otherwise replay old pages over the
+restored file. Then copy `saffron-YYYY-MM-DD.db` over `<data dir>/saffron.db`, copy the
+matching `secret-YYYY-MM-DD.key` over `<data dir>/secret.key`, and start the
+server.
+
+```sh
+rm -f data/saffron.db-wal data/saffron.db-shm
+cp data/backups/saffron-2026-11-28.db data/saffron.db
+install -m 600 data/backups/secret-2026-11-28.key data/secret.key
+```
+
+These paths assume a host run with `SAFFRON_DATA_DIR=data`. In the compose
+deployment the data lives in the `saffron-data` volume: run the same steps in a
+helper container that mounts it, or copy through `docker cp` and give the files
+the container's user (uid 65532).
 
 ## Development
 

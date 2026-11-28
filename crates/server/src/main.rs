@@ -82,9 +82,17 @@ async fn serve(addr: SocketAddr) -> anyhow::Result<()> {
         .unwrap_or_else(|_| saffron_server::state::DEFAULT_TIMEZONE.to_owned());
     let timezone = jiff::tz::TimeZone::get(&timezone_name)
         .with_context(|| format!("SAFFRON_TIMEZONE is not a known time zone: {timezone_name}"))?;
+    let backup_dir = std::env::var_os("SAFFRON_BACKUP_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(
+            || data_dir.join(saffron_server::backup::BACKUP_DIR),
+            PathBuf::from,
+        );
     let state = AppState::new(pool.clone(), origin, Clock::system(), secrets, market)
         .with_timezone(timezone)
-        .with_trusted_proxies(trusted_proxies);
+        .with_trusted_proxies(trusted_proxies)
+        .with_backup_dir(backup_dir)
+        .with_key_file(key_file);
     if state.webauthn.is_none() {
         tracing::warn!(
             origin = %state.origin.as_str(),
@@ -93,6 +101,7 @@ async fn serve(addr: SocketAddr) -> anyhow::Result<()> {
     }
     announce_setup(&state).await?;
     saffron_server::refresh::spawn(state.clone());
+    saffron_server::backup::spawn(state.clone());
     tracing::info!(%addr, origin = %state.origin.as_str(), "saffron listening");
 
     let app = saffron_server::app(state).into_make_service_with_connect_info::<SocketAddr>();

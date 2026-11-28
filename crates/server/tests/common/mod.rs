@@ -59,8 +59,18 @@ impl TestApp {
         Self::build(LOCAL_ORIGIN, "", yahoo_url).await
     }
 
+    /// An app over the database file at `path`, for tests that read the file.
+    pub async fn with_database(path: &std::path::Path) -> Self {
+        let pool = saffron_db::open(path).await.expect("database");
+        Self::with_pool(pool, LOCAL_ORIGIN, "", NO_YAHOO)
+    }
+
     async fn build(origin: &str, proxies: &str, yahoo_url: &str) -> Self {
         let pool = saffron_db::open_in_memory().await.expect("database");
+        Self::with_pool(pool, origin, proxies, yahoo_url)
+    }
+
+    fn with_pool(pool: sqlx::SqlitePool, origin: &str, proxies: &str, yahoo_url: &str) -> Self {
         let now = Arc::new(Mutex::new(
             "2026-11-25T12:00:00Z"
                 .parse::<Timestamp>()

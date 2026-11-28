@@ -25,8 +25,12 @@ services:
       # SAFFRON_TRUSTED_PROXIES: "172.16.0.0/12"
       #
       # The installation's time zone: the daily fund price refresh falls due here
-      # after 20:00.
+      # after 20:00, and the nightly database backup after 03:00.
       # SAFFRON_TIMEZONE: "Europe/Helsinki"
+      #
+      # Where the nightly copies go; the default is `backups` inside /data, which
+      # the volume already keeps.
+      # SAFFRON_BACKUP_DIR: "/data/backups"
     volumes:
       - saffron-data:/data
     read_only: true

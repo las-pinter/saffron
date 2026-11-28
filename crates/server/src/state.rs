@@ -1,6 +1,6 @@
 //! State shared by every request.
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use jiff::tz::TimeZone;
 use saffron_market::Providers;
@@ -46,6 +46,10 @@ pub struct AppState {
     pub market: Arc<Providers>,
     /// The time zone of scheduled jobs such as the daily fund refresh.
     pub timezone: TimeZone,
+    /// Where nightly backups are written; `None` turns backups off.
+    pub backup_dir: Option<PathBuf>,
+    /// The secret key file, copied beside each backup; `None` disables the copy.
+    pub key_file: Option<PathBuf>,
     /// Held while a book write reads the portfolio, checks it, and stores the row,
     /// so two overlapping writes cannot both pass the check and break the book.
     pub book_writes: Arc<Mutex<()>>,
@@ -81,8 +85,24 @@ impl AppState {
             sign_in_queue: Arc::new(Semaphore::new(MAX_QUEUED_SIGN_INS)),
             market: Arc::new(market),
             timezone: TimeZone::get(DEFAULT_TIMEZONE).unwrap_or(TimeZone::UTC),
+            backup_dir: None,
+            key_file: None,
             book_writes: Arc::new(Mutex::new(())),
         }
+    }
+
+    /// Writes nightly backups to `directory`.
+    #[must_use]
+    pub fn with_backup_dir(mut self, directory: PathBuf) -> Self {
+        self.backup_dir = Some(directory);
+        self
+    }
+
+    /// Copies the secret key at `path` beside each backup.
+    #[must_use]
+    pub fn with_key_file(mut self, path: PathBuf) -> Self {
+        self.key_file = Some(path);
+        self
     }
 
     /// Runs scheduled jobs in `timezone`.
