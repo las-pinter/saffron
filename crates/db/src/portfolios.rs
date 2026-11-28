@@ -131,6 +131,31 @@ macro_rules! select_access {
     };
 }
 
+/// A portfolio row without a role: id, owner, name, currency, created, archived,
+/// benchmark.
+type PortfolioRow = (
+    i64,
+    i64,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<i64>,
+);
+
+fn portfolio_of(row: PortfolioRow) -> Portfolio {
+    let (id, owner_id, name, base_currency, created_at, archived_at, benchmark_instrument_id) = row;
+    Portfolio {
+        id,
+        owner_id,
+        name,
+        base_currency,
+        created_at,
+        archived_at,
+        benchmark_instrument_id,
+    }
+}
+
 type AccessRow = (
     i64,
     i64,
@@ -192,6 +217,19 @@ pub async fn create(
     .bind(time::to_text(now))
     .fetch_one(pool)
     .await
+}
+
+/// Portfolio `id`, without any user's role on it; `None` when it does not exist.
+pub async fn get(pool: &SqlitePool, id: i64) -> Result<Option<Portfolio>, sqlx::Error> {
+    let row: Option<PortfolioRow> = sqlx::query_as(
+        "SELECT id, owner_id, name, base_currency, created_at, archived_at,
+                    benchmark_instrument_id
+             FROM portfolios WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(portfolio_of))
 }
 
 /// Portfolio `portfolio_id` with the role of `user_id` on it; `None` when the user

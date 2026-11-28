@@ -53,6 +53,9 @@ pub struct AppState {
     /// Held while a book write reads the portfolio, checks it, and stores the row,
     /// so two overlapping writes cannot both pass the check and break the book.
     pub book_writes: Arc<Mutex<()>>,
+    /// Held while a pass checks a rule's cooldown and inserts the alert, so two
+    /// passes cannot both clear the same cooldown.
+    pub alert_runs: Arc<Mutex<()>>,
 }
 
 /// The time zone of scheduled jobs unless `SAFFRON_TIMEZONE` names another.
@@ -88,6 +91,7 @@ impl AppState {
             backup_dir: None,
             key_file: None,
             book_writes: Arc::new(Mutex::new(())),
+            alert_runs: Arc::new(Mutex::new(())),
         }
     }
 

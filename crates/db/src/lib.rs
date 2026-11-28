@@ -2,6 +2,7 @@
 //! encodings shared by every query.
 
 pub mod accounts;
+pub mod alerts;
 pub mod audit;
 pub mod decimal;
 pub mod fx;

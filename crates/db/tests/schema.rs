@@ -86,6 +86,44 @@ async fn insert_transaction(
     .await
 }
 
+async fn insert_rule(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    kind: &str,
+    instrument_id: Option<i64>,
+    threshold: Option<&str>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO alert_rules
+             (portfolio_id, kind, instrument_id, threshold, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(portfolio_id)
+    .bind(kind)
+    .bind(instrument_id)
+    .bind(threshold)
+    .bind(NOW)
+    .bind(NOW)
+    .fetch_one(pool)
+    .await
+}
+
+async fn insert_alert(
+    pool: &SqlitePool,
+    rule_id: i64,
+    portfolio_id: i64,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO alerts (rule_id, portfolio_id, value, fired_at)
+         VALUES (?, ?, '1', ?) RETURNING id",
+    )
+    .bind(rule_id)
+    .bind(portfolio_id)
+    .bind(NOW)
+    .fetch_one(pool)
+    .await
+}
+
 /// A portfolio with one book-entry account, ready for transactions.
 async fn account_fixture(pool: &SqlitePool) -> i64 {
     let user = insert_user(pool, "owner").await;
@@ -118,6 +156,8 @@ async fn migrations_create_every_table() {
         tables,
         [
             "accounts",
+            "alert_rules",
+            "alerts",
             "audit_log",
             "fx_rates",
             "instrument_listings",
@@ -377,6 +417,65 @@ async fn an_instrument_has_at_most_one_primary_listing() {
     let result: Result<i64, _> = insert_primary("NOKIA.ST").await;
 
     assert!(is_constraint_violation(&result), "result: {result:?}");
+}
+
+#[tokio::test]
+async fn an_alert_rule_checks_its_instrument_and_threshold() {
+    let pool = db().await;
+    let user = insert_user(&pool, "owner").await;
+    let portfolio = insert_portfolio(&pool, user).await.expect("portfolio");
+    let instrument = insert_instrument(&pool, "FI0000000001").await;
+
+    // A price rule needs its instrument and its threshold; a portfolio rule takes
+    // neither, and a stale-price rule takes no threshold.
+    for (kind, instrument_id, threshold) in [
+        ("price_above", None, Some("10")),
+        ("price_above", Some(instrument), None),
+        ("drawdown", Some(instrument), Some("10")),
+        ("stale_price", None, Some("3")),
+    ] {
+        let result = insert_rule(&pool, portfolio, kind, instrument_id, threshold).await;
+        assert!(
+            is_constraint_violation(&result),
+            "{kind} {instrument_id:?} {threshold:?} was accepted"
+        );
+    }
+
+    for (kind, instrument_id, threshold) in [
+        ("price_above", Some(instrument), Some("10")),
+        ("drawdown", None, Some("10")),
+        ("stale_price", None, None),
+    ] {
+        assert!(
+            insert_rule(&pool, portfolio, kind, instrument_id, threshold)
+                .await
+                .is_ok(),
+            "{kind} {instrument_id:?} {threshold:?} was refused"
+        );
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_rule_deletes_its_alerts() {
+    let pool = db().await;
+    let user = insert_user(&pool, "owner").await;
+    let portfolio = insert_portfolio(&pool, user).await.expect("portfolio");
+    let rule = insert_rule(&pool, portfolio, "drawdown", None, Some("10"))
+        .await
+        .expect("rule");
+    insert_alert(&pool, rule, portfolio).await.expect("alert");
+
+    sqlx::query("DELETE FROM alert_rules WHERE id = ?")
+        .bind(rule)
+        .execute(&pool)
+        .await
+        .expect("delete the rule");
+
+    let alerts: i64 = sqlx::query_scalar("SELECT count(*) FROM alerts")
+        .fetch_one(&pool)
+        .await
+        .expect("count alerts");
+    assert_eq!(alerts, 0);
 }
 
 #[tokio::test]
