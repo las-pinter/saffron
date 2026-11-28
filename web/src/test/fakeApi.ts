@@ -4,6 +4,8 @@ import { vi } from 'vitest'
 export interface Call {
   method: string
   path: string
+  /** The query string with its `?`, or an empty string. */
+  query: string
   body: unknown
 }
 
@@ -28,6 +30,7 @@ export function fakeApi(routes: Routes): Call[] {
       const call: Call = {
         method: (init?.method ?? 'GET').toUpperCase(),
         path: url.pathname.replace(/^\/api/, ''),
+        query: url.search,
         body: init?.body ? JSON.parse(String(init.body)) : undefined,
       }
       calls.push(call)

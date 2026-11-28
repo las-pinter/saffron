@@ -1,0 +1,204 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatMoney } from '@/lib/book'
+import { formatDate, formatPercent, formatPoints, formatShare } from '@/lib/format'
+import { rangeQuery, type Positions } from '@/lib/performance'
+import { ACCOUNT, NOKIA, PORTFOLIO } from '@/test/bookFixtures'
+import { fakeApi } from '@/test/fakeApi'
+import { LAS, signedIn } from '@/test/fixtures'
+import { renderApp } from '@/test/renderApp'
+import { PERFORMANCE, POSITIONS, report } from '@/test/reportFixtures'
+
+/** `text` as a regular expression that matches it literally. */
+function literal(text: string): RegExp {
+  return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+}
+
+beforeEach(() => {
+  window.localStorage.clear()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('OverviewPage', () => {
+  it('shows every figure the report returns', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    // The view remounts once the portfolio arrives, so read the heading after it settles.
+    const worth = within(await screen.findByRole('region', { name: 'Net worth' }))
+    expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument()
+    expect(await worth.findByText(formatMoney(POSITIONS.total, 'EUR'))).toBeInTheDocument()
+    // Today's change and its percent, the TWR, the XIRR, and the benchmark gap.
+    expect(
+      worth.getByText(literal(formatMoney(PERFORMANCE.day_change_value, 'EUR'))),
+    ).toBeInTheDocument()
+    expect(
+      worth.getByText(literal(formatPercent(PERFORMANCE.day_change_percent))),
+    ).toBeInTheDocument()
+    expect(worth.getByText(formatPercent(PERFORMANCE.twr_percent))).toBeInTheDocument()
+    expect(worth.getByText(formatPercent(PERFORMANCE.xirr_percent))).toBeInTheDocument()
+    // The server's XIRR follows the requested range, so the label says so.
+    expect(worth.getByText('XIRR, range')).toBeInTheDocument()
+    expect(worth.getByText(literal(formatPoints('-1.3')))).toBeInTheDocument()
+
+    const holdings = within(await screen.findByRole('region', { name: 'Holdings' }))
+    expect(await holdings.findByRole('link', { name: 'Nokia' })).toHaveAttribute(
+      'href',
+      '/holdings/3',
+    )
+    const row = POSITIONS.positions[0]!
+    expect(holdings.getByText(formatMoney(row.value, POSITIONS.base_currency))).toBeInTheDocument()
+    expect(holdings.getByText(literal(formatPercent(row.day_change_percent)))).toBeInTheDocument()
+    expect(holdings.getByText(formatShare(row.weight_percent))).toBeInTheDocument()
+
+    const allocation = within(await screen.findByRole('region', { name: 'Allocation vs target' }))
+    expect(allocation.getByText('Equities')).toBeInTheDocument()
+    expect(allocation.getByText('Cash and savings')).toBeInTheDocument()
+    expect(allocation.getByText(formatShare('54.5454'))).toBeInTheDocument()
+    expect(allocation.getByText('/ 70%')).toBeInTheDocument()
+    expect(allocation.getByText(/Regions: .*Europe 54\.55.*Global 45\.45/)).toBeInTheDocument()
+  })
+
+  it('shows the value change beside the percent, and the legend', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    const holdings = within(await screen.findByRole('region', { name: 'Holdings' }))
+    const row = POSITIONS.positions[0]!
+    expect(
+      await holdings.findByText(literal(formatMoney(row.day_change_value ?? '0', 'EUR'))),
+    ).toBeInTheDocument()
+    const worth = within(screen.getByRole('region', { name: 'Net worth' }))
+    expect(worth.getByText('Portfolio')).toBeInTheDocument()
+    expect(worth.getByText('Benchmark')).toBeInTheDocument()
+  })
+
+  it('warns about a valuation gap in the range', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/performance': {
+        body: {
+          ...PERFORMANCE,
+          unpriced_instruments: [5],
+          unpriced_currencies: ['USD'],
+        },
+      },
+    })
+    renderApp('/')
+
+    expect(
+      await screen.findByText('One holding has no price and counts as zero.'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('No exchange rate is known for USD, so those values counted as zero.'),
+    ).toBeInTheDocument()
+  })
+
+  it('marks a stale price in the holdings table', async () => {
+    const row = POSITIONS.positions[0]!
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/positions': {
+        body: {
+          ...POSITIONS,
+          positions: [{ ...row, latest_price: { ...NOKIA.latest_price, stale: true } }],
+        },
+      },
+    })
+    renderApp('/')
+
+    const holdings = within(await screen.findByRole('region', { name: 'Holdings' }))
+    expect(await holdings.findByText('stale')).toBeInTheDocument()
+  })
+
+  it('asks for the chosen range', async () => {
+    const calls = fakeApi(report())
+    renderApp('/')
+
+    await userEvent.click(await screen.findByRole('button', { name: '3M' }))
+
+    const asked = calls.filter((call) => call.path === '/portfolios/7/performance').at(-1)
+    expect(asked?.query).toBe(rangeQuery('3M'))
+  })
+
+  it('shows the failure instead of the figures', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/performance': {
+        status: 500,
+        body: { error: 'internal', message: 'the report is unavailable' },
+      },
+    })
+    renderApp('/')
+
+    expect(await screen.findByText('the report is unavailable')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Net worth' })).toBeNull()
+    expect(screen.queryByText('Loading…')).toBeNull()
+  })
+
+  it("shows today's change without a percent when the start was zero", async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/performance': {
+        body: { ...PERFORMANCE, day_change_percent: null },
+      },
+    })
+    renderApp('/')
+
+    const worth = within(await screen.findByRole('region', { name: 'Net worth' }))
+    expect(
+      await worth.findByText(
+        new RegExp(`▲ .*${formatMoney(PERFORMANCE.day_change_value ?? '0', 'EUR')} today`),
+      ),
+    ).toBeInTheDocument()
+    expect(worth.queryByText(/—.*today/)).toBeNull()
+  })
+
+  it('starts a fresh view when another portfolio is chosen', async () => {
+    const cottage = { ...PORTFOLIO, id: 8, name: 'Cottage' }
+    const other: Positions = {
+      ...POSITIONS,
+      total: '250',
+      positions: [],
+      unpriced_instruments: [],
+    }
+    const calls = fakeApi({
+      ...report(),
+      'GET /portfolios': { body: [PORTFOLIO, cottage] },
+      'GET /portfolios/8/performance': { body: PERFORMANCE },
+      'GET /portfolios/8/positions': { body: other },
+      'GET /portfolios/8/accounts': { body: [ACCOUNT] },
+    })
+    renderApp('/')
+
+    expect(await screen.findByText(formatMoney(POSITIONS.total, 'EUR'))).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: '3M' }))
+    await userEvent.click(await screen.findByRole('button', { name: /Cottage/ }))
+
+    expect(await screen.findByText(formatMoney(other.total, 'EUR'))).toBeInTheDocument()
+    expect(screen.queryByText(formatMoney(POSITIONS.total, 'EUR'))).toBeNull()
+    // The range is per view, so the new portfolio starts on the default range.
+    const asked = calls.filter((call) => call.path === '/portfolios/8/performance').at(-1)
+    expect(asked?.query).toBe(rangeQuery('YTD'))
+  })
+
+  it('offers to create a portfolio when there is none', async () => {
+    fakeApi({ 'GET /auth/state': signedIn(LAS), 'GET /portfolios': { body: [] } })
+    renderApp('/')
+
+    expect(await screen.findByRole('region', { name: 'Create a portfolio' })).toBeInTheDocument()
+  })
+
+  it('dates the subtitle with the report day', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    expect(
+      await screen.findByText(`Household · valued at the ${formatDate(POSITIONS.as_of)} close`),
+    ).toBeInTheDocument()
+  })
+})

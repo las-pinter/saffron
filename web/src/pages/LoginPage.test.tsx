@@ -14,6 +14,7 @@ describe('LoginPage', () => {
     const calls = fakeApi({
       'GET /auth/state': signedIn(null),
       'POST /auth/login': { body: { user: LAS } },
+      'GET /portfolios': { body: [] },
     })
     renderApp('/login')
 
@@ -21,9 +22,7 @@ describe('LoginPage', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
-    expect(
-      await screen.findByRole('heading', { name: 'Saffron is being built' }),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
     expect(calls.filter((call) => call.path === '/auth/login').at(-1)?.body).toEqual({
       username: 'las',
       password: 'correct horse battery',

@@ -1,0 +1,236 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatMoney, formatQuantity } from '@/lib/book'
+import { formatDate, formatShare } from '@/lib/format'
+import { rangeQuery } from '@/lib/performance'
+import { ACCOUNT, BUY, DIVIDEND, PORTFOLIO, STATE } from '@/test/bookFixtures'
+import { fakeApi } from '@/test/fakeApi'
+import { renderApp } from '@/test/renderApp'
+import { POSITIONS, report } from '@/test/reportFixtures'
+
+beforeEach(() => {
+  window.localStorage.clear()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('HoldingPage', () => {
+  it('shows the price, the lots, and the position figures', async () => {
+    fakeApi(report())
+    renderApp('/holdings/3')
+
+    expect(await screen.findByRole('heading', { name: 'Nokia' })).toBeInTheDocument()
+    expect(screen.getByText(formatMoney('60', 'EUR'))).toBeInTheDocument()
+
+    const lots = within(await screen.findByRole('region', { name: 'Purchase lots' }))
+    expect(await lots.findByText(formatDate('2026-11-20'))).toBeInTheDocument()
+    expect(lots.getByText(formatQuantity('10'))).toBeInTheDocument()
+    expect(lots.getByText(formatMoney('50', 'EUR'))).toBeInTheDocument()
+
+    const row = POSITIONS.positions[0]!
+    const stats = within(await screen.findByRole('region', { name: 'Your position' }))
+    expect(stats.getByText(formatMoney(row.value, POSITIONS.base_currency))).toBeInTheDocument()
+    expect(stats.getByText(formatShare(row.weight_percent))).toBeInTheDocument()
+    expect(stats.getByText(/▲ .*100\.00/)).toBeInTheDocument()
+  })
+
+  it('draws the price with the buys marked', async () => {
+    fakeApi(report())
+    renderApp('/holdings/3')
+
+    const price = within(await screen.findByRole('region', { name: 'Price' }))
+    expect(
+      await price.findByRole('img', { name: /Nokia price from .* 1 buy marker$/ }),
+    ).toBeVisible()
+    expect(price.getByText(`Your average cost ${formatMoney('50', 'EUR')}`)).toBeInTheDocument()
+    expect(price.getByText('Buys')).toBeInTheDocument()
+  })
+
+  it('lists only the instrument transactions', async () => {
+    fakeApi(report())
+    renderApp('/holdings/3')
+
+    const transactions = within(await screen.findByRole('region', { name: 'Transactions' }))
+    expect(await transactions.findByText('Buy')).toBeInTheDocument()
+    expect(transactions.getByText('Dividend')).toBeInTheDocument()
+    // The fee names no instrument, so it does not belong here.
+    expect(transactions.queryByText('Fee')).toBeNull()
+  })
+
+  it('quotes the unrealised gain in the account currency, not the price currency', async () => {
+    const row = POSITIONS.positions[0]!
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/positions': {
+        body: {
+          ...POSITIONS,
+          positions: [
+            {
+              ...row,
+              instrument_currency: 'USD',
+              account_currency: 'USD',
+              unrealised: '35',
+            },
+          ],
+        },
+      },
+    })
+    renderApp('/holdings/3')
+
+    const stats = within(await screen.findByRole('region', { name: 'Your position' }))
+    expect(await stats.findByText(/▲ .*35\.00/)).toBeInTheDocument()
+    expect(stats.queryByText(formatMoney('35', 'EUR'))).toBeNull()
+  })
+
+  it('shows the lots and says the price is unknown when the holding is unpriced', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/positions': {
+        body: { ...POSITIONS, positions: [], unpriced_instruments: [3] },
+      },
+    })
+    renderApp('/holdings/3')
+
+    const lots = within(await screen.findByRole('region', { name: 'Purchase lots' }))
+    expect(await lots.findByText(formatMoney('50', 'EUR'))).toBeInTheDocument()
+    const stats = within(await screen.findByRole('region', { name: 'Your position' }))
+    expect(stats.getByText('Held, but no price is known yet.')).toBeInTheDocument()
+  })
+
+  it('draws the average-cost line in the price currency, the lots in the account currency', async () => {
+    const row = POSITIONS.positions[0]!
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/positions': {
+        body: {
+          ...POSITIONS,
+          positions: [{ ...row, average_cost: '50', average_cost_instrument: '45' }],
+        },
+      },
+    })
+    renderApp('/holdings/3')
+
+    const price = within(await screen.findByRole('region', { name: 'Price' }))
+    expect(
+      await price.findByText(`Your average cost ${formatMoney('45', 'EUR')}`),
+    ).toBeInTheDocument()
+    const lots = within(await screen.findByRole('region', { name: 'Purchase lots' }))
+    expect(
+      lots.getByText(`Average cost ${formatMoney('50', 'EUR')} · 10 units`),
+    ).toBeInTheDocument()
+  })
+
+  it('says the rate is unknown when no exchange rate is known', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/positions': {
+        body: { ...POSITIONS, positions: [], unpriced_currencies: ['EUR'] },
+      },
+    })
+    renderApp('/holdings/3')
+
+    const stats = within(await screen.findByRole('region', { name: 'Your position' }))
+    expect(stats.getByText('Held, but no exchange rate is known yet.')).toBeInTheDocument()
+  })
+
+  it('does not blame a rate gap in another currency', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/positions': {
+        body: { ...POSITIONS, positions: [], unpriced_currencies: ['USD'] },
+      },
+    })
+    renderApp('/holdings/3')
+
+    const stats = within(await screen.findByRole('region', { name: 'Your position' }))
+    expect(stats.getByText('Held, but no price is known yet.')).toBeInTheDocument()
+  })
+
+  it('warns when an account holding the instrument could not be valued', async () => {
+    const second = { ...STATE, account_id: 12 }
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/holdings': { body: [STATE, second] },
+    })
+    renderApp('/holdings/3')
+
+    const stats = within(await screen.findByRole('region', { name: 'Your position' }))
+    expect(
+      stats.getByText("One account's holding is left out of the valuation."),
+    ).toBeInTheDocument()
+  })
+
+  it('counts one buy marker per day', async () => {
+    const secondBuy = { ...BUY, id: 23 }
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/transactions': { body: [BUY, secondBuy, DIVIDEND] },
+    })
+    renderApp('/holdings/3')
+
+    const price = within(await screen.findByRole('region', { name: 'Price' }))
+    expect(await price.findByRole('img', { name: /1 buy marker$/ })).toBeInTheDocument()
+  })
+
+  it('asks for the whole history when All is chosen', async () => {
+    const calls = fakeApi(report())
+    renderApp('/holdings/3')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'All' }))
+
+    const asked = calls.filter((call) => call.path === '/instruments/3/prices').at(-1)
+    expect(asked?.query).toBe('?from=0001-01-01')
+  })
+
+  it('starts on the default range when another portfolio is chosen', async () => {
+    const cottage = { ...PORTFOLIO, id: 8, name: 'Cottage' }
+    const calls = fakeApi({
+      ...report(),
+      'GET /portfolios': { body: [PORTFOLIO, cottage] },
+      'GET /portfolios/8/holdings': { body: [STATE] },
+      'GET /portfolios/8/transactions': { body: [BUY] },
+      'GET /portfolios/8/positions': { body: POSITIONS },
+      'GET /portfolios/8/accounts': { body: [ACCOUNT] },
+    })
+    renderApp('/holdings/3')
+
+    await screen.findByRole('heading', { name: 'Nokia' })
+    await userEvent.click(screen.getByRole('button', { name: '3M' }))
+    await userEvent.click(await screen.findByRole('button', { name: /Cottage/ }))
+
+    await waitFor(() => {
+      const asked = calls.filter((call) => call.path === '/instruments/3/prices').at(-1)
+      expect(asked?.query).toBe(rangeQuery('1Y'))
+    })
+  })
+
+  it('shows the failure when the portfolio list cannot be read', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios': {
+        status: 500,
+        body: { error: 'internal', message: 'the portfolios are unavailable' },
+      },
+    })
+    renderApp('/holdings/3')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('the portfolios are unavailable')
+  })
+
+  it('shows the failure when the instrument cannot be read', async () => {
+    fakeApi({
+      ...report(),
+      'GET /instruments/3': {
+        status: 500,
+        body: { error: 'internal', message: 'the instrument is unavailable' },
+      },
+    })
+    renderApp('/holdings/3')
+
+    expect(await screen.findByText('the instrument is unavailable')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Purchase lots' })).toBeNull()
+  })
+})

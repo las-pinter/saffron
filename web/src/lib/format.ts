@@ -1,5 +1,47 @@
 /** Dates as the interface shows them, through Intl so every locale works. */
 
+/** Today's date in the browser's own time zone, as YYYY-MM-DD. */
+export function todayIso(): string {
+  const now = new Date()
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
+  return local.toISOString().slice(0, 10)
+}
+
+/** A decimal text as a percentage, signed unless zero. */
+export function formatPercent(text: string | null | undefined, digits = 2): string {
+  if (text === null || text === undefined || text === '') return '—'
+  const value = Number(text)
+  if (!Number.isFinite(value)) return text
+  return new Intl.NumberFormat(undefined, {
+    style: 'percent',
+    maximumFractionDigits: digits,
+    signDisplay: 'exceptZero',
+  }).format(value / 100)
+}
+
+/** A decimal text as a difference in percentage points, signed unless zero. */
+export function formatPoints(text: string | null | undefined, digits = 2): string {
+  if (text === null || text === undefined || text === '') return '—'
+  const value = Number(text)
+  if (!Number.isFinite(value)) return text
+  const number = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: digits,
+    signDisplay: 'exceptZero',
+  }).format(value)
+  return `${number} pp`
+}
+
+/** A decimal text as a share, without a sign. */
+export function formatShare(text: string | null | undefined, digits = 2): string {
+  if (text === null || text === undefined || text === '') return '—'
+  const value = Number(text)
+  if (!Number.isFinite(value)) return text
+  return new Intl.NumberFormat(undefined, {
+    style: 'percent',
+    maximumFractionDigits: digits,
+  }).format(value / 100)
+}
+
 /** A calendar day (YYYY-MM-DD) in the interface's locale. */
 export function formatDate(day: string): string {
   const [year = Number.NaN, month = Number.NaN, date = Number.NaN] = day.split('-').map(Number)

@@ -44,7 +44,7 @@ export const NOKIA: Instrument = {
   listings: [],
   latest_price: {
     date: '2026-11-27',
-    close: '4.50',
+    close: '60',
     currency: 'EUR',
     source: 'yahoo',
     as_of: '2026-11-27T16:30:00Z',
@@ -60,7 +60,7 @@ export const BUY: Transaction = {
   kind: 'buy',
   date: '2026-11-20',
   quantity: '10',
-  price: '4.00',
+  price: '50',
   amount: null,
   fee: '0',
   currency: 'EUR',
@@ -89,7 +89,13 @@ export const STATE: AccountHoldings = {
   cash: '0',
   realized: '0',
   holdings: [
-    { instrument_id: 3, quantity: '10', cost_basis: '40', average_cost: '4.00', lots: [] },
+    {
+      instrument_id: 3,
+      quantity: '10',
+      cost_basis: '500',
+      average_cost: '50',
+      lots: [{ acquired: '2026-11-20', quantity: '10', unit_cost: '50' }],
+    },
   ],
 }
 

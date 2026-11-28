@@ -6,16 +6,13 @@ mod common;
 use axum::http::{Method, StatusCode};
 use common::{
     TestApp, book_steps,
+    market_steps::{add_fx, add_prices},
     portfolio_steps::{household, portfolio, share},
 };
 use jiff::Timestamp;
 use rust_decimal::Decimal;
 use saffron_core::instrument::InstrumentKind;
-use saffron_db::{
-    fx::{self, FxRate},
-    instruments::{self, NewInstrument, NewListing},
-    prices::{self, Price},
-};
+use saffron_db::instruments::{self, NewInstrument, NewListing};
 use serde_json::{Value, json};
 
 const CLOCK_DAY: &str = "2026-11-25";
@@ -77,41 +74,6 @@ async fn fixture() -> Fixture {
         account,
         stock,
     }
-}
-
-async fn add_prices(app: &TestApp, instrument: i64, currency: &str, closes: &[(&str, &str)]) {
-    let at = "2026-01-01T00:00:00Z"
-        .parse::<Timestamp>()
-        .expect("timestamp");
-    for (date, close) in closes {
-        let stored = prices::record(
-            &app.state.pool,
-            &Price {
-                instrument_id: instrument,
-                date: date.parse().expect("date"),
-                close: close.parse().expect("decimal"),
-                currency: currency.to_owned(),
-                source: "test".to_owned(),
-                as_of: at,
-                checked_at: at,
-            },
-        )
-        .await
-        .expect("price");
-        assert!(stored, "a test price is stored");
-    }
-}
-
-async fn add_fx(app: &TestApp, rates: &[(&str, &str)]) {
-    let entries: Vec<FxRate> = rates
-        .iter()
-        .map(|(date, per_eur)| FxRate {
-            date: date.parse().expect("date"),
-            currency: "USD".to_owned(),
-            per_eur: per_eur.parse().expect("decimal"),
-        })
-        .collect();
-    fx::upsert(&app.state.pool, &entries).await.expect("rates");
 }
 
 async fn instrument_with_isin(
@@ -258,6 +220,39 @@ async fn reports_the_value_series_and_returns() {
     );
     assert_eq!(view["unpriced_instruments"], json!([]));
     assert_eq!(view["unpriced_currencies"], json!([]));
+
+    // The last day rose from 1000 to 1050 when the price reached 55.
+    let rising = performance(&f, "?from=2026-01-05&to=2026-01-20").await;
+    assert_eq!(rising["day_change_value"], json!("50"));
+    assert!(
+        near(&rising["day_change_percent"], "5"),
+        "{:?}",
+        rising["day_change_percent"]
+    );
+    let single = performance(&f, "?from=2026-02-10&to=2026-02-10").await;
+    assert_eq!(single["day_change_value"], json!(null));
+    assert_eq!(single["day_change_percent"], json!(null));
+}
+
+#[tokio::test]
+async fn a_deposit_is_not_a_gain() {
+    let f = fixture().await;
+    // 100 more euros on the last day of the range; the price does not move.
+    book_steps::record(
+        &f.app,
+        &f.cookie,
+        &f.portfolio,
+        book_steps::deposit(f.account, "2026-02-10", "100"),
+    )
+    .await;
+
+    let view = performance(&f, "?from=2026-02-09&to=2026-02-10").await;
+    assert_eq!(view["day_change_value"], json!("0"));
+    assert!(
+        near(&view["day_change_percent"], "0"),
+        "{:?}",
+        view["day_change_percent"]
+    );
 }
 
 #[tokio::test]
@@ -490,7 +485,7 @@ async fn a_usd_account_is_valued_at_the_ecb_rate() {
         book_steps::deposit(account, "2026-01-02", "500"),
     )
     .await;
-    add_fx(&app, &[("2026-01-02", "1.10")]).await;
+    add_fx(&app, "USD", &[("2026-01-02", "1.10")]).await;
     let f = Fixture {
         app,
         cookie,

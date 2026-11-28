@@ -12,6 +12,7 @@ pub mod imports;
 pub mod instruments;
 pub mod performance;
 pub mod portfolios;
+pub mod positions;
 pub mod prices;
 pub mod refresh;
 pub mod request;

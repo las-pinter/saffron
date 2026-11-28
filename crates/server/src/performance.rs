@@ -82,6 +82,10 @@ pub struct PerformanceView {
     pub twr_percent: Option<String>,
     /// The money-weighted return (XIRR), in percent.
     pub xirr_percent: Option<String>,
+    /// The value change of the last day against the one before, in the base currency.
+    pub day_change_value: Option<String>,
+    /// That change in percent.
+    pub day_change_percent: Option<String>,
     /// The benchmark's return over the range, in percent.
     pub benchmark_percent: Option<String>,
     /// The benchmark series, 100 at the range's start.
@@ -201,7 +205,7 @@ pub async fn show(
 }
 
 /// Values `portfolio` over `from` to `to`, and reports which benchmark it used.
-async fn report_of(
+pub(crate) async fn report_of(
     state: &AppState,
     portfolio: &saffron_db::portfolios::Portfolio,
     stored: Vec<transactions::Transaction>,
@@ -358,6 +362,10 @@ fn view(
             .collect(),
         twr_percent: report.twr_percent.map(decimal::to_text),
         xirr_percent: report.xirr_percent.map(decimal::to_text),
+        day_change_value: day_change(report).map(|(value, _)| decimal::to_text(value)),
+        day_change_percent: day_change(report)
+            .and_then(|(_, percent)| percent)
+            .map(decimal::to_text),
         benchmark_percent: report.benchmark_percent.map(decimal::to_text),
         benchmark: benchmark
             .filter(|_| !report.benchmark.is_empty())
@@ -379,6 +387,20 @@ fn view(
         unpriced_instruments: report.unpriced_instruments.clone(),
         unpriced_currencies: report.unpriced_currencies.clone(),
     }
+}
+
+/// The last day's value change against the day before, less that day's external
+/// flow, and the change in percent. A deposit is not a gain.
+fn day_change(
+    report: &performance::Report,
+) -> Option<(rust_decimal::Decimal, Option<rust_decimal::Decimal>)> {
+    let [.., before, last] = report.points.as_slice() else {
+        return None;
+    };
+    let change = last.value - last.flow - before.value;
+    let percent = (before.value > rust_decimal::Decimal::ZERO)
+        .then(|| change / before.value * rust_decimal::Decimal::from(100));
+    Some((change, percent))
 }
 
 fn shares(shares: &[performance::Share]) -> Vec<ShareView> {

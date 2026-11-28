@@ -24,9 +24,9 @@ describe('HoldingsPage', () => {
     const positions = within(await screen.findByRole('region', { name: 'Positions' }))
     expect(await positions.findByText('Nokia')).toBeInTheDocument()
     expect(positions.getByText('10')).toBeInTheDocument()
-    // Ten units at the latest close of 4.50.
-    expect(positions.getByText(formatMoney('45', 'EUR'))).toBeInTheDocument()
-    expect(positions.getByText(formatMoney('4.50', 'EUR'))).toBeInTheDocument()
+    // Ten units at the latest close of 60.
+    expect(positions.getByText(formatMoney('600', 'EUR'))).toBeInTheDocument()
+    expect(positions.getByText(formatMoney('60', 'EUR'))).toBeInTheDocument()
     expect(positions.getByText(`as of ${formatDate('2026-11-27')}`)).toBeInTheDocument()
     expect(screen.getByText(formatDate('2026-11-20'))).toBeInTheDocument()
   })

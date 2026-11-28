@@ -124,7 +124,7 @@ describe('TransactionsSection', () => {
     // Moving a stored row to another account would reinterpret its amounts.
     expect(await screen.findByLabelText('Account')).toBeDisabled()
     const price = await screen.findByLabelText('Price')
-    expect(price).toHaveValue('4.00')
+    expect(price).toHaveValue('50')
     await userEvent.clear(price)
     await userEvent.type(price, '4.60')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -154,7 +154,7 @@ describe('TransactionsSection', () => {
     await userEvent.click(
       await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
     )
-    expect(await screen.findByLabelText('Price')).toHaveValue('4.00')
+    expect(await screen.findByLabelText('Price')).toHaveValue('50')
 
     await userEvent.click(
       await transactions.findByRole('button', {

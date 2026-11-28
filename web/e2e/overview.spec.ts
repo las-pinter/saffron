@@ -1,0 +1,257 @@
+import { expect, test } from '@playwright/test'
+import { formatMoney, formatQuantity } from '../src/lib/book'
+import { formatDate, formatPercent, formatPoints, formatShare } from '../src/lib/format'
+import { expectNoSeriousViolations, signedIn, stubApi } from './support'
+
+const PORTFOLIO = {
+  id: 9,
+  name: 'Household',
+  base_currency: 'EUR',
+  benchmark_instrument_id: null,
+  role: 'owner',
+  owner: { id: 1, username: 'las', display_name: 'Laszlo' },
+  created_at: '2026-11-20T09:00:00Z',
+  archived_at: null,
+}
+
+const ACCOUNT = {
+  id: 11,
+  name: 'OP book-entry',
+  kind: 'book_entry',
+  currency: 'EUR',
+  institution: 'OP',
+  created_at: '2026-11-20T09:00:00Z',
+  closed_at: null,
+}
+
+const NOKIA = {
+  id: 3,
+  kind: 'stock',
+  name: 'Nokia',
+  isin: 'FI0009000681',
+  currency: 'EUR',
+  asset_class: 'equity',
+  region: 'europe',
+  created_at: '2026-11-20T09:00:00Z',
+  listings: [
+    {
+      provider: 'yahoo',
+      symbol: 'NOKIA.HE',
+      exchange: 'Helsinki',
+      currency: 'EUR',
+      is_primary: true,
+    },
+  ],
+  latest_price: {
+    date: '2026-11-25',
+    close: '60',
+    currency: 'EUR',
+    source: 'yahoo',
+    as_of: '2026-11-25T16:30:00Z',
+    checked_at: '2026-11-25T16:31:00Z',
+    stale: false,
+  },
+}
+
+const BUY = {
+  id: 21,
+  account_id: 11,
+  instrument_id: 3,
+  kind: 'buy',
+  date: '2026-11-20',
+  quantity: '10',
+  price: '50',
+  amount: null,
+  fee: '0',
+  currency: 'EUR',
+  fx_rate: null,
+  note: null,
+}
+
+const DIVIDEND = {
+  id: 22,
+  account_id: 11,
+  instrument_id: 3,
+  kind: 'dividend',
+  date: '2026-11-21',
+  quantity: null,
+  price: null,
+  amount: '12',
+  fee: '0',
+  currency: 'EUR',
+  fx_rate: null,
+  note: null,
+}
+
+const STATE = {
+  account_id: 11,
+  currency: 'EUR',
+  cash: '500',
+  realized: '0',
+  holdings: [
+    {
+      instrument_id: 3,
+      quantity: '10',
+      cost_basis: '500',
+      average_cost: '50',
+      lots: [{ acquired: '2026-11-20', quantity: '10', unit_cost: '50' }],
+    },
+  ],
+}
+
+const PERFORMANCE = {
+  from: '2026-01-01',
+  to: '2026-11-25',
+  base_currency: 'EUR',
+  points: [
+    { date: '2026-01-01', value: '1000', flow: '1000' },
+    { date: '2026-11-24', value: '1050', flow: '0' },
+    { date: '2026-11-25', value: '1100', flow: '0' },
+  ],
+  twr_percent: '10',
+  xirr_percent: '8',
+  day_change_value: '50',
+  day_change_percent: '4.7619',
+  benchmark_percent: '11.3',
+  benchmark: {
+    instrument_id: 4,
+    points: [
+      { date: '2026-01-01', value: '100' },
+      { date: '2026-11-25', value: '111.3' },
+    ],
+  },
+  allocation: {
+    asset_class: [
+      {
+        key: 'equity',
+        value: '600',
+        weight_percent: '54.5454',
+        target_percent: '70',
+        drift_pp: '-15.4546',
+      },
+      {
+        key: 'cash',
+        value: '500',
+        weight_percent: '45.4545',
+        target_percent: null,
+        drift_pp: null,
+      },
+    ],
+    region: [
+      {
+        key: 'europe',
+        value: '600',
+        weight_percent: '54.5454',
+        target_percent: null,
+        drift_pp: null,
+      },
+      {
+        key: 'global',
+        value: '500',
+        weight_percent: '45.4545',
+        target_percent: null,
+        drift_pp: null,
+      },
+    ],
+  },
+  unpriced_instruments: [],
+  unpriced_currencies: [],
+}
+
+const POSITIONS = {
+  base_currency: 'EUR',
+  as_of: '2026-11-25',
+  total: '1100',
+  positions: [
+    {
+      account_id: 11,
+      instrument_id: 3,
+      instrument_name: 'Nokia',
+      instrument_currency: 'EUR',
+      quantity: '10',
+      value: '600',
+      weight_percent: '54.5454',
+      day_change_value: '50',
+      day_change_percent: '9.0909',
+      cost_basis: '500',
+      average_cost: '50',
+      unrealised: '100',
+      account_currency: 'EUR',
+      average_cost_instrument: '50',
+      latest_price: NOKIA.latest_price,
+    },
+  ],
+  unpriced_instruments: [],
+  unpriced_currencies: [],
+}
+
+const PRICES = [
+  { date: '2026-01-05', close: '50', currency: 'EUR', source: 'test' },
+  { date: '2026-11-25', close: '60', currency: 'EUR', source: 'test' },
+]
+
+test('every overview figure equals the API value', async ({ page }) => {
+  await stubApi(page, {
+    ...signedIn(),
+    '/portfolios': { body: [PORTFOLIO] },
+    '/portfolios/9/performance': { body: PERFORMANCE },
+    '/portfolios/9/positions': { body: POSITIONS },
+    '/portfolios/9/accounts': { body: [ACCOUNT] },
+    '/portfolios/9/holdings': { body: [STATE] },
+    '/portfolios/9/transactions': { body: [BUY, DIVIDEND] },
+    '/instruments/3': { body: NOKIA },
+    '/instruments/3/prices': { body: PRICES },
+  })
+  await page.goto('/')
+
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  await expect(
+    page.getByText(`Household · valued at the ${formatDate(POSITIONS.as_of)} close`),
+  ).toBeVisible()
+  const worth = page.getByRole('region', { name: 'Net worth' })
+  await expect(worth.getByText(formatMoney(POSITIONS.total, 'EUR'))).toBeVisible()
+  await expect(worth.getByText(formatMoney(PERFORMANCE.day_change_value, 'EUR'))).toBeVisible()
+  await expect(worth.getByText(formatPercent(PERFORMANCE.day_change_percent))).toBeVisible()
+  await expect(worth.getByText(formatPercent(PERFORMANCE.twr_percent))).toBeVisible()
+  await expect(worth.getByText(formatPercent(PERFORMANCE.xirr_percent))).toBeVisible()
+  await expect(worth.getByText('TWR, range')).toBeVisible()
+  await expect(worth.getByText('XIRR, range')).toBeVisible()
+  await expect(worth.getByText(formatPoints('-1.3'))).toBeVisible()
+
+  const holdings = page.getByRole('region', { name: 'Holdings' })
+  const row = POSITIONS.positions[0]!
+  await expect(holdings.getByText(formatMoney(row.value, 'EUR'))).toBeVisible()
+  await expect(holdings.getByText(formatMoney(row.day_change_value ?? '0', 'EUR'))).toBeVisible()
+  await expect(holdings.getByText(formatPercent(row.day_change_percent))).toBeVisible()
+  await expect(holdings.getByText(ACCOUNT.name)).toBeVisible()
+  await expect(worth.getByText('Portfolio', { exact: true })).toBeVisible()
+  await expect(worth.getByText('Benchmark', { exact: true })).toBeVisible()
+  await expect(holdings.getByText(formatShare(row.weight_percent))).toBeVisible()
+
+  const allocation = page.getByRole('region', { name: 'Allocation vs target' })
+  await expect(allocation.getByText('Equities')).toBeVisible()
+  const bars = allocation.getByRole('list')
+  await expect(bars.getByText(formatShare('54.5454'))).toBeVisible()
+  await expect(bars.getByText(formatShare('70'))).toBeVisible()
+  await expect(allocation.getByText(/Regions: .*Europe 54\.55.*Global 45\.45/)).toBeVisible()
+
+  await expectNoSeriousViolations(page)
+
+  // The row leads to the holding, whose figures also come from the API.
+  await holdings.getByRole('link', { name: 'Nokia' }).click()
+  await expect(page.getByRole('heading', { name: 'Nokia' })).toBeVisible()
+  await expect(page.getByText(formatMoney(NOKIA.latest_price.close, 'EUR'))).toBeVisible()
+  await expect(page.getByText(`Your average cost ${formatMoney('50', 'EUR')}`)).toBeVisible()
+  await expect(page.getByText('Buys')).toBeVisible()
+
+  const lots = page.getByRole('region', { name: 'Purchase lots' })
+  await expect(lots.getByRole('cell', { name: formatMoney('50', 'EUR') })).toBeVisible()
+  await expect(lots.getByRole('cell', { name: formatQuantity('10') })).toBeVisible()
+  const stats = page.getByRole('region', { name: 'Your position' })
+  await expect(stats.getByText(formatQuantity(row.quantity), { exact: true })).toBeVisible()
+  await expect(stats.getByText(formatMoney(row.value, 'EUR'))).toBeVisible()
+  await expect(stats.getByText(formatShare(row.weight_percent))).toBeVisible()
+  await expect(stats.getByText(formatMoney(row.unrealised ?? '0', 'EUR'))).toBeVisible()
+  await expect(page.getByRole('img', { name: /Nokia price/ })).toBeVisible()
+  await expectNoSeriousViolations(page)
+})

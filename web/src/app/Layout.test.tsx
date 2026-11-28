@@ -59,12 +59,10 @@ describe('Layout', () => {
   })
 
   it('renders translated text instead of raw keys', async () => {
-    fakeApi({ 'GET /auth/state': signedIn(LAS) })
+    fakeApi({ 'GET /auth/state': signedIn(LAS), 'GET /portfolios': { body: [] } })
     renderApp('/')
 
-    expect(
-      await screen.findByRole('heading', { name: 'Saffron is being built' }),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
   })
 
   it('names the signed-in user in the account menu', async () => {

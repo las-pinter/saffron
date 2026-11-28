@@ -139,6 +139,37 @@ pub struct Share {
     pub drift_pp: Option<Decimal>,
 }
 
+/// What one account holds of one instrument at the end of the range.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HoldingValue {
+    /// The account.
+    pub account_id: i64,
+    /// The security.
+    pub instrument_id: i64,
+    /// Units held.
+    pub quantity: Decimal,
+    /// Its market value in the base currency.
+    pub value: Decimal,
+    /// Its market value in the account's currency, when the rates exist.
+    pub account_value: Option<Decimal>,
+    /// The account's currency.
+    pub account_currency: String,
+    /// Its share of the portfolio's value, in percent.
+    pub weight_percent: Decimal,
+    /// The change against the previous close, in the base currency.
+    pub day_change_value: Option<Decimal>,
+    /// The change against the previous close, in percent.
+    pub day_change_percent: Option<Decimal>,
+    /// What the units cost, in the account currency.
+    pub cost_basis: Decimal,
+    /// Cost per unit, in the account currency.
+    pub average_cost: Option<Decimal>,
+    /// The average cost in the price's currency, when the rates exist.
+    pub average_cost_instrument: Option<Decimal>,
+    /// The account-currency value less [`Self::cost_basis`].
+    pub unrealised: Option<Decimal>,
+}
+
 /// The allocation at the end of the range.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Allocation {
@@ -163,10 +194,16 @@ pub struct Report {
     pub benchmark: Vec<BenchmarkPoint>,
     /// The allocation at the end of the range.
     pub allocation: Allocation,
+    /// What every account holds at the end of the range.
+    pub holdings: Vec<HoldingValue>,
     /// Instruments that had no price at some point and counted as zero.
     pub unpriced_instruments: Vec<i64>,
     /// Currencies that had no rate and counted as zero.
     pub unpriced_currencies: Vec<String>,
+    /// Instruments the end-of-range holdings could not be valued without a price.
+    pub unpriced_instruments_at_end: Vec<i64>,
+    /// Currencies the end-of-range holdings could not be valued without a rate.
+    pub unpriced_currencies_at_end: Vec<String>,
 }
 
 /// Reads the performance report of `input`.
@@ -179,8 +216,11 @@ pub fn read(input: &Input<'_>) -> Result<Report, BookError> {
             benchmark_percent: None,
             benchmark: Vec::new(),
             allocation: Allocation::default(),
+            holdings: Vec::new(),
             unpriced_instruments: Vec::new(),
             unpriced_currencies: Vec::new(),
+            unpriced_instruments_at_end: Vec::new(),
+            unpriced_currencies_at_end: Vec::new(),
         });
     }
     let mut gaps = Gaps::default();
@@ -205,6 +245,11 @@ pub fn read(input: &Input<'_>) -> Result<Report, BookError> {
     }
     let book = book::read_until(input.accounts, input.transactions, input.to)?;
     let (benchmark, benchmark_percent) = benchmark_of(input, &mut gaps);
+    let total = points.last().map_or(Decimal::ZERO, |point| point.value);
+    // The holdings row list names the gaps of its own valuation, not the range's:
+    // a holding whose first price is today is priced, though earlier days were not.
+    let mut end_gaps = Gaps::default();
+    let holdings = holdings_of(&book, input, total, &mut end_gaps);
     Ok(Report {
         twr_percent: twr(&points),
         xirr_percent: xirr(input, &points, &mut gaps),
@@ -212,8 +257,11 @@ pub fn read(input: &Input<'_>) -> Result<Report, BookError> {
         benchmark_percent,
         benchmark,
         allocation: allocation_of(&book, input, &mut gaps),
+        holdings,
         unpriced_instruments: gaps.instruments.into_iter().collect(),
         unpriced_currencies: gaps.currencies.into_iter().collect(),
+        unpriced_instruments_at_end: end_gaps.instruments.into_iter().collect(),
+        unpriced_currencies_at_end: end_gaps.currencies.into_iter().collect(),
     })
 }
 
@@ -261,6 +309,111 @@ fn value_of(book: &Book, input: &Input<'_>, day: Date, gaps: &mut Gaps) -> Decim
         }
     }
     total
+}
+
+/// What every account holds at the close of `input.to`, valued in the base currency.
+fn holdings_of(
+    book: &Book,
+    input: &Input<'_>,
+    total: Decimal,
+    gaps: &mut Gaps,
+) -> Vec<HoldingValue> {
+    let day = input.to;
+    let previous = day.yesterday().ok();
+    let before_book = previous
+        .and_then(|yesterday| book::read_until(input.accounts, input.transactions, yesterday).ok());
+    let mut rows = Vec::new();
+    for (account_id, state) in &book.accounts {
+        // Cash is part of the report's value, so a missing rate names the currency
+        // here too, even though cash has no row of its own.
+        if !state.cash.is_zero()
+            && to_base(
+                input.market,
+                state.cash,
+                &state.currency,
+                input.base_currency,
+                day,
+            )
+            .is_none()
+        {
+            gaps.currencies.insert(state.currency.clone());
+        }
+        for (instrument, holding) in &state.holdings {
+            let Some(close) = close_on(input.market, *instrument, day) else {
+                gaps.instruments.insert(*instrument);
+                continue;
+            };
+            let Some(currency) = input.market.currencies.get(instrument) else {
+                gaps.instruments.insert(*instrument);
+                continue;
+            };
+            let own = holding.quantity * close;
+            let Some(value) = to_base(input.market, own, currency, input.base_currency, day) else {
+                gaps.currencies.insert(currency.clone());
+                continue;
+            };
+            let account_value = to_base(input.market, own, currency, &state.currency, day);
+            // Today's change covers only the units held through the day, so a buy or
+            // sale on the latest day does not read as a price move.
+            let previous_value = previous.and_then(|yesterday| {
+                let before = close_on(input.market, *instrument, yesterday)?;
+                // An unreadable book is no move at all, not a zero move.
+                let before_book = before_book.as_ref()?;
+                let yesterday_quantity = before_book
+                    .accounts
+                    .get(account_id)
+                    .and_then(|state| state.holdings.get(instrument))
+                    .map_or(Decimal::ZERO, |holding| holding.quantity);
+                let units = yesterday_quantity.min(holding.quantity);
+                let own = units * before;
+                let value = to_base(input.market, own, currency, input.base_currency, yesterday)?;
+                Some((value, before, units))
+            });
+            let weight_percent = if total.is_zero() {
+                Decimal::ZERO
+            } else {
+                value / total * Decimal::from(100)
+            };
+            let day_change_value = previous_value.and_then(|(before_value, _, units)| {
+                let now = units * close;
+                let now = to_base(input.market, now, currency, input.base_currency, day)?;
+                Some(now - before_value)
+            });
+            // The percent follows the same converted values as the change, so a
+            // currency move between the two days is part of the move, not hidden.
+            let day_change_percent = previous_value
+                .filter(|(before, _, units)| *before > Decimal::ZERO && *units > Decimal::ZERO)
+                .and_then(|(before, _, _)| {
+                    day_change_value.and_then(|change| change.checked_div(before))
+                })
+                .map(|ratio| ratio * Decimal::from(100));
+            rows.push(HoldingValue {
+                account_id: *account_id,
+                instrument_id: *instrument,
+                quantity: holding.quantity,
+                value,
+                account_value,
+                account_currency: state.currency.clone(),
+                weight_percent,
+                day_change_value,
+                day_change_percent,
+                cost_basis: holding.cost_basis,
+                average_cost: holding.average_cost(),
+                average_cost_instrument: holding
+                    .average_cost()
+                    .and_then(|cost| to_base(input.market, cost, &state.currency, currency, day)),
+                unrealised: account_value.map(|value| value - holding.cost_basis),
+            });
+        }
+    }
+    rows.sort_by(|left, right| {
+        right
+            .value
+            .cmp(&left.value)
+            .then(left.instrument_id.cmp(&right.instrument_id))
+            .then(left.account_id.cmp(&right.account_id))
+    });
+    rows
 }
 
 /// The net external flow of `day`, positive for money arriving.
@@ -338,7 +491,7 @@ fn per_eur(day: &BTreeMap<String, Decimal>, currency: &str) -> Option<Decimal> {
 fn close_on(market: &Market, instrument: i64, day: Date) -> Option<Decimal> {
     let closes = market.prices.get(&instrument)?;
     let index = closes.partition_point(|close| close.date <= day);
-    (index > 0).then_some(closes[index - 1].value)
+    index.checked_sub(1).map(|index| closes[index].value)
 }
 
 /// The ECB day on or before `day`.

@@ -6,6 +6,7 @@
 pub mod authenticator;
 pub mod book_steps;
 pub mod instrument_steps;
+pub mod market_steps;
 pub mod passkey_steps;
 pub mod portfolio_steps;
 

@@ -1,7 +1,9 @@
 import { createBrowserRouter, type RouteObject } from 'react-router'
 import { RequireAuth, RequireGuest, RequireSetup } from '@/auth/RequireAuth'
 import { HoldingsPage } from '@/pages/HoldingsPage'
+import { HoldingPage } from '@/pages/HoldingPage'
 import { LoginPage } from '@/pages/LoginPage'
+import { OverviewPage } from '@/pages/overview/OverviewPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { SetupPage } from '@/pages/SetupPage'
 import { Layout } from './Layout'
@@ -22,8 +24,9 @@ export const routes: RouteObject[] = [
       {
         element: <Layout />,
         children: [
-          { index: true, element: <Placeholder /> },
+          { index: true, element: <OverviewPage /> },
           { path: 'holdings', element: <HoldingsPage /> },
+          { path: 'holdings/:instrumentId', element: <HoldingPage /> },
           { path: 'discover', element: <Placeholder /> },
           { path: 'ai', element: <Placeholder /> },
           { path: 'settings', element: <SettingsPage /> },

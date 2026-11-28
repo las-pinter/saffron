@@ -23,6 +23,7 @@ describe('SetupPage', () => {
     const calls = fakeApi({
       'GET /auth/state': NO_USER,
       'POST /auth/setup': { status: 201, body: { user: LAS } },
+      'GET /portfolios': { body: [] },
     })
     openSetup()
 
@@ -33,9 +34,7 @@ describe('SetupPage', () => {
     await userEvent.type(screen.getByLabelText('Repeat the password'), 'correct horse battery')
     await userEvent.click(screen.getByRole('button', { name: 'Create the account' }))
 
-    expect(
-      await screen.findByRole('heading', { name: 'Saffron is being built' }),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
     expect(calls.filter((call) => call.path === '/auth/setup')[0]?.body).toEqual({
       token: 'abc123',
       username: 'las',

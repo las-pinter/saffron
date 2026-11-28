@@ -18,6 +18,7 @@ import {
   type TransactionKind,
 } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
+import { todayIso } from '@/lib/format'
 import { InstrumentPicker, type PickedInstrument } from './InstrumentPicker'
 
 interface TransactionFormProps {
@@ -28,13 +29,6 @@ interface TransactionFormProps {
   initial: Transaction | null
   onSaved: (message: string) => void
   onCancel: () => void
-}
-
-/** Today's date in the browser's own time zone, as YYYY-MM-DD. */
-function today(): string {
-  const now = new Date()
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 10)
 }
 
 /** The add and edit form: the fields the chosen kind needs, and nothing more. */
@@ -50,7 +44,7 @@ export function TransactionForm({
   const messageOf = useErrorMessage()
   const [kind, setKind] = useState<TransactionKind>(initial?.kind ?? 'buy')
   const [accountId, setAccountId] = useState(initial?.account_id ?? accounts[0]?.id ?? 0)
-  const [date, setDate] = useState(initial?.date ?? today())
+  const [date, setDate] = useState(initial?.date ?? todayIso())
   const initialInstrument = initial?.instrument_id
     ? instruments.get(initial.instrument_id)
     : undefined
