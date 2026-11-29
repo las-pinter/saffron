@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { i18n } from '@/i18n'
 import { formatPoints } from './format'
-import { alertLine, type AlertView } from './alerts'
+import { alertLine, thresholdText, type AlertView, type RuleView } from './alerts'
 
 const DRIFT: AlertView = {
   id: 7,
@@ -23,5 +23,32 @@ describe('alertLine', () => {
     const t = i18n.getFixedT('en')
 
     expect(alertLine(DRIFT, t)).toBe(`Real estate is ${formatPoints('3')} from its target`)
+  })
+
+  it('shows a high-impact story with its impact', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(
+      alertLine({ ...DRIFT, kind: 'news_impact', detail: 'Nokia wins an order', value: '5' }, t),
+    ).toBe('Nokia wins an order — impact 5/5')
+  })
+})
+
+describe('thresholdText', () => {
+  const rule: RuleView = {
+    id: 1,
+    kind: 'news_impact',
+    instrument_id: null,
+    threshold: '4',
+    enabled: true,
+    push: true,
+    created_at: '2026-11-29T09:00:00Z',
+    updated_at: '2026-11-29T09:00:00Z',
+  }
+
+  it('names the minimum impact of a news rule', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(thresholdText(rule, null, t)).toBe('impact at least 4')
   })
 })

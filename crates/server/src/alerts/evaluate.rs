@@ -63,6 +63,8 @@ pub async fn portfolio(state: &AppState, portfolio: &Portfolio) -> ApiResult<Vec
             RuleKind::Drift => drift(report.as_ref(), rule),
             RuleKind::Concentration => concentration(report.as_ref(), rule),
             RuleKind::StalePrice => stale(state, report.as_ref(), rule).await?,
+            // The news impact run raises these, not this pass.
+            RuleKind::NewsImpact => Vec::new(),
         };
         candidates.extend(fired);
     }
@@ -71,8 +73,12 @@ pub async fn portfolio(state: &AppState, portfolio: &Portfolio) -> ApiResult<Vec
 
 /// Whether a rule reads the performance report.
 fn needs_report(rule: &Rule) -> bool {
-    RuleKind::parse(&rule.kind)
-        .is_some_and(|kind| !matches!(kind, RuleKind::PriceAbove | RuleKind::PriceBelow))
+    RuleKind::parse(&rule.kind).is_some_and(|kind| {
+        !matches!(
+            kind,
+            RuleKind::PriceAbove | RuleKind::PriceBelow | RuleKind::NewsImpact
+        )
+    })
 }
 
 async fn price(state: &AppState, rule: &Rule, kind: RuleKind) -> ApiResult<Option<Candidate>> {

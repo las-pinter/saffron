@@ -1,14 +1,19 @@
 //! The read endpoint: the newest news of a portfolio's held instruments.
 
+use std::collections::BTreeMap;
+
 use axum::{Json, extract::State, routing::get};
-use saffron_db::news::{self, Item};
+use saffron_db::{
+    news::{self, Item},
+    news_analysis,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     error::ApiResult, portfolios::guard::PortfolioAccess, request::QueryParam, state::AppState,
 };
 
-use super::{DEFAULT_LIMIT, MAX_LIMIT, portfolio_instruments};
+use super::{DEFAULT_LIMIT, MAX_LIMIT, impact, portfolio_instruments};
 
 /// Serves one GET for the read endpoint.
 #[derive(Debug, Deserialize)]
@@ -30,7 +35,7 @@ pub async fn list(
 }
 
 /// The newest news of `portfolio_id`'s held instruments, for the endpoint and
-/// the grounding tools.
+/// the grounding tools, each item with its reading when one exists.
 pub(crate) async fn for_portfolio(
     state: &AppState,
     portfolio_id: i64,
@@ -38,12 +43,27 @@ pub(crate) async fn for_portfolio(
 ) -> ApiResult<Vec<NewsView>> {
     let held = portfolio_instruments(state, portfolio_id).await?;
     let items = news::for_instruments(&state.pool, &held, limit).await?;
-    Ok(items.into_iter().map(NewsView::from).collect())
+    let ids: Vec<i64> = items.iter().map(|(item, _)| item.id).collect();
+    let mut readings: BTreeMap<i64, AnalysisView> =
+        news_analysis::analyses(&state.pool, portfolio_id, &ids)
+            .await?
+            .into_iter()
+            .map(|analysis| (analysis.news_id, AnalysisView::from(analysis)))
+            .collect();
+    Ok(items
+        .into_iter()
+        .map(|(item, linked)| {
+            let analysis = readings.remove(&item.id);
+            NewsView::of(item, linked, analysis)
+        })
+        .collect())
 }
 
 /// The routes about news, nested at `/portfolios/{portfolio_id}`.
 pub fn routes() -> axum::Router<AppState> {
-    axum::Router::new().route("/news", get(list))
+    axum::Router::new()
+        .route("/news", get(list))
+        .merge(impact::routes())
 }
 
 /// One news item as the API shows it.
@@ -69,6 +89,38 @@ pub struct NewsView {
     pub published_at: String,
     /// The instruments it names.
     pub instruments: Vec<InstrumentLink>,
+    /// The model's reading for this portfolio, when one has been made.
+    pub analysis: Option<AnalysisView>,
+}
+
+/// The model's reading of one item for the portfolio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnalysisView {
+    /// One or two sentences on what it means for the position.
+    pub summary: String,
+    /// `negative`, `neutral`, or `positive`.
+    pub sentiment: String,
+    /// How much it changes the outlook, 1 to 5.
+    pub impact: i64,
+    /// `low`, `medium`, or `high`.
+    pub confidence: String,
+    /// The model that read it.
+    pub model: String,
+    /// When it was stored.
+    pub created_at: String,
+}
+
+impl From<news_analysis::Analysis> for AnalysisView {
+    fn from(analysis: news_analysis::Analysis) -> Self {
+        Self {
+            summary: analysis.summary,
+            sentiment: analysis.sentiment.as_str().to_owned(),
+            impact: analysis.impact,
+            confidence: analysis.confidence.as_str().to_owned(),
+            model: analysis.model,
+            created_at: analysis.created_at,
+        }
+    }
 }
 
 /// One instrument an item names.
@@ -80,8 +132,9 @@ pub struct InstrumentLink {
     pub name: String,
 }
 
-impl From<(Item, Vec<(i64, String)>)> for NewsView {
-    fn from((item, linked): (Item, Vec<(i64, String)>)) -> Self {
+impl NewsView {
+    /// The item with its instruments and its reading.
+    fn of(item: Item, linked: Vec<(i64, String)>, analysis: Option<AnalysisView>) -> Self {
         Self {
             id: item.id,
             source: item.source,
@@ -96,6 +149,7 @@ impl From<(Item, Vec<(i64, String)>)> for NewsView {
                 .into_iter()
                 .map(|(id, name)| InstrumentLink { id, name })
                 .collect(),
+            analysis,
         }
     }
 }

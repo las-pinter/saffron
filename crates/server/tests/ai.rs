@@ -188,10 +188,10 @@ async fn a_private_prompt_sends_no_euro_amount() {
     configure(&app, &cookie, &base, json!({})).await;
     let lines = vec![HoldingLine {
         name: "Nokia".to_owned(),
-        value: Decimal::new(123_456, 2),
-        weight: Decimal::new(123, 1),
+        value: Some(Decimal::new(123_456, 2)),
+        weight: Some(Decimal::new(123, 1)),
     }];
-    let open = saffron_server::ai::portfolio_context(&app.state, owner, &lines)
+    let open = saffron_server::ai::portfolio_context(&app.state, owner, &lines, "EUR")
         .await
         .expect("context");
     assert!(open.contains("1234.56 EUR"), "{open}");
@@ -203,7 +203,7 @@ async fn a_private_prompt_sends_no_euro_amount() {
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
 
-    let private = saffron_server::ai::portfolio_context(&app.state, owner, &lines)
+    let private = saffron_server::ai::portfolio_context(&app.state, owner, &lines, "EUR")
         .await
         .expect("context");
     call(&app, owner, Some(private.clone()))

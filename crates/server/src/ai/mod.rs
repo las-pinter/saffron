@@ -141,10 +141,12 @@ pub async fn portfolio_context(
     state: &AppState,
     user_id: i64,
     lines: &[HoldingLine],
+    currency: &str,
 ) -> ApiResult<String> {
     Ok(saffron_ai::prompt::portfolio_summary(
         lines,
         privacy(state, user_id).await?,
+        currency,
     ))
 }
 

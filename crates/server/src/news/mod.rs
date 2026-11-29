@@ -7,6 +7,7 @@
 //! out and only the headline, a short summary, and the link are kept.
 
 pub mod google;
+pub mod impact;
 pub mod mapping;
 pub mod nasdaq;
 pub mod read;
@@ -21,7 +22,7 @@ use url::Url;
 
 use crate::{book::holdings, error::ApiResult, state::AppState, users::record_audit};
 
-pub use read::{NewsView, routes};
+pub use read::{AnalysisView, NewsView, routes};
 
 /// How often the ingestion checks whether a source is due.
 pub const TICK: Duration = Duration::from_secs(60);
@@ -249,7 +250,7 @@ async fn held_ids(state: &AppState, portfolio_id: i64) -> ApiResult<BTreeSet<i64
 }
 
 /// Whether a stored quantity is above zero.
-fn is_held(quantity: &str) -> bool {
+pub(crate) fn is_held(quantity: &str) -> bool {
     quantity
         .parse::<rust_decimal::Decimal>()
         .is_ok_and(|quantity| quantity > rust_decimal::Decimal::ZERO)

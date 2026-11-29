@@ -11,6 +11,7 @@ export type RuleKind =
   | 'drift'
   | 'concentration'
   | 'stale_price'
+  | 'news_impact'
 
 export interface RuleView {
   id: number
@@ -47,6 +48,7 @@ export const PORTFOLIO_KINDS: readonly RuleKind[] = [
   'drift',
   'concentration',
   'stale_price',
+  'news_impact',
 ]
 
 /** Whether the kind compares against a number. */
@@ -91,6 +93,8 @@ export function thresholdText(rule: RuleView, currency: string | null, t: TFunct
       return formatShare(rule.threshold)
     case 'drift':
       return formatPoints(rule.threshold)
+    case 'news_impact':
+      return t('alerts.impactThreshold', { value: formatDecimal(rule.threshold) })
     default:
       return rule.threshold
   }
@@ -130,6 +134,11 @@ export function alertLine(alert: AlertView, t: TFunction): string {
         name,
         date: alert.detail ?? '',
         days: formatDecimal(alert.value),
+      })
+    case 'news_impact':
+      return t('alerts.line.news_impact', {
+        name,
+        value: formatDecimal(alert.value),
       })
   }
 }

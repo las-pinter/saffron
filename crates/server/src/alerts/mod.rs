@@ -9,6 +9,9 @@
 
 pub mod evaluate;
 pub mod schedule;
+mod threshold;
+
+use threshold::check_threshold;
 
 pub use schedule::{LAST_RUN_KEY, spawn, tick};
 
@@ -18,10 +21,9 @@ use axum::{
     http::StatusCode,
     routing::{delete, get, post},
 };
-use rust_decimal::Decimal;
 use saffron_db::{
     alerts::{self, Alert, Rule},
-    decimal, instruments,
+    instruments,
 };
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +38,8 @@ use crate::{
 
 /// How long a rule stays quiet after firing for the same target.
 pub const COOLDOWN_HOURS: i64 = 24;
+/// The smallest impact a new `news_impact` rule alerts on when none is given.
+pub const DEFAULT_IMPACT: i64 = 4;
 /// How many alerts the inbox returns without a limit.
 pub const DEFAULT_LIMIT: i64 = 50;
 /// The most alerts the inbox returns.
@@ -59,6 +63,8 @@ pub enum RuleKind {
     Concentration,
     /// A held instrument's price is older than the freshness rules allow.
     StalePrice,
+    /// A news item's impact on the position reaches the threshold.
+    NewsImpact,
 }
 
 impl RuleKind {
@@ -73,6 +79,7 @@ impl RuleKind {
             Self::Drift => "drift",
             Self::Concentration => "concentration",
             Self::StalePrice => "stale_price",
+            Self::NewsImpact => "news_impact",
         }
     }
 
@@ -85,6 +92,7 @@ impl RuleKind {
             "drift" => Some(Self::Drift),
             "concentration" => Some(Self::Concentration),
             "stale_price" => Some(Self::StalePrice),
+            "news_impact" => Some(Self::NewsImpact),
             _ => None,
         }
     }
@@ -482,36 +490,6 @@ pub async fn run_portfolio(
     portfolio: &saffron_db::portfolios::Portfolio,
 ) -> ApiResult<Vec<Alert>> {
     evaluate::portfolio(state, portfolio).await
-}
-
-/// Checks a threshold for `kind` and returns it as stored text.
-fn check_threshold(kind: RuleKind, text: Option<&str>) -> ApiResult<Option<String>> {
-    if !kind.has_threshold() {
-        return if text.is_none() {
-            Ok(None)
-        } else {
-            Err(ApiError::bad_request(
-                "threshold_not_allowed",
-                "this rule takes no threshold",
-            ))
-        };
-    }
-    let Some(text) = text else {
-        return Err(ApiError::bad_request(
-            "threshold_required",
-            "this rule needs the number it compares against",
-        ));
-    };
-    let value = decimal::from_text(text.trim()).map_err(|_| {
-        ApiError::bad_request("invalid_threshold", "the threshold is not a decimal number")
-    })?;
-    if value <= Decimal::ZERO {
-        return Err(ApiError::bad_request(
-            "invalid_threshold",
-            "the threshold is greater than zero",
-        ));
-    }
-    Ok(Some(decimal::to_text(value)))
 }
 
 /// An audit entry about this portfolio, with `detail`.

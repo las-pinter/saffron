@@ -166,6 +166,8 @@ async fn migrations_create_every_table() {
             "login_failures",
             "login_locks",
             "news",
+            "news_analysis",
+            "news_analysis_attempts",
             "news_instruments",
             "passkeys",
             "portfolio_shares",
@@ -258,6 +260,110 @@ async fn dropping_import_key_keeps_existing_transactions() {
     .await
     .expect("indexes");
     assert_eq!(indexes, 2, "the rebuild recreates both indexes");
+}
+
+#[tokio::test]
+async fn the_news_impact_migration_keeps_the_stored_rules_and_alerts() {
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .expect("database");
+    for migration in [
+        include_str!("../migrations/0001_initial.sql"),
+        include_str!("../migrations/0002_login_throttling.sql"),
+        include_str!("../migrations/0003_totp.sql"),
+        include_str!("../migrations/0004_passkeys.sql"),
+        include_str!("../migrations/0005_price_refresh.sql"),
+        include_str!("../migrations/0006_performance.sql"),
+        include_str!("../migrations/0007_drop_import_key.sql"),
+        include_str!("../migrations/0008_alerts.sql"),
+        include_str!("../migrations/0009_alert_push.sql"),
+        include_str!("../migrations/0010_news.sql"),
+        include_str!("../migrations/0011_ai_calls.sql"),
+    ] {
+        sqlx::raw_sql(migration)
+            .execute(&pool)
+            .await
+            .expect("a migration through 0011");
+    }
+    for statement in [
+        "INSERT INTO users (id, username, display_name, created_at)
+         VALUES (1, 'u', 'U', '2026-01-01T00:00:00Z')",
+        "INSERT INTO portfolios (id, owner_id, name, base_currency, created_at)
+         VALUES (1, 1, 'Main', 'EUR', '2026-01-01T00:00:00Z')",
+        "INSERT INTO alert_rules
+            (id, portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (1, 1, 'drawdown', '25', 1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+        "INSERT INTO alerts (id, rule_id, portfolio_id, value, threshold, fired_at)
+         VALUES (1, 1, 1, '30', '25', '2026-01-02T00:00:00Z')",
+    ] {
+        sqlx::query(statement)
+            .execute(&pool)
+            .await
+            .expect("a fixture row");
+    }
+
+    sqlx::raw_sql(include_str!("../migrations/0012_news_analysis.sql"))
+        .execute(&pool)
+        .await
+        .expect("the news impact migration");
+
+    let rule: (String, Option<String>, i64) =
+        sqlx::query_as("SELECT kind, threshold, push FROM alert_rules WHERE id = 1")
+            .fetch_one(&pool)
+            .await
+            .expect("the rule survived");
+    assert_eq!(rule, ("drawdown".to_owned(), Some("25".to_owned()), 0));
+    let alerts: i64 = sqlx::query_scalar("SELECT count(*) FROM alerts WHERE id = 1")
+        .fetch_one(&pool)
+        .await
+        .expect("the alert survived");
+    assert_eq!(alerts, 1);
+
+    sqlx::query(
+        "INSERT INTO alert_rules
+            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (1, 'news_impact', '4', 1, 1, '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .expect("a news-impact rule");
+    for statement in [
+        "INSERT INTO alert_rules
+            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (1, 'news_impact', '0', 1, 1, '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z')",
+        "INSERT INTO alert_rules
+            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (1, 'news_impact', '6', 1, 1, '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z')",
+        "INSERT INTO alert_rules
+            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (1, 'news_impact', '4.5', 1, 1, '2026-01-03T00:00:00Z',
+                 '2026-01-03T00:00:00Z')",
+        "INSERT INTO alert_rules
+            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (1, 'news_impact', NULL, 1, 1, '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z')",
+    ] {
+        let refused = sqlx::query(statement).execute(&pool).await;
+        assert!(refused.is_err(), "{statement}: {refused:?}");
+    }
+
+    sqlx::query("DELETE FROM alert_rules WHERE id = 1")
+        .execute(&pool)
+        .await
+        .expect("delete the rule");
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM alerts")
+        .fetch_one(&pool)
+        .await
+        .expect("alerts left");
+    assert_eq!(left, 0, "the re-pointed foreign key still cascades");
+
+    // A crash between the file's COMMIT and the migrator's own record re-runs the
+    // whole file, so a second apply must succeed.
+    sqlx::raw_sql(include_str!("../migrations/0012_news_analysis.sql"))
+        .execute(&pool)
+        .await
+        .expect("the migration is re-runnable");
 }
 
 #[tokio::test]

@@ -1,0 +1,264 @@
+//! One reading: what it takes, what it stores, and the alert it raises.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use axum::{
+    Router,
+    http::{StatusCode, header},
+    response::IntoResponse,
+    routing::post,
+};
+use saffron_server::news::impact;
+use serde_json::{Value, json};
+
+use crate::support::{
+    add_rule, fixture, fixture_against, inbox, news_list, reading, run, serve, story,
+};
+
+async fn unavailable() -> impl IntoResponse {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(header::CONTENT_TYPE, "application/json")],
+        r#"{"error":{"message":"the model is busy"}}"#,
+    )
+}
+
+#[tokio::test]
+async fn a_transient_provider_error_is_not_charged_against_the_item() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let reply = Arc::new(Mutex::new(String::new()));
+    let base = serve(Router::new().route("/chat/completions", post(unavailable))).await;
+    let f = fixture_against(&base, seen, reply).await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    let run = run(&f).await;
+
+    assert_eq!(run["analyzed"], 0, "{run}");
+    assert_eq!(run["stopped"], true, "{run}");
+    let attempts: i64 = sqlx::query_scalar("SELECT count(*) FROM news_analysis_attempts")
+        .fetch_one(&f.app.state.pool)
+        .await
+        .expect("the attempts");
+    assert_eq!(attempts, 0, "a busy provider is not a failed try");
+}
+
+#[tokio::test]
+async fn the_prompt_carries_the_position_value_and_currency() {
+    let f = fixture().await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    run(&f).await;
+
+    let seen = f
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].contains("600.00 EUR"), "{}", seen[0]);
+    assert!(seen[0].contains("100.0% of the portfolio"), "{}", seen[0]);
+}
+
+#[tokio::test]
+async fn a_high_impact_item_is_read_once_and_alerts_once() {
+    let f = fixture().await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    let first = run(&f).await;
+    assert_eq!(first["analyzed"], 1, "{first}");
+    assert_eq!(first["alerts"], 1, "{first}");
+
+    let second = run(&f).await;
+    assert_eq!(second["analyzed"], 0, "{second}");
+    assert_eq!(second["alerts"], 0, "{second}");
+
+    let alerts = inbox(&f).await;
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    assert_eq!(alerts[0]["kind"], "news_impact");
+    assert_eq!(alerts[0]["detail"], "Nokia wins a network order");
+    assert_eq!(alerts[0]["value"], "5");
+}
+
+#[tokio::test]
+async fn a_low_impact_item_is_read_without_an_alert() {
+    let f = fixture().await;
+    *f.reply.lock().unwrap_or_else(PoisonError::into_inner) = reading("negative", 2);
+    story(&f, "Nokia loses a small order").await;
+    add_rule(&f, "4").await;
+
+    let run = run(&f).await;
+    assert_eq!(run["analyzed"], 1, "{run}");
+    assert_eq!(run["alerts"], 0, "{run}");
+    assert_eq!(inbox(&f).await.len(), 0);
+
+    let items = news_list(&f).await;
+    let analysis = &items[0]["analysis"];
+    assert_eq!(analysis["impact"], 2, "{analysis}");
+    assert_eq!(analysis["sentiment"], "negative");
+}
+
+#[tokio::test]
+async fn a_portfolio_without_the_rule_is_not_read() {
+    let f = fixture().await;
+    story(&f, "Nokia wins a network order").await;
+
+    let run = run(&f).await;
+
+    assert_eq!(run["analyzed"], 0, "{run}");
+    assert!(
+        f.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn an_answer_that_does_not_parse_is_skipped() {
+    let f = fixture().await;
+    *f.reply.lock().unwrap_or_else(PoisonError::into_inner) =
+        "I cannot answer in JSON today.".to_owned();
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    let run = run(&f).await;
+
+    assert_eq!(run["analyzed"], 0, "{run}");
+    assert_eq!(inbox(&f).await.len(), 0);
+    assert_eq!(news_list(&f).await[0]["analysis"], Value::Null);
+    assert_eq!(
+        f.seen.lock().unwrap_or_else(PoisonError::into_inner).len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_spent_budget_stops_the_run() {
+    let f = fixture().await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+    let settings = f
+        .app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_cap_eur": "0.5" }))
+        .send()
+        .await;
+    assert_eq!(settings.status, StatusCode::OK, "{:?}", settings.json());
+    sqlx::query(
+        "INSERT INTO ai_calls
+            (at, user_id, provider, model, purpose, input_tokens, output_tokens, cost_eur,
+             duration_ms, status, price_known)
+         VALUES ('2026-11-25T09:00:00Z', NULL, 'openai', 'gpt-4.1', 'digest', 0, 0, '0.6',
+                 0, 'ok', 1)",
+    )
+    .execute(&f.app.state.pool)
+    .await
+    .expect("an old spend");
+
+    let run = run(&f).await;
+
+    assert_eq!(run["analyzed"], 0, "{run}");
+    assert_eq!(run["alerts"], 0, "{run}");
+    assert_eq!(run["stopped"], true, "{run}");
+    assert!(news_list(&f).await[0]["analysis"].is_null());
+}
+
+#[tokio::test]
+async fn privacy_mode_keeps_the_euro_amount_out_of_the_prompt() {
+    let f = fixture().await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+    let privacy = f
+        .app
+        .call(axum::http::Method::PATCH, "/api/ai/privacy")
+        .cookie(&f.cookie)
+        .json(json!({ "enabled": true }))
+        .send()
+        .await;
+    assert_eq!(privacy.status, StatusCode::OK, "{:?}", privacy.json());
+
+    run(&f).await;
+
+    let seen = f
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(seen.len(), 1);
+    assert!(!seen[0].contains("600.00 EUR"), "{}", seen[0]);
+    assert!(!seen[0].contains("EUR"), "{}", seen[0]);
+    assert!(seen[0].contains('%'), "{}", seen[0]);
+}
+
+#[tokio::test]
+async fn a_failing_answer_is_asked_again_after_a_day_and_then_left_alone() {
+    let f = fixture().await;
+    *f.reply.lock().unwrap_or_else(PoisonError::into_inner) =
+        "I cannot answer in JSON today.".to_owned();
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+    let portfolio = saffron_db::portfolios::get(&f.app.state.pool, f.portfolio)
+        .await
+        .expect("the portfolio")
+        .expect("it exists");
+
+    let first = impact::run_portfolio(&f.app.state, &portfolio, None)
+        .await
+        .expect("the first run");
+    let same_day = impact::run_portfolio(&f.app.state, &portfolio, None)
+        .await
+        .expect("the second run");
+    assert_eq!(first.analyzed, 0);
+    assert_eq!(same_day.analyzed, 0);
+    assert_eq!(
+        f.seen.lock().unwrap_or_else(PoisonError::into_inner).len(),
+        1,
+        "a failed answer waits a day"
+    );
+
+    for _ in 0..2 {
+        f.app.advance(jiff::SignedDuration::from_hours(25));
+        impact::run_portfolio(&f.app.state, &portfolio, None)
+            .await
+            .expect("a retry");
+    }
+    f.app.advance(jiff::SignedDuration::from_hours(25));
+    let given_up = impact::run_portfolio(&f.app.state, &portfolio, None)
+        .await
+        .expect("the last run");
+
+    assert_eq!(given_up.analyzed, 0);
+    assert_eq!(
+        f.seen.lock().unwrap_or_else(PoisonError::into_inner).len(),
+        3,
+        "three tries, then the item is left alone"
+    );
+}
+
+#[tokio::test]
+async fn two_runs_at_once_read_the_item_once() {
+    let f = fixture().await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+    let portfolio = saffron_db::portfolios::get(&f.app.state.pool, f.portfolio)
+        .await
+        .expect("the portfolio")
+        .expect("it exists");
+
+    let (first, second) = tokio::join!(
+        impact::run_portfolio(&f.app.state, &portfolio, None),
+        impact::run_portfolio(&f.app.state, &portfolio, None),
+    );
+
+    let analyzed =
+        first.expect("the first run").analyzed + second.expect("the second run").analyzed;
+    assert_eq!(analyzed, 1);
+    assert_eq!(
+        f.seen.lock().unwrap_or_else(PoisonError::into_inner).len(),
+        1
+    );
+}

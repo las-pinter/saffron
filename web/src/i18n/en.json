@@ -433,7 +433,8 @@
       "drawdown": "Drawdown from the peak",
       "drift": "Allocation drift",
       "concentration": "Concentration",
-      "stale_price": "Stale price"
+      "stale_price": "Stale price",
+      "news_impact": "News impact"
     },
     "kindHint": {
       "price_above": "fires when the price closes above the threshold",
@@ -442,7 +443,8 @@
       "drawdown": "fires when the portfolio falls that far from its peak",
       "drift": "fires when a class with a target drifts that many points",
       "concentration": "fires when a holding passes that share of the book",
-      "stale_price": "fires when a held price goes stale"
+      "stale_price": "fires when a held price goes stale",
+      "news_impact": "fires when a news item's impact on your position reaches the threshold"
     },
     "line": {
       "price_above": "{{name}} is {{value}}, above {{threshold}}",
@@ -451,7 +453,8 @@
       "drawdown": "The portfolio is {{value}} below its year's peak",
       "drift": "{{name}} is {{value}} from its target",
       "concentration": "{{name}} is {{value}} of the book",
-      "stale_price": "The price of {{name}} ({{date}}) is {{days}} business days old"
+      "stale_price": "The price of {{name}} ({{date}}) is {{days}} business days old",
+      "news_impact": "{{name}} — impact {{value}}/5"
     },
     "rules": {
       "empty": "No rules here yet.",
@@ -467,7 +470,8 @@
       "instrumentTitle": "Alert rules",
       "instrumentHint": "Watch this instrument's price or its daily move.",
       "portfolioTitle": "Portfolio rules",
-      "portfolioHint": "Drawdown, drift, concentration, and stale prices."
+      "portfolioHint": "Drawdown, drift, concentration, stale prices, and news impact.",
+      "impactHint": "A whole number from 1 to 5; a reading at or above it alerts."
     },
     "attention": {
       "none": "Nothing needs your attention",
@@ -476,6 +480,7 @@
       "quiet": "No unread alerts. Quiet days are good days.",
       "hint": "Open the bell in the header for the full list and the rules."
     },
-    "loading": "Loading alerts…"
+    "loading": "Loading alerts…",
+    "impactThreshold": "impact at least {{value}}"
   }
 }

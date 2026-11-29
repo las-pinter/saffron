@@ -280,11 +280,38 @@ pub async fn portfolios_with_rules(pool: &SqlitePool) -> Result<Vec<i64>, sqlx::
     .await
 }
 
+/// The portfolios with at least one enabled rule of `kind`, archived ones left
+/// out.
+pub async fn portfolios_with_kind(pool: &SqlitePool, kind: &str) -> Result<Vec<i64>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT r.portfolio_id
+         FROM alert_rules r JOIN portfolios p ON p.id = r.portfolio_id
+         WHERE r.enabled = 1 AND p.archived_at IS NULL AND r.kind = ?
+         ORDER BY r.portfolio_id",
+    )
+    .bind(kind)
+    .fetch_all(pool)
+    .await
+}
+
 /// Stores `alert` unless the same rule, target, and detail fired since `since`.
 ///
 /// Returns the new row's id, or `None` while the cooldown still holds.
 pub async fn record(
     pool: &SqlitePool,
+    alert: &NewAlert,
+    fired_at: &str,
+    since: &str,
+) -> Result<Option<i64>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let id = record_on(&mut tx, alert, fired_at, since).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// [`record`] on a caller's transaction, so another write lands with it.
+pub(crate) async fn record_on(
+    tx: &mut sqlx::SqliteConnection,
     alert: &NewAlert,
     fired_at: &str,
     since: &str,
@@ -298,7 +325,7 @@ pub async fn record(
     .bind(alert.instrument_id)
     .bind(alert.detail.as_deref())
     .bind(since)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
     if cooling.is_some() {
         return Ok(None);
@@ -315,7 +342,7 @@ pub async fn record(
     .bind(&alert.value)
     .bind(&alert.threshold)
     .bind(fired_at)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
     Ok(Some(id))
 }

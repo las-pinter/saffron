@@ -122,6 +122,22 @@ describe('RuleList', () => {
     expect(amount(calls, RULES, 'POST')[0]?.body).toEqual({ kind: 'stale_price' })
   })
 
+  it('offers an impact of 4 for a news rule', async () => {
+    const calls = draw(
+      { [`POST ${RULES}`]: { status: 204 } },
+      { scope: 'portfolio', kinds: ['news_impact'] },
+    )
+
+    const form = await screen.findByRole('form', { name: 'Add an alert rule' })
+    expect(within(form).getByLabelText('Threshold')).toHaveValue('4')
+    await userEvent.click(within(form).getByRole('button', { name: 'Add rule' }))
+
+    expect(amount(calls, RULES, 'POST')[0]?.body).toEqual({
+      kind: 'news_impact',
+      threshold: '4',
+    })
+  })
+
   it('gives a viewer the rules without the editor', async () => {
     draw(
       { [`GET ${RULES}`]: { body: [PRICE_RULE] } },

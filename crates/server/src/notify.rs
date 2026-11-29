@@ -200,6 +200,7 @@ pub fn text_of(
         Some(RuleKind::Drift) => "Allocation drift",
         Some(RuleKind::Concentration) => "Concentration",
         Some(RuleKind::StalePrice) => "Stale price",
+        Some(RuleKind::NewsImpact) => "News impact",
         None => "Alert",
     };
     let target = instrument
@@ -244,6 +245,9 @@ pub fn text_of(
         }
         Some(RuleKind::StalePrice) => {
             format!("{portfolio_name}: the price of {target} is {value} business days old")
+        }
+        Some(RuleKind::NewsImpact) => {
+            format!("{portfolio_name}: {target} (impact {value}/5)")
         }
         None => format!("{portfolio_name}: {target} — {value}"),
     };
@@ -354,6 +358,15 @@ mod tests {
                 false,
                 "Saffron: Stale price",
                 "Home: the price of 2026-11-10 is 11 business days old",
+            ),
+            (
+                "news_impact",
+                "5",
+                Some("4"),
+                Some("Nokia wins the order"),
+                false,
+                "Saffron: News impact",
+                "Home: Nokia wins the order (impact 5/5)",
             ),
         ];
         for (kind, value, threshold, detail, named, title, body) in cases {

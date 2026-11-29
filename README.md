@@ -110,7 +110,25 @@ curl -X PATCH http://localhost:8640/api/settings \
 ```
 
 News older than 90 days is pruned; `GET /api/portfolios/{id}/news` lists the
-newest items of a portfolio's held instruments.
+newest items of a portfolio's held instruments, each with its AI reading when
+one exists.
+
+### News impact
+
+With an AI provider configured, a portfolio that carries a `news_impact` alert
+rule has its newest unread items analysed once a local day after 06:00, at most
+twenty per day. The model returns a short summary, a sentiment, an impact from
+1 to 5 on the position, and a confidence; the reading is stored once per item
+and portfolio. An impact at or above the rule's threshold (a whole number from
+1 to 5) raises one alert through the usual inbox and push path. A portfolio
+without the rule is not analysed, so the feature costs nothing until it is
+turned on. A run can also be triggered by hand; it reads up to twenty unread
+items without touching the day's mark:
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/news/impact/run \
+  -H 'Origin: http://localhost:8640' -b cookies.txt
+```
 
 ### AI provider
 

@@ -152,11 +152,17 @@ export function RuleList({ portfolio, instrument, kinds }: RuleListProps) {
           {needsThreshold(chosen) ? (
             <div className="min-w-36 flex-1">
               <Field
+                key={chosen}
                 label={t('alerts.rules.threshold')}
                 name="threshold"
                 inputMode="decimal"
                 autoComplete="off"
-                hint={t('alerts.rules.thresholdHint')}
+                defaultValue={chosen === 'news_impact' ? '4' : undefined}
+                hint={
+                  chosen === 'news_impact'
+                    ? t('alerts.rules.impactHint')
+                    : t('alerts.rules.thresholdHint')
+                }
               />
             </div>
           ) : null}

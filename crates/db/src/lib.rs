@@ -10,6 +10,7 @@ pub mod fx;
 pub mod instruments;
 pub mod login_throttle;
 pub mod news;
+pub mod news_analysis;
 pub mod passkeys;
 pub mod portfolios;
 pub mod prices;

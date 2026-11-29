@@ -184,7 +184,11 @@ pub async fn for_instruments(
     }
     linked.push_unseparated(") ORDER BY n.published_at DESC, n.id DESC, i.name");
     let rows: Vec<ItemRow> = query.build_query_as::<ItemRow>().fetch_all(pool).await?;
+    Ok(collect_items(rows))
+}
 
+/// Groups joined rows into items, each with the instruments it names.
+fn collect_items(rows: Vec<ItemRow>) -> Vec<(Item, Vec<(i64, String)>)> {
     let mut items: Vec<(Item, Vec<(i64, String)>)> = Vec::new();
     for (
         id,
@@ -218,7 +222,80 @@ pub async fn for_instruments(
             )),
         }
     }
-    Ok(items)
+    items
+}
+
+/// The newest items naming one of `instrument_ids` that `portfolio_id` has no
+/// reading for yet, each with its instruments.
+///
+/// An item whose answer failed is asked again only after `retry_before`, and at
+/// most [`crate::news_analysis::MAX_ATTEMPTS`] times, so a broken answer cannot
+/// be charged on every run or starve the items behind it.
+pub async fn unanalyzed(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    instrument_ids: &[i64],
+    limit: i64,
+    retry_before: &str,
+) -> Result<Vec<(Item, Vec<(i64, String)>)>, sqlx::Error> {
+    if instrument_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut query = QueryBuilder::new(
+        "WITH picked AS (
+            SELECT n.id, n.published_at
+            FROM news n
+            JOIN news_instruments ni ON ni.news_id = n.id
+            LEFT JOIN news_analysis a
+                ON a.news_id = n.id AND a.portfolio_id = ",
+    );
+    query.push_bind(portfolio_id);
+    query.push(
+        "
+            LEFT JOIN news_analysis_attempts t
+                ON t.news_id = n.id AND t.portfolio_id = ",
+    );
+    query.push_bind(portfolio_id);
+    query.push(
+        "
+            WHERE ni.instrument_id IN (",
+    );
+    let mut separated = query.separated(", ");
+    for id in instrument_ids {
+        separated.push_bind(*id);
+    }
+    separated.push_unseparated(
+        ") AND a.id IS NULL
+              AND (t.attempts IS NULL
+                   OR (t.attempts < ",
+    );
+    query.push_bind(crate::news_analysis::MAX_ATTEMPTS);
+    query.push(" AND t.last_at <= ");
+    query.push_bind(retry_before);
+    query.push(
+        "))
+            GROUP BY n.id
+            ORDER BY n.published_at DESC, n.id DESC
+            LIMIT ",
+    );
+    query.push_bind(limit);
+    query.push(
+        ")
+         SELECT n.id, n.source, n.source_id, n.url, n.title, n.summary, n.category,
+                n.publisher, n.published_at, i.id, i.name
+         FROM picked p
+         JOIN news n ON n.id = p.id
+         JOIN news_instruments ni ON ni.news_id = n.id
+         JOIN instruments i ON i.id = ni.instrument_id
+         WHERE ni.instrument_id IN (",
+    );
+    let mut linked = query.separated(", ");
+    for id in instrument_ids {
+        linked.push_bind(*id);
+    }
+    linked.push_unseparated(") ORDER BY n.published_at DESC, n.id DESC, i.name");
+    let rows: Vec<ItemRow> = query.build_query_as::<ItemRow>().fetch_all(pool).await?;
+    Ok(collect_items(rows))
 }
 
 /// Deletes news published before `before`; returns how many rows went.
