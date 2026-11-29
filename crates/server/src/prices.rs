@@ -117,25 +117,33 @@ pub async fn history(
     PathParam(id): PathParam<i64>,
     QueryParam(query): QueryParam<HistoryQuery>,
 ) -> ApiResult<Json<Vec<HistoryPoint>>> {
-    let instrument = existing(&state, id).await?;
-    let from = match query.from.as_deref() {
+    Ok(Json(history_for(&state, id, query.from.as_deref()).await?))
+}
+
+/// The stored prices of `instrument_id` since `from`, for the endpoint and the
+/// grounding tools.
+pub(crate) async fn history_for(
+    state: &AppState,
+    instrument_id: i64,
+    from_text: Option<&str>,
+) -> ApiResult<Vec<HistoryPoint>> {
+    let instrument = existing(state, instrument_id).await?;
+    let from = match from_text {
         Some(text) => parse_date(text)?,
-        None => today(&state)
+        None => today(state)
             .checked_sub(jiff::Span::new().days(DEFAULT_HISTORY_DAYS))
             .map_err(ApiError::internal)?,
     };
     let points = prices::history(&state.pool, instrument.id, from).await?;
-    Ok(Json(
-        points
-            .into_iter()
-            .map(|price| HistoryPoint {
-                date: price.date.to_string(),
-                close: saffron_db::decimal::to_text(price.close),
-                currency: price.currency,
-                source: price.source,
-            })
-            .collect(),
-    ))
+    Ok(points
+        .into_iter()
+        .map(|price| HistoryPoint {
+            date: price.date.to_string(),
+            close: saffron_db::decimal::to_text(price.close),
+            currency: price.currency,
+            source: price.source,
+        })
+        .collect())
 }
 
 /// `PUT /api/instruments/{id}/prices/{date}`: enters the price of a day by hand, in

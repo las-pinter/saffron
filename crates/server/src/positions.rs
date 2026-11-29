@@ -71,7 +71,14 @@ pub async fn show(
     State(state): State<AppState>,
     access: PortfolioAccess,
 ) -> ApiResult<Json<PositionsView>> {
-    let portfolio = &access.0.portfolio;
+    Ok(Json(view(&state, &access.0.portfolio).await?))
+}
+
+/// The positions of `portfolio`, for the endpoint and the grounding tools.
+pub(crate) async fn view(
+    state: &AppState,
+    portfolio: &saffron_db::portfolios::Portfolio,
+) -> ApiResult<PositionsView> {
     let today = state
         .clock
         .now()
@@ -80,7 +87,7 @@ pub async fn show(
     // The previous day's rates are what the day change is valued at.
     let from = today.checked_sub(Span::new().days(1)).unwrap_or(today);
     let stored = transactions::list(&state.pool, portfolio.id).await?;
-    let (report, _) = performance::report_of(&state, portfolio, stored, from, today).await?;
+    let (report, _) = performance::report_of(state, portfolio, stored, from, today).await?;
     let total = report
         .points
         .last()
@@ -106,16 +113,16 @@ pub async fn show(
             account_currency: row.account_currency.clone(),
             average_cost_instrument: row.average_cost_instrument.map(decimal::to_text),
             unrealised: row.unrealised.map(decimal::to_text),
-            latest_price: prices::latest_view(&state, &instrument).await?,
+            latest_price: prices::latest_view(state, &instrument).await?,
         });
     }
 
-    Ok(Json(PositionsView {
+    Ok(PositionsView {
         base_currency: portfolio.base_currency.clone(),
         as_of: today.to_string(),
         total: decimal::to_text(total),
         positions,
         unpriced_instruments: report.unpriced_instruments_at_end,
         unpriced_currencies: report.unpriced_currencies_at_end,
-    }))
+    })
 }

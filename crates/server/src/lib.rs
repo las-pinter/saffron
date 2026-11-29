@@ -27,6 +27,7 @@ pub mod settings;
 pub mod state;
 mod static_files;
 pub mod targets;
+pub mod tools;
 pub mod users;
 
 use axum::{

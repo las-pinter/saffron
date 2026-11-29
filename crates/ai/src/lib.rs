@@ -1,8 +1,8 @@
-//! The AI layer of Saffron: LLM providers, grounding tools, and analysis.
+//! The AI layer of Saffron: LLM providers and their prompt and price tables.
 //!
-//! The crate knows the provider wire formats and the token price table. Storage
-//! and policy (the monthly cap, the privacy mode) live in the server, so the
-//! crate stays free of the database.
+//! The crate knows the provider wire formats and the token price table. Storage,
+//! the grounding tools, and policy (the monthly cap, the privacy mode) live in
+//! the server, so the crate stays free of the database.
 
 pub mod pricing;
 pub mod prompt;

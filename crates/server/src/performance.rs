@@ -157,18 +157,36 @@ pub async fn show(
     access: PortfolioAccess,
     QueryParam(query): QueryParam<PerformanceQuery>,
 ) -> ApiResult<Json<PerformanceView>> {
-    let portfolio = &access.0.portfolio;
+    Ok(Json(
+        report_view(
+            &state,
+            &access.0.portfolio,
+            query.from.as_deref(),
+            query.to.as_deref(),
+        )
+        .await?,
+    ))
+}
+
+/// The performance report of `portfolio`, for the endpoint and the grounding
+/// tools; the range defaults to the stored history, at most twenty years.
+pub(crate) async fn report_view(
+    state: &AppState,
+    portfolio: &saffron_db::portfolios::Portfolio,
+    from_text: Option<&str>,
+    to_text: Option<&str>,
+) -> ApiResult<PerformanceView> {
     let today = state
         .clock
         .now()
         .to_zoned_datetime(state.timezone.clone())
         .date();
     let stored = transactions::list(&state.pool, portfolio.id).await?;
-    let to = match query.to.as_deref() {
+    let to = match to_text {
         Some(text) => parse_date(text)?,
         None => today,
     };
-    let from = if let Some(text) = query.from.as_deref() {
+    let from = if let Some(text) = from_text {
         parse_date(text)?
     } else {
         let earliest = stored
@@ -194,14 +212,8 @@ pub async fn show(
             "the range covers more than twenty years; narrow it",
         ));
     }
-    let (report, benchmark) = report_of(&state, portfolio, stored, from, to).await?;
-    Ok(Json(view(
-        &report,
-        benchmark,
-        from,
-        to,
-        &portfolio.base_currency,
-    )))
+    let (report, benchmark) = report_of(state, portfolio, stored, from, to).await?;
+    Ok(view(&report, benchmark, from, to, &portfolio.base_currency))
 }
 
 /// Values `portfolio` over `from` to `to`, and reports which benchmark it used.

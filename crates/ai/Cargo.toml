@@ -1,6 +1,6 @@
 [package]
 name = "saffron-ai"
-description = "Saffron AI layer: LLM providers, grounding tools, and analysis."
+description = "Saffron AI layer: LLM providers, prompts, and the token price table."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -24,9 +24,21 @@ pub async fn list(
     QueryParam(query): QueryParam<NewsQuery>,
 ) -> ApiResult<Json<Vec<NewsView>>> {
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    let held = portfolio_instruments(&state, access.0.portfolio.id).await?;
+    Ok(Json(
+        for_portfolio(&state, access.0.portfolio.id, limit).await?,
+    ))
+}
+
+/// The newest news of `portfolio_id`'s held instruments, for the endpoint and
+/// the grounding tools.
+pub(crate) async fn for_portfolio(
+    state: &AppState,
+    portfolio_id: i64,
+    limit: i64,
+) -> ApiResult<Vec<NewsView>> {
+    let held = portfolio_instruments(state, portfolio_id).await?;
     let items = news::for_instruments(&state.pool, &held, limit).await?;
-    Ok(Json(items.into_iter().map(NewsView::from).collect()))
+    Ok(items.into_iter().map(NewsView::from).collect())
 }
 
 /// The routes about news, nested at `/portfolios/{portfolio_id}`.
