@@ -16,7 +16,9 @@ describe('TotpSection', () => {
       'GET /auth/state': () => signedIn({ ...LAS, totp_enabled: enabled }),
       'GET /auth/passkeys': { body: [] },
       'GET /users': { body: [LAS] },
-      'GET /settings': { body: { ft_fallback: false } },
+      'GET /settings': {
+        body: { ft_fallback: false, ntfy: { url: '', topic: '', token_set: false, ready: false } },
+      },
       'POST /auth/totp/setup': {
         body: {
           secret: 'JBSWY3DPEHPK3PXP',
@@ -50,7 +52,9 @@ describe('TotpSection', () => {
       'GET /auth/state': () => signedIn({ ...LAS, totp_enabled: enabled }),
       'GET /auth/passkeys': { body: [] },
       'GET /users': { body: [LAS] },
-      'GET /settings': { body: { ft_fallback: false } },
+      'GET /settings': {
+        body: { ft_fallback: false, ntfy: { url: '', topic: '', token_set: false, ready: false } },
+      },
       'POST /auth/totp/disable': () => {
         enabled = false
         return { status: 204 }

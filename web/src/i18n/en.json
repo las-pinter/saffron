@@ -139,7 +139,23 @@
       "description": "Settings for the whole server.",
       "ftFallback": "Use FT markets for fund prices",
       "ftFallbackHint": "Asks FT for a fund NAV when Yahoo has none. Keep it off until FT's terms are reviewed.",
-      "saved": "Saved."
+      "saved": "Saved.",
+      "ntfyTitle": "Alert pushes (ntfy)",
+      "ntfyDescription": "Sends alerts to a phone through an ntfy server. The inbox keeps every alert either way.",
+      "ntfyUrl": "ntfy server",
+      "ntfyTopic": "Topic",
+      "ntfyTopicHint": "Letters, digits, dashes, underscores, and slashes between subtopics.",
+      "ntfyToken": "Access token",
+      "ntfyTokenHint": "Only when the server asks for one. It is stored encrypted.",
+      "ntfyTokenStored": "A token is stored; type a new one to replace it.",
+      "ntfyClearToken": "Clear the stored token",
+      "ntfyTest": "Send test notification",
+      "ntfySent": "Test notification sent.",
+      "ntfyReady": "Pushes are on.",
+      "ntfyNotReady": "Pushes stay off until a server and a topic are set.",
+      "ntfyTokenCleartext": "An http server carries the token in clear text; https keeps it private.",
+      "ntfyTestHint": "Save first: the test reaches the saved server and topic.",
+      "ntfyUrlHint": "A path in the URL is a prefix: the topic is added after it."
     }
   },
   "portfolio": {

@@ -22,3 +22,12 @@ pub async fn set(pool: &SqlitePool, key: &str, value: &str) -> Result<(), sqlx::
     .await?;
     Ok(())
 }
+
+/// Removes `key`, so it reads as unset again.
+pub async fn remove(pool: &SqlitePool, key: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM settings WHERE key = ?")
+        .bind(key)
+        .execute(pool)
+        .await?;
+    Ok(())
+}

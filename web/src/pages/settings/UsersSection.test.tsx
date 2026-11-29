@@ -14,7 +14,9 @@ function usersApi(users = [LAS, BOB]) {
     'GET /auth/state': signedIn(LAS),
     'GET /auth/passkeys': { body: [] },
     'GET /users': { body: users },
-    'GET /settings': { body: { ft_fallback: false } },
+    'GET /settings': {
+      body: { ft_fallback: false, ntfy: { url: '', topic: '', token_set: false, ready: false } },
+    },
   }
 }
 

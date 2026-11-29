@@ -7,7 +7,7 @@ use saffron_server::{
     AppState,
     auth::{client::parse_trusted_proxies, origin::PublicOrigin},
     clock::Clock,
-    secrets::{SecretBox, totp_purpose},
+    secrets::SecretBox,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -66,10 +66,10 @@ async fn serve(addr: SocketAddr) -> anyhow::Result<()> {
 
     // The key sits beside the database; back up both, or sealed secrets are lost.
     let key_file = data_dir.join(saffron_server::secrets::KEY_FILE);
-    let stored = saffron_db::users::a_sealed_secret(&pool)
+    // Any sealed secret binds the database to its key, not just a two-factor seed.
+    let stored = saffron_server::secrets::stored_secret(&pool)
         .await
-        .context("cannot read a sealed secret from the database")?
-        .map(|(user_id, sealed)| (sealed, totp_purpose(user_id)));
+        .context("cannot read a sealed secret from the database")?;
     let stored = stored
         .as_ref()
         .map(|(sealed, purpose)| (sealed.as_str(), purpose.as_str()));

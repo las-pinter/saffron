@@ -17,6 +17,8 @@ pub struct Rule {
     pub threshold: Option<String>,
     /// Whether the daily pass considers it.
     pub enabled: bool,
+    /// Whether its alerts also go to the phone.
+    pub push: bool,
     /// When it was created, as stored text.
     pub created_at: String,
     /// When it last changed, as stored text.
@@ -72,6 +74,7 @@ type RuleRow = (
     Option<i64>,
     Option<String>,
     i64,
+    i64,
     String,
     String,
 );
@@ -119,7 +122,8 @@ fn alert_of(row: AlertRow) -> Alert {
 }
 
 fn rule_of(row: RuleRow) -> Rule {
-    let (id, portfolio_id, kind, instrument_id, threshold, enabled, created_at, updated_at) = row;
+    let (id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at, updated_at) =
+        row;
     Rule {
         id,
         portfolio_id,
@@ -127,6 +131,7 @@ fn rule_of(row: RuleRow) -> Rule {
         instrument_id,
         threshold,
         enabled: enabled != 0,
+        push: push != 0,
         created_at,
         updated_at,
     }
@@ -135,7 +140,8 @@ fn rule_of(row: RuleRow) -> Rule {
 /// The rules of `portfolio_id`, enabled or not, by id.
 pub async fn rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sqlx::Error> {
     let rows: Vec<RuleRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, kind, instrument_id, threshold, enabled, created_at, updated_at
+        "SELECT id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at,
+                updated_at
          FROM alert_rules WHERE portfolio_id = ? ORDER BY id",
     )
     .bind(portfolio_id)
@@ -147,7 +153,8 @@ pub async fn rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sq
 /// The rules the daily pass considers, by id.
 pub async fn enabled_rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sqlx::Error> {
     let rows: Vec<RuleRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, kind, instrument_id, threshold, enabled, created_at, updated_at
+        "SELECT id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at,
+                updated_at
          FROM alert_rules WHERE portfolio_id = ? AND enabled = 1 ORDER BY id",
     )
     .bind(portfolio_id)
@@ -163,7 +170,8 @@ pub async fn rule(
     id: i64,
 ) -> Result<Option<Rule>, sqlx::Error> {
     let row: Option<RuleRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, kind, instrument_id, threshold, enabled, created_at, updated_at
+        "SELECT id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at,
+                updated_at
          FROM alert_rules WHERE portfolio_id = ? AND id = ?",
     )
     .bind(portfolio_id)
@@ -180,17 +188,19 @@ pub async fn create_rule(
     kind: &str,
     instrument_id: Option<i64>,
     threshold: Option<&str>,
+    push: bool,
     at: &str,
 ) -> Result<Rule, sqlx::Error> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO alert_rules
-            (portfolio_id, kind, instrument_id, threshold, enabled, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 1, ?, ?) RETURNING id",
+            (portfolio_id, kind, instrument_id, threshold, enabled, push, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?) RETURNING id",
     )
     .bind(portfolio_id)
     .bind(kind)
     .bind(instrument_id)
     .bind(threshold)
+    .bind(i64::from(push))
     .bind(at)
     .bind(at)
     .fetch_one(pool)
@@ -202,6 +212,7 @@ pub async fn create_rule(
         instrument_id,
         threshold: threshold.map(str::to_owned),
         enabled: true,
+        push,
         created_at: at.to_owned(),
         updated_at: at.to_owned(),
     })
@@ -214,14 +225,16 @@ pub async fn update_rule(
     id: i64,
     threshold: Option<&str>,
     enabled: bool,
+    push: bool,
     at: &str,
 ) -> Result<bool, sqlx::Error> {
     let changed = sqlx::query(
-        "UPDATE alert_rules SET threshold = ?, enabled = ?, updated_at = ?
+        "UPDATE alert_rules SET threshold = ?, enabled = ?, push = ?, updated_at = ?
          WHERE portfolio_id = ? AND id = ?",
     )
     .bind(threshold)
     .bind(i64::from(enabled))
+    .bind(i64::from(push))
     .bind(at)
     .bind(portfolio_id)
     .bind(id)

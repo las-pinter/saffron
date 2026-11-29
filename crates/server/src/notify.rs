@@ -1,0 +1,403 @@
+//! Pushes an alert to the phone through an ntfy server.
+//!
+//! One installation-wide server and topic carry every push; a rule decides whether
+//! its alerts go there. The inbox is written either way, so a failed push costs a
+//! log line and nothing else.
+
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use saffron_db::{
+    alerts::{self, Alert},
+    instruments, settings,
+};
+use url::Url;
+
+use crate::{
+    alerts::RuleKind,
+    error::{ApiError, ApiResult},
+    secrets::SecretBox,
+    state::AppState,
+};
+
+/// Where the ntfy server is.
+pub const NTFY_URL: &str = "ntfy.url";
+/// The topic the alerts go to.
+pub const NTFY_TOPIC: &str = "ntfy.topic";
+/// The sealed API token, when the server needs one.
+pub const NTFY_TOKEN: &str = "ntfy.token";
+/// The sealing purpose of the token, so it cannot be read as another secret.
+pub const TOKEN_PURPOSE: &str = "ntfy.token";
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// One configured ntfy destination.
+#[derive(Clone)]
+pub struct Ntfy {
+    /// The server's base URL.
+    pub base: Url,
+    /// The topic, possibly with subtopics.
+    pub topic: String,
+    /// The token to send, when the server wants one.
+    pub token: Option<String>,
+}
+
+impl std::fmt::Debug for Ntfy {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Ntfy")
+            .field("base", &self.base)
+            .field("topic", &self.topic)
+            .field("token", &self.token.as_ref().map(|_| "<set>"))
+            .finish()
+    }
+}
+
+/// The configured destination, or `None` until an administrator sets a URL and a
+/// topic.
+pub async fn configured(state: &AppState) -> ApiResult<Option<Ntfy>> {
+    let url = crate::settings::text(state, NTFY_URL).await?;
+    let topic = crate::settings::text(state, NTFY_TOPIC).await?;
+    if url.is_empty() || topic.is_empty() {
+        return Ok(None);
+    }
+    let base = Url::parse(&url)
+        .map_err(|error| ApiError::internal(format!("stored ntfy URL is unusable: {error}")))?;
+    let token = match settings::get(&state.pool, NTFY_TOKEN).await? {
+        Some(sealed) => Some(
+            String::from_utf8(
+                state
+                    .secrets
+                    .open(&sealed, TOKEN_PURPOSE)
+                    .map_err(ApiError::internal)?,
+            )
+            .map_err(|_| ApiError::internal("the stored ntfy token is not text"))?,
+        ),
+        None => None,
+    };
+    Ok(Some(Ntfy { base, topic, token }))
+}
+
+/// Sends one notification; an unconfigured server is refused with a message the
+/// administrator can act on.
+pub async fn send(state: &AppState, title: &str, message: &str) -> ApiResult<()> {
+    let Some(ntfy) = configured(state).await? else {
+        return Err(ApiError::bad_request(
+            "notify_not_configured",
+            "set the ntfy server and topic first",
+        ));
+    };
+    post(&http()?, &ntfy, title, message).await
+}
+
+/// Posts one notification to `ntfy`.
+async fn post(http: &reqwest::Client, ntfy: &Ntfy, title: &str, message: &str) -> ApiResult<()> {
+    let mut url = ntfy.base.clone();
+    url.path_segments_mut()
+        .map_err(|()| ApiError::internal("the ntfy URL cannot take a topic"))?
+        .pop_if_empty()
+        .extend(ntfy.topic.split('/'));
+    let mut request = http
+        .post(url)
+        .header("Title", title)
+        .body(message.to_owned());
+    if let Some(token) = &ntfy.token {
+        request = request.bearer_auth(token);
+    }
+    let response = request.send().await.map_err(|error| {
+        ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "notify_failed",
+            format!(
+                "the notification server could not be reached: {}",
+                error.without_url()
+            ),
+        )
+    })?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "notify_failed",
+            format!("the notification server answered HTTP {status}"),
+        ));
+    }
+    Ok(())
+}
+
+/// Pushes each alert whose rule asks for it; a failure is logged, never returned,
+/// because the alert is already in the inbox.
+pub async fn deliver(state: &AppState, portfolio_name: &str, fired: &[Alert]) {
+    if fired.is_empty() {
+        return;
+    }
+    let destination = match configured(state).await {
+        Ok(Some(destination)) => destination,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!(%error, "cannot read the ntfy settings");
+            return;
+        }
+    };
+    let Ok(http) = http() else {
+        tracing::warn!("cannot build the notification client");
+        return;
+    };
+    // A slow or dead server must cost one timeout per pass, not one per alert.
+    let mut tasks = tokio::task::JoinSet::new();
+    for alert in fired {
+        let state = state.clone();
+        let destination = destination.clone();
+        let http = http.clone();
+        let portfolio_name = portfolio_name.to_owned();
+        let alert = alert.clone();
+        tasks.spawn(async move {
+            deliver_one(&http, &destination, &state, &portfolio_name, &alert).await
+        });
+    }
+    while let Some(result) = tasks.join_next().await {
+        match result {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(%error, "alert push failed"),
+            Err(error) => tracing::warn!(%error, "an alert push did not finish"),
+        }
+    }
+}
+
+/// Pushes one alert when its rule asks for a push.
+async fn deliver_one(
+    http: &reqwest::Client,
+    destination: &Ntfy,
+    state: &AppState,
+    portfolio_name: &str,
+    alert: &Alert,
+) -> ApiResult<()> {
+    let Some(rule) = alerts::rule(&state.pool, alert.portfolio_id, alert.rule_id).await? else {
+        return Ok(());
+    };
+    if !rule.push {
+        return Ok(());
+    }
+    let instrument = instrument_of(state, alert).await?;
+    let (title, message) = text_of(portfolio_name, alert, instrument.as_ref());
+    post(http, destination, &title, &message).await
+}
+
+/// The instrument the alert names, for its name and price currency.
+async fn instrument_of(
+    state: &AppState,
+    alert: &Alert,
+) -> ApiResult<Option<instruments::Instrument>> {
+    let Some(id) = alert.instrument_id else {
+        return Ok(None);
+    };
+    Ok(instruments::get(&state.pool, id).await?)
+}
+
+/// The title and the body of a push for `alert`, each measure named.
+#[must_use]
+pub fn text_of(
+    portfolio_name: &str,
+    alert: &Alert,
+    instrument: Option<&instruments::Instrument>,
+) -> (String, String) {
+    let phrase = match RuleKind::parse(&alert.kind) {
+        Some(RuleKind::PriceAbove | RuleKind::PriceBelow) => "Price alert",
+        Some(RuleKind::DailyMove) => "Daily move",
+        Some(RuleKind::Drawdown) => "Drawdown",
+        Some(RuleKind::Drift) => "Allocation drift",
+        Some(RuleKind::Concentration) => "Concentration",
+        Some(RuleKind::StalePrice) => "Stale price",
+        None => "Alert",
+    };
+    let target = instrument
+        .map(|instrument| instrument.name.as_str())
+        .or(alert.detail.as_deref())
+        .unwrap_or("the portfolio");
+    let threshold = alert.threshold.as_deref().unwrap_or_default();
+    let value = &alert.value;
+    let body = match RuleKind::parse(&alert.kind) {
+        Some(RuleKind::PriceAbove) => {
+            let currency = instrument.map(|instrument| instrument.currency.as_str());
+            format!(
+                "{portfolio_name}: {target} is {value}{}, above {threshold}",
+                currency
+                    .map(|currency| format!(" {currency}"))
+                    .unwrap_or_default()
+            )
+        }
+        Some(RuleKind::PriceBelow) => {
+            let currency = instrument.map(|instrument| instrument.currency.as_str());
+            format!(
+                "{portfolio_name}: {target} is {value}{}, below {threshold}",
+                currency
+                    .map(|currency| format!(" {currency}"))
+                    .unwrap_or_default()
+            )
+        }
+        Some(RuleKind::DailyMove) => {
+            format!("{portfolio_name}: {target} moved {value}% today (threshold {threshold}%)")
+        }
+        Some(RuleKind::Drawdown) => {
+            format!("{portfolio_name}: {value}% below the year's peak (threshold {threshold}%)")
+        }
+        Some(RuleKind::Drift) => {
+            format!(
+                "{portfolio_name}: {target} is {value} pp from its target (threshold {threshold} pp)"
+            )
+        }
+        Some(RuleKind::Concentration) => {
+            format!(
+                "{portfolio_name}: {target} is {value}% of the portfolio (threshold {threshold}%)"
+            )
+        }
+        Some(RuleKind::StalePrice) => {
+            format!("{portfolio_name}: the price of {target} is {value} business days old")
+        }
+        None => format!("{portfolio_name}: {target} — {value}"),
+    };
+    (format!("Saffron: {phrase}"), body)
+}
+
+/// A client for the notification server. reqwest is built without a TLS provider,
+/// so ring is installed here as the market clients do.
+fn http() -> ApiResult<reqwest::Client> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
+        .user_agent(concat!("saffron/", env!("CARGO_PKG_VERSION")))
+        .timeout(TIMEOUT)
+        .build()
+        .map_err(|error| ApiError::internal(format!("cannot build the notifier: {error}")))
+}
+
+/// Seals `token` for storage; the plaintext never reaches the database.
+pub fn seal_token(secrets: &SecretBox, token: &str) -> ApiResult<String> {
+    secrets
+        .seal(token.as_bytes(), TOKEN_PURPOSE)
+        .map_err(ApiError::internal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alert(kind: &str, value: &str, threshold: Option<&str>) -> Alert {
+        Alert {
+            id: 1,
+            rule_id: 1,
+            kind: kind.to_owned(),
+            portfolio_id: 1,
+            instrument_id: None,
+            detail: None,
+            value: value.to_owned(),
+            threshold: threshold.map(str::to_owned),
+            fired_at: "2026-11-25T12:00:00Z".to_owned(),
+            read_at: None,
+        }
+    }
+
+    fn nokia() -> instruments::Instrument {
+        instruments::Instrument {
+            id: 7,
+            kind: saffron_core::instrument::InstrumentKind::Stock,
+            name: "Nokia".to_owned(),
+            isin: None,
+            currency: "EUR".to_owned(),
+            asset_class: None,
+            region: None,
+            created_at: "2026-11-25T12:00:00Z".to_owned(),
+            listings: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn every_alert_kind_has_its_title_and_its_measure() {
+        let cases = [
+            (
+                "price_above",
+                "60",
+                Some("58"),
+                None,
+                true,
+                "Saffron: Price alert",
+                "Home: Nokia is 60 EUR, above 58",
+            ),
+            (
+                "price_below",
+                "60",
+                Some("65"),
+                None,
+                true,
+                "Saffron: Price alert",
+                "Home: Nokia is 60 EUR, below 65",
+            ),
+            (
+                "daily_move",
+                "9.09",
+                Some("5"),
+                None,
+                true,
+                "Saffron: Daily move",
+                "Home: Nokia moved 9.09% today (threshold 5%)",
+            ),
+            (
+                "drawdown",
+                "40",
+                Some("25"),
+                None,
+                false,
+                "Saffron: Drawdown",
+                "Home: 40% below the year's peak (threshold 25%)",
+            ),
+            (
+                "drift",
+                "12.3",
+                Some("5"),
+                Some("equity"),
+                false,
+                "Saffron: Allocation drift",
+                "Home: equity is 12.3 pp from its target (threshold 5 pp)",
+            ),
+            (
+                "concentration",
+                "100",
+                Some("50"),
+                None,
+                true,
+                "Saffron: Concentration",
+                "Home: Nokia is 100% of the portfolio (threshold 50%)",
+            ),
+            (
+                "stale_price",
+                "11",
+                None,
+                Some("2026-11-10"),
+                false,
+                "Saffron: Stale price",
+                "Home: the price of 2026-11-10 is 11 business days old",
+            ),
+        ];
+        for (kind, value, threshold, detail, named, title, body) in cases {
+            let mut alert = alert(kind, value, threshold);
+            alert.detail = detail.map(str::to_owned);
+            let instrument = named.then(nokia);
+            let (got_title, got_body) = text_of("Home", &alert, instrument.as_ref());
+            assert_eq!(got_title, title, "{kind}");
+            assert_eq!(got_body, body, "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_redacted_destination_keeps_its_token_secret() {
+        let ntfy = Ntfy {
+            base: Url::parse("https://ntfy.sh").expect("url"),
+            topic: "saffron".to_owned(),
+            token: Some("tk_secret".to_owned()),
+        };
+
+        let shown = format!("{ntfy:?}");
+
+        assert!(!shown.contains("tk_secret"), "{shown}");
+        assert!(shown.contains("<set>"), "{shown}");
+    }
+}

@@ -76,7 +76,7 @@ impl RuleKind {
         }
     }
 
-    fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         match text {
             "price_above" => Some(Self::PriceAbove),
             "price_below" => Some(Self::PriceBelow),
@@ -115,6 +115,8 @@ pub struct RuleView {
     pub threshold: Option<String>,
     /// Whether the daily pass considers it.
     pub enabled: bool,
+    /// Whether its alerts also go to the phone.
+    pub push: bool,
     /// When it was created.
     pub created_at: String,
     /// When it last changed.
@@ -133,6 +135,7 @@ impl TryFrom<Rule> for RuleView {
             instrument_id: rule.instrument_id,
             threshold: rule.threshold,
             enabled: rule.enabled,
+            push: rule.push,
             created_at: rule.created_at,
             updated_at: rule.updated_at,
         })
@@ -193,6 +196,8 @@ pub struct CreateRequest {
     instrument_id: Option<i64>,
     #[serde(default)]
     threshold: Option<String>,
+    #[serde(default = "push_on")]
+    push: bool,
 }
 
 /// Body of `PATCH /api/portfolios/{portfolio_id}/alerts/rules/{rule_id}`.
@@ -202,6 +207,13 @@ pub struct UpdateRequest {
     threshold: Option<String>,
     #[serde(default)]
     enabled: Option<bool>,
+    #[serde(default)]
+    push: Option<bool>,
+}
+
+/// A new rule pushes its alerts until its owner says otherwise.
+fn push_on() -> bool {
+    true
 }
 
 /// Query of `GET /api/portfolios/{portfolio_id}/alerts`.
@@ -292,6 +304,7 @@ pub async fn create_rule(
         request.kind.as_str(),
         request.instrument_id,
         threshold.as_deref(),
+        request.push,
         &now,
     )
     .await?;
@@ -299,6 +312,7 @@ pub async fn create_rule(
         "kind": request.kind.as_str(),
         "instrument_id": request.instrument_id,
         "threshold": threshold,
+        "push": request.push,
     })
     .to_string();
     record_audit(
@@ -322,10 +336,10 @@ pub async fn update_rule(
     };
     let kind = RuleKind::parse(&existing.kind)
         .ok_or_else(|| ApiError::internal(format!("stored rule kind `{}`", existing.kind)))?;
-    if request.threshold.is_none() && request.enabled.is_none() {
+    if request.threshold.is_none() && request.enabled.is_none() && request.push.is_none() {
         return Err(ApiError::bad_request(
             "empty_update",
-            "a change names the threshold, the enabled state, or both",
+            "a change names the threshold, the enabled state, the push flag, or more of them",
         ));
     }
     let threshold = match request.threshold.as_deref() {
@@ -333,6 +347,7 @@ pub async fn update_rule(
         None => existing.threshold.clone(),
     };
     let enabled = request.enabled.unwrap_or(existing.enabled);
+    let push = request.push.unwrap_or(existing.push);
     let now = saffron_db::time::to_text(state.clock.now());
     alerts::update_rule(
         &state.pool,
@@ -340,14 +355,19 @@ pub async fn update_rule(
         rule_id,
         threshold.as_deref(),
         enabled,
+        push,
         &now,
     )
     .await?;
     let rules = alerts::rule(&state.pool, access.0.portfolio.id, rule_id).await?;
     let stored = rules.ok_or_else(ApiError::not_found)?;
-    let detail =
-        serde_json::json!({ "rule_id": rule_id, "threshold": threshold, "enabled": enabled })
-            .to_string();
+    let detail = serde_json::json!({
+        "rule_id": rule_id,
+        "threshold": threshold,
+        "enabled": enabled,
+        "push": push,
+    })
+    .to_string();
     record_audit(
         &state,
         entry(&session.user, &access, "alert.rule_update", Some(&detail)),
@@ -389,6 +409,7 @@ pub async fn run(
         entry(&session.user, &access, "alert.run", Some(&detail)),
     )
     .await;
+    crate::notify::deliver(&state, &access.0.portfolio.name, &fired).await;
     Ok(Json(
         fired
             .into_iter()

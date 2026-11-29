@@ -15,7 +15,9 @@ function settings(user = LAS) {
     'GET /auth/state': signedIn(user),
     'GET /auth/passkeys': { body: [] },
     'GET /users': { body: [LAS, BOB] },
-    'GET /settings': { body: { ft_fallback: false } },
+    'GET /settings': {
+      body: { ft_fallback: false, ntfy: { url: '', topic: '', token_set: false, ready: false } },
+    },
   }
 }
 

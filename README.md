@@ -76,6 +76,25 @@ Settings, all optional, as environment variables (see `compose.yaml`):
 | `SAFFRON_TIMEZONE` | `Europe/Helsinki` | The installation's IANA time zone: the daily fund price refresh falls due here after 20:00, and a hand-entered price counts towards this zone's calendar day. |
 | `SAFFRON_BACKUP_DIR` | `backups` inside the data directory | Where the nightly copies are written. |
 
+### Alert pushes (ntfy)
+
+Alerts always land in the in-app inbox. An administrator can also send them to a
+phone through [ntfy](https://ntfy.sh): an administrator fills in the server, the
+topic, and an optional token under Settings → Installation. The API takes the
+same values:
+
+```sh
+curl -X PATCH http://localhost:8640/api/settings \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt \
+  -d '{"ntfy_url":"https://ntfy.sh","ntfy_topic":"saffron-alerts","ntfy_token":"<optional>"}'
+```
+
+The token is sealed with `secret.key`, like the two-factor seeds, and never
+comes back from the API. `POST /api/settings/ntfy/test` sends one test message.
+Every rule pushes unless its `push` is turned off; a failed push is logged and
+the alert stays in the inbox.
+
 ### Backups
 
 Saffron copies its database every day at 03:00 in `SAFFRON_TIMEZONE`, the first

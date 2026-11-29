@@ -40,6 +40,12 @@ export interface TotpOffer {
 
 export interface SettingsView {
   ft_fallback: boolean
+  ntfy: {
+    url: string
+    topic: string
+    token_set: boolean
+    ready: boolean
+  }
 }
 
 export interface Challenge<T> {

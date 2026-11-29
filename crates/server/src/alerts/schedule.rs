@@ -28,12 +28,16 @@ pub async fn tick(state: &AppState) -> ApiResult<usize> {
     let portfolios = alerts::portfolios_with_rules(&state.pool).await?;
     let mut fired = 0;
     let mut failure = None;
+    let mut pushes = Vec::new();
     for portfolio_id in &portfolios {
         let Some(portfolio) = saffron_db::portfolios::get(&state.pool, *portfolio_id).await? else {
             continue;
         };
         match run_portfolio(state, &portfolio).await {
-            Ok(alerts) => fired += alerts.len(),
+            Ok(alerts) => {
+                fired += alerts.len();
+                pushes.push((portfolio.name.clone(), alerts));
+            }
             Err(error) => {
                 tracing::warn!(
                     %error,
@@ -56,6 +60,11 @@ pub async fn tick(state: &AppState) -> ApiResult<usize> {
         },
     )
     .await;
+    // Pushes come after the mark and the audit: a slow phone server must not hold
+    // the day's pass open.
+    for (name, alerts) in &pushes {
+        crate::notify::deliver(state, name, alerts).await;
+    }
     match failure {
         Some(error) => Err(error),
         None => Ok(fired),

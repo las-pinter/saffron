@@ -1,12 +1,14 @@
 //! Installation settings that administrators change.
 
-use axum::{Json, extract::State};
+use axum::{Json, extract::State, http::StatusCode};
 use saffron_db::{audit, settings};
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use crate::{
     auth::extract::AdminUser,
     error::{ApiError, ApiResult},
+    notify::{self, NTFY_TOKEN, NTFY_TOPIC, NTFY_URL},
     request::JsonBody,
     state::AppState,
     users::record_audit,
@@ -21,14 +23,36 @@ pub const FT_FALLBACK: &str = "prices.ft_fallback";
 pub struct SettingsView {
     /// See [`FT_FALLBACK`].
     pub ft_fallback: bool,
+    /// The alert push destination.
+    pub ntfy: NtfyView,
 }
 
-/// Body of `PATCH /api/settings`; absent fields stay as they are.
+/// The ntfy destination; the token itself is never returned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NtfyView {
+    /// The server's base URL, empty when unset.
+    pub url: String,
+    /// The topic, empty when unset.
+    pub topic: String,
+    /// Whether a token is stored.
+    pub token_set: bool,
+    /// Whether alerts can be pushed at all.
+    pub ready: bool,
+}
+
+/// Body of `PATCH /api/settings`; absent fields stay as they are, and an empty
+/// string clears the field.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsPatch {
     #[serde(default)]
     ft_fallback: Option<bool>,
+    #[serde(default)]
+    ntfy_url: Option<String>,
+    #[serde(default)]
+    ntfy_topic: Option<String>,
+    #[serde(default)]
+    ntfy_token: Option<String>,
 }
 
 /// Whether the FT fund fallback is on.
@@ -47,24 +71,151 @@ pub async fn update(
     AdminUser(admin): AdminUser,
     JsonBody(patch): JsonBody<SettingsPatch>,
 ) -> ApiResult<Json<SettingsView>> {
+    // Every field is checked before anything is stored, so a refused field leaves
+    // the saved settings exactly as they were.
+    let url = patch
+        .ntfy_url
+        .map(|text| check_url(text.trim()))
+        .transpose()?;
+    let topic = patch
+        .ntfy_topic
+        .map(|text| check_topic(text.trim()))
+        .transpose()?;
+    let token = match patch.ntfy_token {
+        Some(text) if text.trim().is_empty() => Some(None),
+        Some(text) => Some(Some(notify::seal_token(&state.secrets, text.trim())?)),
+        None => None,
+    };
     if let Some(on) = patch.ft_fallback {
         settings::set(&state.pool, FT_FALLBACK, if on { "on" } else { "off" }).await?;
         let detail = serde_json::json!({ "ft_fallback": on }).to_string();
-        let entry = audit::Entry {
-            user_id: Some(admin.user.id),
-            action: "settings.update",
-            target: Some(FT_FALLBACK),
-            detail: Some(&detail),
-        };
-        record_audit(&state, entry).await;
+        record_audit(&state, change(admin.user.id, FT_FALLBACK, Some(&detail))).await;
+    }
+    if let Some(url) = url {
+        store(&state, NTFY_URL, &url, admin.user.id, "url").await?;
+    }
+    if let Some(topic) = topic {
+        store(&state, NTFY_TOPIC, &topic, admin.user.id, "topic").await?;
+    }
+    if let Some(token) = token {
+        match &token {
+            Some(sealed) => settings::set(&state.pool, NTFY_TOKEN, sealed).await?,
+            None => settings::remove(&state.pool, NTFY_TOKEN).await?,
+        }
+        let detail = serde_json::json!({ "token_set": token.is_some() }).to_string();
+        record_audit(&state, change(admin.user.id, NTFY_TOKEN, Some(&detail))).await;
     }
     Ok(Json(view(&state).await?))
 }
 
+/// `POST /api/settings/ntfy/test`: sends one test notification.
+pub async fn ntfy_test(
+    State(state): State<AppState>,
+    AdminUser(admin): AdminUser,
+) -> ApiResult<StatusCode> {
+    notify::send(
+        &state,
+        "Saffron test notification",
+        "If you can read this, alert pushes reach your phone.",
+    )
+    .await?;
+    let entry = audit::Entry {
+        user_id: Some(admin.user.id),
+        action: "settings.ntfy_test",
+        target: None,
+        detail: None,
+    };
+    record_audit(&state, entry).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn view(state: &AppState) -> ApiResult<SettingsView> {
+    let url = text(state, NTFY_URL).await?;
+    let topic = text(state, NTFY_TOPIC).await?;
+    let token_set = settings::get(&state.pool, NTFY_TOKEN).await?.is_some();
     Ok(SettingsView {
         ft_fallback: ft_fallback(state).await?,
+        ntfy: NtfyView {
+            ready: !url.is_empty() && !topic.is_empty(),
+            url,
+            topic,
+            token_set,
+        },
     })
+}
+
+/// Stores `value` under `key`, or removes the key when the value is empty, and
+/// audits the change under `name`.
+async fn store(
+    state: &AppState,
+    key: &str,
+    value: &str,
+    user_id: i64,
+    name: &str,
+) -> ApiResult<()> {
+    if value.is_empty() {
+        settings::remove(&state.pool, key).await?;
+    } else {
+        settings::set(&state.pool, key, value).await?;
+    }
+    let detail = serde_json::json!({ name: value }).to_string();
+    record_audit(state, change(user_id, key, Some(&detail))).await;
+    Ok(())
+}
+
+fn change<'a>(user_id: i64, key: &'a str, detail: Option<&'a str>) -> audit::Entry<'a> {
+    audit::Entry {
+        user_id: Some(user_id),
+        action: "settings.update",
+        target: Some(key),
+        detail,
+    }
+}
+
+/// An http(s) URL with a host, or the empty string to clear it.
+fn check_url(text: &str) -> ApiResult<String> {
+    if text.is_empty() {
+        return Ok(String::new());
+    }
+    let parsed = Url::parse(text).map_err(|_| {
+        ApiError::bad_request(
+            "invalid_url",
+            "the ntfy URL is not a URL, such as https://ntfy.sh",
+        )
+    })?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err(ApiError::bad_request(
+            "invalid_url",
+            "the ntfy URL is an http or https address with a host",
+        ));
+    }
+    Ok(parsed.to_string().trim_end_matches('/').to_owned())
+}
+
+/// A topic names alphanumerics, `-`, `_`, and `/` between subtopics; the empty
+/// string clears it.
+fn check_topic(text: &str) -> ApiResult<String> {
+    if text.is_empty() {
+        return Ok(String::new());
+    }
+    let valid = text.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    });
+    if !valid {
+        return Err(ApiError::bad_request(
+            "invalid_topic",
+            "an ntfy topic uses letters, digits, `-`, and `_`, and `/` between subtopics",
+        ));
+    }
+    Ok(text.to_owned())
+}
+
+/// The stored text of `key`, or the empty string.
+pub(crate) async fn text(state: &AppState, key: &str) -> ApiResult<String> {
+    Ok(settings::get(&state.pool, key).await?.unwrap_or_default())
 }
 
 async fn flag(state: &AppState, key: &str) -> ApiResult<bool> {

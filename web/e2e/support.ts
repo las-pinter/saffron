@@ -54,7 +54,12 @@ export function signedIn(overrides: Partial<UserView> = {}): Record<string, Stub
     '/auth/logout': { status: 204 },
     '/auth/passkeys': { body: [] },
     '/users': { body: [user, BOB] },
-    '/settings': { body: { ft_fallback: false } },
+    '/settings': {
+      body: {
+        ft_fallback: false,
+        ntfy: { url: '', topic: '', token_set: false, ready: false },
+      },
+    },
     '/portfolios': { body: [] },
   }
 }

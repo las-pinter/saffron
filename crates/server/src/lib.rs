@@ -12,6 +12,7 @@ mod health;
 pub mod healthcheck;
 pub mod imports;
 pub mod instruments;
+pub mod notify;
 pub mod performance;
 pub mod portfolios;
 pub mod positions;
@@ -101,6 +102,7 @@ fn api(state: AppState) -> Router {
             put(instruments::classify),
         )
         .route("/settings", get(settings::show).patch(settings::update))
+        .route("/settings/ntfy/test", post(settings::ntfy_test))
         .route("/users", get(users::list).post(users::create))
         .route("/users/{id}/disable", post(users::disable))
         .route("/users/{id}/enable", post(users::enable))

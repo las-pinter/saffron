@@ -65,7 +65,13 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
 
     assert_eq!(
         (refused.status, shown.json()),
-        (StatusCode::FORBIDDEN, json!({ "ft_fallback": false }))
+        (
+            StatusCode::FORBIDDEN,
+            json!({
+                "ft_fallback": false,
+                "ntfy": { "url": "", "topic": "", "token_set": false, "ready": false },
+            })
+        )
     );
 }
 

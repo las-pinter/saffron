@@ -33,3 +33,15 @@ async fn a_value_is_replaced_by_the_next() {
         Some("off")
     );
 }
+
+#[tokio::test]
+async fn a_removed_key_reads_as_unset_again() {
+    let pool = open_in_memory().await.expect("database");
+    settings::set(&pool, "ntfy.token", "v1:sealed")
+        .await
+        .expect("set");
+
+    settings::remove(&pool, "ntfy.token").await.expect("remove");
+
+    assert_eq!(settings::get(&pool, "ntfy.token").await.expect("get"), None);
+}

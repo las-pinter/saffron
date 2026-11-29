@@ -4,17 +4,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeApi } from '@/test/fakeApi'
 import { LAS, signedIn } from '@/test/fixtures'
 import { renderApp } from '@/test/renderApp'
+import type { SettingsView } from '@/lib/api'
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function settingsApi(ftFallback = false) {
+function ntfy(overrides: Partial<SettingsView['ntfy']> = {}) {
+  return { url: '', topic: '', token_set: false, ready: false, ...overrides }
+}
+
+function settingsApi(ftFallback = false, destination = ntfy()) {
   return {
     'GET /auth/state': signedIn(LAS),
     'GET /auth/passkeys': { body: [] },
     'GET /users': { body: [LAS] },
-    'GET /settings': { body: { ft_fallback: ftFallback } },
+    'GET /settings': { body: { ft_fallback: ftFallback, ntfy: destination } },
   }
 }
 
@@ -22,7 +27,7 @@ describe('InstallationSection', () => {
   it('turns the FT fund fallback on and reports it', async () => {
     const calls = fakeApi({
       ...settingsApi(),
-      'PATCH /settings': { body: { ft_fallback: true } },
+      'PATCH /settings': { body: { ft_fallback: true, ntfy: ntfy() } },
     })
     renderApp('/settings')
     const section = within(await screen.findByRole('region', { name: 'Installation' }))
@@ -37,5 +42,94 @@ describe('InstallationSection', () => {
     expect(await section.findByText('Saved.')).toBeInTheDocument()
     expect(toggle).toBeChecked()
     expect(calls.filter((call) => call.method === 'PATCH')[0]?.body).toEqual({ ft_fallback: true })
+  })
+
+  it('saves the ntfy server and topic without the token', async () => {
+    const saved = {
+      ft_fallback: false,
+      ntfy: ntfy({ url: 'https://ntfy.sh', topic: 'saffron', ready: true }),
+    }
+    const calls = fakeApi({
+      ...settingsApi(),
+      'PATCH /settings': { body: saved },
+    })
+    renderApp('/settings')
+    const section = within(await screen.findByRole('region', { name: 'Installation' }))
+
+    await userEvent.type(await section.findByLabelText('ntfy server'), 'https://ntfy.sh')
+    await userEvent.type(section.getByLabelText('Topic'), 'saffron')
+    await userEvent.click(section.getByRole('button', { name: 'Save' }))
+
+    expect(await section.findByText('Saved.')).toBeInTheDocument()
+    expect(calls.filter((call) => call.method === 'PATCH')[0]?.body).toEqual({
+      ntfy_url: 'https://ntfy.sh',
+      ntfy_topic: 'saffron',
+    })
+    expect(section.getByText('Pushes are on.')).toBeInTheDocument()
+  })
+
+  it('sends a test notification once the server is ready', async () => {
+    const calls = fakeApi({
+      ...settingsApi(false, ntfy({ url: 'https://ntfy.sh', topic: 'saffron', ready: true })),
+      'POST /settings/ntfy/test': { status: 204 },
+    })
+    renderApp('/settings')
+    const section = within(await screen.findByRole('region', { name: 'Installation' }))
+
+    await userEvent.click(await section.findByRole('button', { name: 'Send test notification' }))
+
+    expect(await section.findByText('Test notification sent.')).toBeInTheDocument()
+    expect(
+      calls.some((call) => call.method === 'POST' && call.path === '/settings/ntfy/test'),
+    ).toBe(true)
+  })
+
+  it('warns that an http server sends the token in clear text', async () => {
+    fakeApi({
+      ...settingsApi(
+        false,
+        ntfy({ url: 'http://ntfy.local', topic: 'saffron', token_set: true, ready: true }),
+      ),
+    })
+    renderApp('/settings')
+    const section = within(await screen.findByRole('region', { name: 'Installation' }))
+
+    expect(
+      await section.findByText(
+        'An http server carries the token in clear text; https keeps it private.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('does not test unsaved settings', async () => {
+    fakeApi({
+      ...settingsApi(false, ntfy({ url: 'https://ntfy.sh', topic: 'saffron', ready: true })),
+    })
+    renderApp('/settings')
+    const section = within(await screen.findByRole('region', { name: 'Installation' }))
+
+    const test = await section.findByRole('button', { name: 'Send test notification' })
+    expect(test).toBeEnabled()
+    await userEvent.type(section.getByLabelText('Topic'), '-edited')
+    expect(test).toBeDisabled()
+    expect(
+      section.getByText('Save first: the test reaches the saved server and topic.'),
+    ).toBeInTheDocument()
+  })
+
+  it('drops the saved notice once the form changes', async () => {
+    const saved = {
+      ft_fallback: false,
+      ntfy: ntfy({ url: 'https://ntfy.sh', topic: 'saffron', ready: true }),
+    }
+    fakeApi({ ...settingsApi(), 'PATCH /settings': { body: saved } })
+    renderApp('/settings')
+    const section = within(await screen.findByRole('region', { name: 'Installation' }))
+    await userEvent.click(await section.findByRole('button', { name: 'Save' }))
+    expect(await section.findByText('Saved.')).toBeInTheDocument()
+
+    await userEvent.type(section.getByLabelText('Topic'), '-edited')
+
+    expect(section.queryByText('Saved.')).not.toBeInTheDocument()
   })
 })
