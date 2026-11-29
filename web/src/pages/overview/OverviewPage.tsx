@@ -13,6 +13,7 @@ import {
   type Share,
 } from '@/lib/performance'
 import { NoPortfolioCard } from '@/portfolio/NoPortfolioCard'
+import { AttentionList } from '@/alerts/AttentionList'
 import { usePortfolio } from '@/portfolio/context'
 import { LineChart } from './LineChart'
 import { RangePicker } from '@/components/RangePicker'
@@ -352,6 +353,7 @@ function OverviewView({ portfolio }: ViewProps) {
       {overview.error === null && overview.performance !== null && overview.positions !== null ? (
         <>
           <NetWorth performance={overview.performance} positions={overview.positions} />
+          <AttentionList portfolioId={portfolio.id} />
           <Holdings positions={overview.positions} accounts={overview.accounts} />
           <Allocation performance={overview.performance} />
           <Gaps performance={overview.performance} positions={overview.positions} />

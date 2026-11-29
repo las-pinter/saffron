@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use saffron_db::{
     alerts::{self, Alert},
-    instruments, settings,
+    settings,
 };
 use url::Url;
 
@@ -178,20 +178,12 @@ async fn deliver_one(
     if !rule.push {
         return Ok(());
     }
-    let instrument = instrument_of(state, alert).await?;
-    let (title, message) = text_of(portfolio_name, alert, instrument.as_ref());
+    let instrument = alert
+        .instrument_name
+        .as_deref()
+        .zip(alert.instrument_currency.as_deref());
+    let (title, message) = text_of(portfolio_name, alert, instrument);
     post(http, destination, &title, &message).await
-}
-
-/// The instrument the alert names, for its name and price currency.
-async fn instrument_of(
-    state: &AppState,
-    alert: &Alert,
-) -> ApiResult<Option<instruments::Instrument>> {
-    let Some(id) = alert.instrument_id else {
-        return Ok(None);
-    };
-    Ok(instruments::get(&state.pool, id).await?)
 }
 
 /// The title and the body of a push for `alert`, each measure named.
@@ -199,7 +191,7 @@ async fn instrument_of(
 pub fn text_of(
     portfolio_name: &str,
     alert: &Alert,
-    instrument: Option<&instruments::Instrument>,
+    instrument: Option<(&str, &str)>,
 ) -> (String, String) {
     let phrase = match RuleKind::parse(&alert.kind) {
         Some(RuleKind::PriceAbove | RuleKind::PriceBelow) => "Price alert",
@@ -211,14 +203,14 @@ pub fn text_of(
         None => "Alert",
     };
     let target = instrument
-        .map(|instrument| instrument.name.as_str())
+        .map(|(name, _)| name)
         .or(alert.detail.as_deref())
         .unwrap_or("the portfolio");
+    let currency = instrument.map(|(_, currency)| currency);
     let threshold = alert.threshold.as_deref().unwrap_or_default();
     let value = &alert.value;
     let body = match RuleKind::parse(&alert.kind) {
         Some(RuleKind::PriceAbove) => {
-            let currency = instrument.map(|instrument| instrument.currency.as_str());
             format!(
                 "{portfolio_name}: {target} is {value}{}, above {threshold}",
                 currency
@@ -227,7 +219,6 @@ pub fn text_of(
             )
         }
         Some(RuleKind::PriceBelow) => {
-            let currency = instrument.map(|instrument| instrument.currency.as_str());
             format!(
                 "{portfolio_name}: {target} is {value}{}, below {threshold}",
                 currency
@@ -289,24 +280,12 @@ mod tests {
             portfolio_id: 1,
             instrument_id: None,
             detail: None,
+            instrument_name: None,
+            instrument_currency: None,
             value: value.to_owned(),
             threshold: threshold.map(str::to_owned),
             fired_at: "2026-11-25T12:00:00Z".to_owned(),
             read_at: None,
-        }
-    }
-
-    fn nokia() -> instruments::Instrument {
-        instruments::Instrument {
-            id: 7,
-            kind: saffron_core::instrument::InstrumentKind::Stock,
-            name: "Nokia".to_owned(),
-            isin: None,
-            currency: "EUR".to_owned(),
-            asset_class: None,
-            region: None,
-            created_at: "2026-11-25T12:00:00Z".to_owned(),
-            listings: Vec::new(),
         }
     }
 
@@ -380,8 +359,8 @@ mod tests {
         for (kind, value, threshold, detail, named, title, body) in cases {
             let mut alert = alert(kind, value, threshold);
             alert.detail = detail.map(str::to_owned);
-            let instrument = named.then(nokia);
-            let (got_title, got_body) = text_of("Home", &alert, instrument.as_ref());
+            let instrument = named.then_some(("Nokia", "EUR"));
+            let (got_title, got_body) = text_of("Home", &alert, instrument);
             assert_eq!(got_title, title, "{kind}");
             assert_eq!(got_body, body, "{kind}");
         }

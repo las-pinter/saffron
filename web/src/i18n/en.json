@@ -387,5 +387,67 @@
     "emerging": "Emerging markets",
     "global": "Global",
     "other": "Other"
+  },
+  "alerts": {
+    "title": "Alerts",
+    "bell": "Alerts, {{count}} unread",
+    "empty": "No alerts yet.",
+    "unread": "unread",
+    "markAllRead": "Mark all read",
+    "markRead": "Mark read",
+    "checkNow": "Check now",
+    "thePortfolio": "the portfolio",
+    "noThreshold": "no threshold",
+    "kind": {
+      "price_above": "Price above",
+      "price_below": "Price below",
+      "daily_move": "Daily move",
+      "drawdown": "Drawdown from the peak",
+      "drift": "Allocation drift",
+      "concentration": "Concentration",
+      "stale_price": "Stale price"
+    },
+    "kindHint": {
+      "price_above": "fires when the price closes above the threshold",
+      "price_below": "fires when the price closes below the threshold",
+      "daily_move": "fires when the holding moves that much in a day",
+      "drawdown": "fires when the portfolio falls that far from its peak",
+      "drift": "fires when a class with a target drifts that many points",
+      "concentration": "fires when a holding passes that share of the book",
+      "stale_price": "fires when a held price goes stale"
+    },
+    "line": {
+      "price_above": "{{name}} is {{value}}, above {{threshold}}",
+      "price_below": "{{name}} is {{value}}, below {{threshold}}",
+      "daily_move": "{{name}} moved {{value}} today",
+      "drawdown": "The portfolio is {{value}} below its year's peak",
+      "drift": "{{name}} is {{value}} from its target",
+      "concentration": "{{name}} is {{value}} of the book",
+      "stale_price": "The price of {{name}} ({{date}}) is {{days}} business days old"
+    },
+    "rules": {
+      "empty": "No rules here yet.",
+      "addLabel": "Add an alert rule",
+      "kind": "Watch for",
+      "threshold": "Threshold",
+      "thresholdHint": "A price, or a number of percent or points.",
+      "add": "Add rule",
+      "enabled": "Active",
+      "push": "Push",
+      "removeLabel": "Remove the {{kind}} rule",
+      "removeConfirm": "Remove it",
+      "instrumentTitle": "Alert rules",
+      "instrumentHint": "Watch this instrument's price or its daily move.",
+      "portfolioTitle": "Portfolio rules",
+      "portfolioHint": "Drawdown, drift, concentration, and stale prices."
+    },
+    "attention": {
+      "none": "Nothing needs your attention",
+      "some": "{{count}} thing needs your attention",
+      "some_other": "{{count}} things need your attention",
+      "quiet": "No unread alerts. Quiet days are good days.",
+      "hint": "Open the bell in the header for the full list and the rules."
+    },
+    "loading": "Loading alerts…"
   }
 }

@@ -157,6 +157,10 @@ pub struct AlertView {
     pub instrument_id: Option<i64>,
     /// An asset class key, a price date, or another qualifier.
     pub detail: Option<String>,
+    /// The security's display name, when it names one.
+    pub instrument_name: Option<String>,
+    /// The security's price currency, when it names one.
+    pub instrument_currency: Option<String>,
     /// The measured value, as decimal text.
     pub value: String,
     /// The rule's threshold when it fired.
@@ -180,6 +184,8 @@ impl TryFrom<Alert> for AlertView {
             portfolio_id: alert.portfolio_id,
             instrument_id: alert.instrument_id,
             detail: alert.detail,
+            instrument_name: alert.instrument_name,
+            instrument_currency: alert.instrument_currency,
             value: alert.value,
             threshold: alert.threshold,
             fired_at: alert.fired_at,
@@ -216,11 +222,21 @@ fn push_on() -> bool {
     true
 }
 
+/// The unread count the bell shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadView {
+    /// Alerts not read yet.
+    pub count: i64,
+}
+
 /// Query of `GET /api/portfolios/{portfolio_id}/alerts`.
 #[derive(Debug, Deserialize)]
 pub struct InboxQuery {
     #[serde(default)]
     limit: Option<i64>,
+    /// List only the alerts nobody has read yet.
+    #[serde(default)]
+    unread: Option<bool>,
 }
 
 /// The routes about alerts, nested at `/portfolios/{portfolio_id}`; the portfolio
@@ -228,6 +244,9 @@ pub struct InboxQuery {
 pub fn routes() -> axum::Router<AppState> {
     axum::Router::new()
         .route("/alerts", get(inbox))
+        .route("/alerts/unread", get(unread))
+        .route("/alerts/read", post(mark_all_read))
+        .route("/alerts/{alert_id}/read", post(mark_one_read))
         .route("/alerts/run", post(run))
         .route("/alerts/rules", get(rules).post(create_rule))
         .route(
@@ -243,13 +262,52 @@ pub async fn inbox(
     QueryParam(query): QueryParam<InboxQuery>,
 ) -> ApiResult<Json<Vec<AlertView>>> {
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    let stored = alerts::recent(&state.pool, access.0.portfolio.id, limit).await?;
+    let stored = alerts::recent(
+        &state.pool,
+        access.0.portfolio.id,
+        limit,
+        query.unread.unwrap_or(false),
+    )
+    .await?;
     Ok(Json(
         stored
             .into_iter()
             .map(AlertView::try_from)
             .collect::<ApiResult<Vec<_>>>()?,
     ))
+}
+
+/// `GET /api/portfolios/{portfolio_id}/alerts/unread`: the bell's count.
+pub async fn unread(
+    State(state): State<AppState>,
+    access: PortfolioAccess,
+) -> ApiResult<Json<UnreadView>> {
+    Ok(Json(UnreadView {
+        count: alerts::unread_count(&state.pool, access.0.portfolio.id).await?,
+    }))
+}
+
+/// `POST /api/portfolios/{portfolio_id}/alerts/read`: marks every alert read.
+pub async fn mark_all_read(
+    State(state): State<AppState>,
+    access: PortfolioAccess,
+) -> ApiResult<StatusCode> {
+    let at = saffron_db::time::to_text(state.clock.now());
+    alerts::mark_all_read(&state.pool, access.0.portfolio.id, &at).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/portfolios/{portfolio_id}/alerts/{alert_id}/read`
+pub async fn mark_one_read(
+    State(state): State<AppState>,
+    access: PortfolioAccess,
+    PathParam((_, alert_id)): PathParam<(i64, i64)>,
+) -> ApiResult<StatusCode> {
+    let at = saffron_db::time::to_text(state.clock.now());
+    if !alerts::mark_read(&state.pool, access.0.portfolio.id, alert_id, &at).await? {
+        return Err(ApiError::not_found());
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `GET /api/portfolios/{portfolio_id}/alerts/rules`

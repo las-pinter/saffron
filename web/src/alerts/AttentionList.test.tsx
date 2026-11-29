@@ -1,0 +1,113 @@
+import { render, screen, within } from '@testing-library/react'
+import { I18nextProvider } from 'react-i18next'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '@/i18n'
+import type { AlertView } from '@/lib/alerts'
+import { amount } from '@/test/bookFixtures'
+import { fakeApi, type Routes } from '@/test/fakeApi'
+import { AttentionList } from './AttentionList'
+
+const ALERTS = '/portfolios/7/alerts'
+
+const ALERT: AlertView = {
+  id: 5,
+  rule_id: 9,
+  kind: 'price_above',
+  portfolio_id: 7,
+  instrument_id: 3,
+  detail: null,
+  instrument_name: 'Nokia',
+  instrument_currency: 'EUR',
+  value: '60',
+  threshold: '55',
+  fired_at: '2026-11-29T10:00:00Z',
+  read_at: null,
+}
+
+const READ: AlertView = { ...ALERT, id: 6, read_at: '2026-11-29T11:00:00Z' }
+
+const DRAW: AlertView = {
+  id: 7,
+  rule_id: 10,
+  kind: 'drawdown',
+  portfolio_id: 7,
+  instrument_id: null,
+  detail: null,
+  instrument_name: null,
+  instrument_currency: null,
+  value: '12.5',
+  threshold: '10',
+  fired_at: '2026-11-29T10:30:00Z',
+  read_at: null,
+}
+
+function draw(routes: Routes) {
+  const calls = fakeApi({
+    [`GET ${ALERTS}`]: { body: [] },
+    [`GET ${ALERTS}/unread`]: { body: { count: 0 } },
+    ...routes,
+  })
+  render(
+    <I18nextProvider i18n={i18n}>
+      <MemoryRouter>
+        <AttentionList portfolioId={7} />
+      </MemoryRouter>
+    </I18nextProvider>,
+  )
+  return calls
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('AttentionList', () => {
+  it('lists the unread alerts and links to the holding', async () => {
+    draw({
+      [`GET ${ALERTS}`]: { body: [ALERT] },
+      [`GET ${ALERTS}/unread`]: { body: { count: 1 } },
+    })
+
+    const band = within(await screen.findByRole('region', { name: '1 thing needs your attention' }))
+    const link = band.getByRole('link', { name: 'Nokia is 60 EUR, above 55 EUR' })
+    expect(link).toHaveAttribute('href', '/holdings/3')
+    expect(band.getAllByRole('link')).toHaveLength(1)
+  })
+
+  it('asks for four unread alerts', async () => {
+    const many = [1, 2, 3, 4].map((n) => ({
+      ...DRAW,
+      id: 7 + n,
+      value: String(n),
+    }))
+    const calls = draw({
+      [`GET ${ALERTS}`]: { body: many },
+      [`GET ${ALERTS}/unread`]: { body: { count: 5 } },
+    })
+
+    const band = within(await screen.findByRole('region', { name: '5 things need your attention' }))
+    expect(band.getAllByRole('listitem')).toHaveLength(4)
+    expect(amount(calls, ALERTS)[0]?.query).toBe('?unread=true&limit=4')
+  })
+
+  it('shows a failed read', async () => {
+    draw({
+      [`GET ${ALERTS}`]: {
+        status: 500,
+        body: { error: 'internal', message: 'the alerts are unavailable' },
+      },
+    })
+
+    expect(await screen.findByText('the alerts are unavailable')).toBeInTheDocument()
+  })
+
+  it('stays quiet when every alert is read', async () => {
+    draw({ [`GET ${ALERTS}`]: { body: [READ] } })
+
+    expect(
+      await screen.findByRole('region', { name: 'Nothing needs your attention' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('No unread alerts. Quiet days are good days.')).toBeInTheDocument()
+  })
+})

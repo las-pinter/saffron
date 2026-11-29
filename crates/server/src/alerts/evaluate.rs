@@ -313,6 +313,10 @@ async fn store(
         let Some(id) = alerts::record(&state.pool, alert, &fired_at, &since).await? else {
             continue;
         };
+        let instrument = match alert.instrument_id {
+            Some(id) => instruments::get(&state.pool, id).await?,
+            None => None,
+        };
         saved.push(Alert {
             id,
             rule_id: alert.rule_id,
@@ -320,6 +324,10 @@ async fn store(
             portfolio_id: alert.portfolio_id,
             instrument_id: alert.instrument_id,
             detail: alert.detail.clone(),
+            instrument_name: instrument
+                .as_ref()
+                .map(|instrument| instrument.name.clone()),
+            instrument_currency: instrument.map(|instrument| instrument.currency),
             value: alert.value.clone(),
             threshold: alert.threshold.clone(),
             fired_at: fired_at.clone(),

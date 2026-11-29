@@ -8,6 +8,8 @@ import { accountName, formatMoney, formatQuantity, type Portfolio } from '@/lib/
 import { formatDate, formatShare } from '@/lib/format'
 import type { Range } from '@/lib/performance'
 import { NoPortfolioCard } from '@/portfolio/NoPortfolioCard'
+import { RuleList } from '@/alerts/RuleList'
+import { INSTRUMENT_KINDS } from '@/lib/alerts'
 import { usePortfolio } from '@/portfolio/context'
 import { PriceChart } from './holding/PriceChart'
 import { useHolding } from './holding/useHolding'
@@ -256,6 +258,18 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
                   </section>
                 ))}
           </Card>
+          {instrument ? (
+            <Card
+              title={t('alerts.rules.instrumentTitle')}
+              description={t('alerts.rules.instrumentHint')}
+            >
+              <RuleList
+                portfolio={portfolio}
+                instrument={{ id: instrument.id, currency: instrument.currency }}
+                kinds={INSTRUMENT_KINDS}
+              />
+            </Card>
+          ) : null}
           <Card title={t('holding.transactionsTitle')}>
             {ownRows.length === 0 ? (
               <p className="text-sm text-sf-text-muted">{t('holding.noTransactions')}</p>

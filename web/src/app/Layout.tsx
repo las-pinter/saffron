@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Compass, House, Sparkles, Wallet } from 'lucide-react'
 import { useAuth } from '@/auth/context'
+import { AlertBell } from '@/alerts/AlertBell'
 import { Logo } from '@/components/Logo'
 import { PortfolioProvider } from '@/portfolio/PortfolioProvider'
 import { PortfolioSwitcher } from '@/portfolio/PortfolioSwitcher'
@@ -120,6 +121,7 @@ function Shell() {
           <nav aria-label={t('nav.label')} className="hidden flex-wrap gap-1 sm:flex">
             <NavLinks place="header" />
           </nav>
+          <AlertBell />
           <AccountMenu />
         </div>
       </header>

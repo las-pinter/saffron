@@ -1,0 +1,155 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AlertView } from '@/lib/alerts'
+import { PORTFOLIO, amount, book } from '@/test/bookFixtures'
+import { fakeApi, type Routes } from '@/test/fakeApi'
+import { renderApp } from '@/test/renderApp'
+
+const ALERTS = '/portfolios/7/alerts'
+
+const ALERT: AlertView = {
+  id: 5,
+  rule_id: 9,
+  kind: 'price_above',
+  portfolio_id: 7,
+  instrument_id: 3,
+  detail: null,
+  instrument_name: 'Nokia',
+  instrument_currency: 'EUR',
+  value: '60',
+  threshold: '55',
+  fired_at: '2026-11-29T10:00:00Z',
+  read_at: null,
+}
+
+const LINE = 'Nokia is 60 EUR, above 55 EUR'
+
+const PORTFOLIO_ALERT: AlertView = {
+  ...ALERT,
+  id: 7,
+  kind: 'drawdown',
+  instrument_id: null,
+  instrument_name: null,
+  instrument_currency: null,
+  value: '12.5',
+  threshold: '10',
+}
+
+/** The bell's own routes over the usual book. */
+function routes(extra: Routes = {}): Routes {
+  return {
+    ...book(),
+    [`GET ${ALERTS}/unread`]: { body: { count: 1 } },
+    [`GET ${ALERTS}`]: { body: [ALERT] },
+    'GET /portfolios/7/alerts/rules': { body: [] },
+    ...extra,
+  }
+}
+
+beforeEach(() => {
+  window.localStorage.clear()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('AlertBell', () => {
+  it('shows the unread count and the newest alert', async () => {
+    fakeApi(routes())
+    renderApp('/holdings')
+
+    const summary = await screen.findByLabelText('Alerts, 1 unread')
+    expect(within(summary).getByText('1')).toBeInTheDocument()
+    expect(await screen.findByText(LINE)).toBeInTheDocument()
+  })
+
+  it('says when there are no alerts', async () => {
+    fakeApi(
+      routes({
+        [`GET ${ALERTS}/unread`]: { body: { count: 0 } },
+        [`GET ${ALERTS}`]: { body: [] },
+      }),
+    )
+    renderApp('/holdings')
+
+    await screen.findByLabelText('Alerts, 0 unread')
+    expect(await screen.findByText('No alerts yet.')).toBeInTheDocument()
+  })
+
+  it('marks every alert read', async () => {
+    let read = false
+    const calls = fakeApi(
+      routes({
+        [`GET ${ALERTS}/unread`]: () => ({ body: { count: read ? 0 : 1 } }),
+        [`GET ${ALERTS}`]: () => ({
+          body: [{ ...ALERT, read_at: read ? '2026-11-29T11:00:00Z' : null }],
+        }),
+        [`POST ${ALERTS}/read`]: () => {
+          read = true
+          return { status: 204 }
+        },
+      }),
+    )
+    renderApp('/holdings')
+
+    const summary = await screen.findByLabelText('Alerts, 1 unread')
+    ;(summary.closest('details') as HTMLDetailsElement).open = true
+    await userEvent.click(screen.getByRole('button', { name: 'Mark all read' }))
+
+    expect(amount(calls, `${ALERTS}/read`, 'POST')).toHaveLength(1)
+    expect(await screen.findByLabelText('Alerts, 0 unread')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mark all read' })).toBeNull()
+  })
+
+  it('runs the alert pass on command', async () => {
+    const calls = fakeApi(routes({ [`POST ${ALERTS}/run`]: { status: 204 } }))
+    renderApp('/holdings')
+
+    const summary = await screen.findByLabelText('Alerts, 1 unread')
+    ;(summary.closest('details') as HTMLDetailsElement).open = true
+    await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
+
+    expect(amount(calls, `${ALERTS}/run`, 'POST')).toHaveLength(1)
+  })
+
+  it('marks an alert read when it is opened', async () => {
+    const calls = fakeApi(routes({ [`POST ${ALERTS}/5/read`]: { status: 204 } }))
+    renderApp('/holdings')
+
+    await screen.findByText(LINE)
+    await userEvent.click(screen.getByRole('link', { name: LINE }))
+
+    await waitFor(() => expect(amount(calls, `${ALERTS}/5/read`, 'POST')).toHaveLength(1))
+  })
+
+  it('marks a portfolio alert read from its row', async () => {
+    const calls = fakeApi(
+      routes({
+        [`GET ${ALERTS}`]: { body: [PORTFOLIO_ALERT] },
+        [`POST ${ALERTS}/7/read`]: { status: 204 },
+      }),
+    )
+    renderApp('/holdings')
+
+    const summary = await screen.findByLabelText('Alerts, 1 unread')
+    ;(summary.closest('details') as HTMLDetailsElement).open = true
+    await userEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+
+    await waitFor(() => expect(amount(calls, `${ALERTS}/7/read`, 'POST')).toHaveLength(1))
+  })
+
+  it('offers a viewer neither read action', async () => {
+    fakeApi({
+      ...routes({ [`GET ${ALERTS}/unread`]: { body: { count: 1 } } }),
+      'GET /portfolios': { body: [{ ...PORTFOLIO, role: 'viewer' }] },
+    })
+    renderApp('/holdings')
+
+    const summary = await screen.findByLabelText('Alerts, 1 unread')
+    ;(summary.closest('details') as HTMLDetailsElement).open = true
+    expect(screen.queryByRole('button', { name: 'Mark all read' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Check now' })).toBeNull()
+  })
+})

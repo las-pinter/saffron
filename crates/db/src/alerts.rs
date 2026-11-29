@@ -38,8 +38,12 @@ pub struct Alert {
     pub portfolio_id: i64,
     /// The security it names, when it names one.
     pub instrument_id: Option<i64>,
-    /// A class key, an instrument name, or another qualifier.
+    /// A class key, a price date, or another qualifier.
     pub detail: Option<String>,
+    /// The security's display name, when it names one.
+    pub instrument_name: Option<String>,
+    /// The security's price currency, when it names one.
+    pub instrument_currency: Option<String>,
     /// The measured value.
     pub value: String,
     /// The rule's threshold at the time; `None` for a stale-price alert.
@@ -59,7 +63,7 @@ pub struct NewAlert {
     pub portfolio_id: i64,
     /// The security, when the rule names one.
     pub instrument_id: Option<i64>,
-    /// A class key, an instrument name, or another qualifier.
+    /// A class key, a price date, or another qualifier.
     pub detail: Option<String>,
     /// The measured value.
     pub value: String,
@@ -80,13 +84,15 @@ type RuleRow = (
 );
 
 /// An alert row with its rule's kind: id, rule, kind, portfolio, instrument, detail,
-/// value, threshold, fired at, read at.
+/// value, threshold, fired at, read at, instrument name, instrument currency.
 type AlertRow = (
     i64,
     i64,
     String,
     i64,
     Option<i64>,
+    Option<String>,
+    Option<String>,
     Option<String>,
     String,
     Option<String>,
@@ -102,6 +108,8 @@ fn alert_of(row: AlertRow) -> Alert {
         portfolio_id,
         instrument_id,
         detail,
+        instrument_name,
+        instrument_currency,
         value,
         threshold,
         fired_at,
@@ -114,6 +122,8 @@ fn alert_of(row: AlertRow) -> Alert {
         portfolio_id,
         instrument_id,
         detail,
+        instrument_name,
+        instrument_currency,
         value,
         threshold,
         fired_at,
@@ -310,21 +320,65 @@ pub async fn record(
     Ok(Some(id))
 }
 
-/// The newest alerts of `portfolio_id`.
+/// The newest alerts of `portfolio_id`; `unread_only` skips the read ones.
 pub async fn recent(
     pool: &SqlitePool,
     portfolio_id: i64,
     limit: i64,
+    unread_only: bool,
 ) -> Result<Vec<Alert>, sqlx::Error> {
     let rows: Vec<AlertRow> = sqlx::query_as(
         "SELECT a.id, a.rule_id, r.kind, a.portfolio_id, a.instrument_id, a.detail,
-                a.value, a.threshold, a.fired_at, a.read_at
-         FROM alerts a JOIN alert_rules r ON r.id = a.rule_id
-         WHERE a.portfolio_id = ? ORDER BY a.fired_at DESC, a.id DESC LIMIT ?",
+                i.name, i.currency, a.value, a.threshold, a.fired_at, a.read_at
+         FROM alerts a
+         JOIN alert_rules r ON r.id = a.rule_id
+         LEFT JOIN instruments i ON i.id = a.instrument_id
+         WHERE a.portfolio_id = ? AND (? = 0 OR a.read_at IS NULL)
+         ORDER BY a.fired_at DESC, a.id DESC LIMIT ?",
     )
     .bind(portfolio_id)
+    .bind(i64::from(unread_only))
     .bind(limit)
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().map(alert_of).collect())
+}
+
+/// Marks one alert read; false when the portfolio has no such alert.
+pub async fn mark_read(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    id: i64,
+    at: &str,
+) -> Result<bool, sqlx::Error> {
+    let changed = sqlx::query("UPDATE alerts SET read_at = ? WHERE portfolio_id = ? AND id = ?")
+        .bind(at)
+        .bind(portfolio_id)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(changed.rows_affected() > 0)
+}
+
+/// Marks every unread alert of `portfolio_id` read; returns how many changed.
+pub async fn mark_all_read(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    at: &str,
+) -> Result<u64, sqlx::Error> {
+    let changed =
+        sqlx::query("UPDATE alerts SET read_at = ? WHERE portfolio_id = ? AND read_at IS NULL")
+            .bind(at)
+            .bind(portfolio_id)
+            .execute(pool)
+            .await?;
+    Ok(changed.rows_affected())
+}
+
+/// How many alerts of `portfolio_id` are unread.
+pub async fn unread_count(pool: &SqlitePool, portfolio_id: i64) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM alerts WHERE portfolio_id = ? AND read_at IS NULL")
+        .bind(portfolio_id)
+        .fetch_one(pool)
+        .await
 }

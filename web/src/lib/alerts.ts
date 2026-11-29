@@ -1,0 +1,140 @@
+/** Alert rules and the alerts they fired, as the API shows them. */
+
+import type { TFunction } from 'i18next'
+import { formatDateTime, formatPercent, formatPoints, formatShare } from './format'
+
+export type RuleKind =
+  | 'price_above'
+  | 'price_below'
+  | 'daily_move'
+  | 'drawdown'
+  | 'drift'
+  | 'concentration'
+  | 'stale_price'
+
+export interface RuleView {
+  id: number
+  kind: RuleKind
+  instrument_id: number | null
+  threshold: string | null
+  enabled: boolean
+  push: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface AlertView {
+  id: number
+  rule_id: number
+  kind: RuleKind
+  portfolio_id: number
+  instrument_id: number | null
+  detail: string | null
+  instrument_name: string | null
+  instrument_currency: string | null
+  value: string
+  threshold: string | null
+  fired_at: string
+  read_at: string | null
+}
+
+/** The kinds a rule on one instrument can watch. */
+export const INSTRUMENT_KINDS: readonly RuleKind[] = ['price_above', 'price_below', 'daily_move']
+
+/** The kinds a rule on the whole portfolio can watch. */
+export const PORTFOLIO_KINDS: readonly RuleKind[] = [
+  'drawdown',
+  'drift',
+  'concentration',
+  'stale_price',
+]
+
+/** Whether the kind compares against a number. */
+export function needsThreshold(kind: RuleKind): boolean {
+  return kind !== 'stale_price'
+}
+
+/** The translation key naming a kind. */
+export function kindLabel(kind: RuleKind): string {
+  return `alerts.kind.${kind}`
+}
+
+/** The translation key hinting at what a kind compares. */
+export function kindHint(kind: RuleKind): string {
+  return `alerts.kindHint.${kind}`
+}
+
+/** A decimal as a number, without a sign. */
+function formatDecimal(text: string): string {
+  const value = Number(text)
+  if (!Number.isFinite(value)) return text
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value)
+}
+
+/** A price with its currency when known. */
+function formatPrice(text: string | null, currency: string | null): string {
+  if (text === null) return '—'
+  const number = formatDecimal(text)
+  return currency === null ? number : `${number} ${currency}`
+}
+
+/** The threshold as a rule shows it, with its unit. */
+export function thresholdText(rule: RuleView, currency: string | null, t: TFunction): string {
+  if (!needsThreshold(rule.kind) || rule.threshold === null) return t('alerts.noThreshold')
+  switch (rule.kind) {
+    case 'price_above':
+    case 'price_below':
+      return formatPrice(rule.threshold, currency)
+    case 'daily_move':
+    case 'drawdown':
+    case 'concentration':
+      return formatShare(rule.threshold)
+    case 'drift':
+      return formatPoints(rule.threshold)
+    default:
+      return rule.threshold
+  }
+}
+
+/** One line saying what an alert found, in the interface's own words. */
+export function alertLine(alert: AlertView, t: TFunction): string {
+  const name = alert.instrument_name ?? alert.detail ?? t('alerts.thePortfolio')
+  switch (alert.kind) {
+    case 'price_above':
+      return t('alerts.line.price_above', {
+        name,
+        value: formatPrice(alert.value, alert.instrument_currency),
+        threshold: formatPrice(alert.threshold, alert.instrument_currency),
+      })
+    case 'price_below':
+      return t('alerts.line.price_below', {
+        name,
+        value: formatPrice(alert.value, alert.instrument_currency),
+        threshold: formatPrice(alert.threshold, alert.instrument_currency),
+      })
+    case 'daily_move':
+      return t('alerts.line.daily_move', { name, value: formatPercent(alert.value) })
+    case 'drawdown':
+      return t('alerts.line.drawdown', { value: formatShare(alert.value) })
+    case 'drift': {
+      const className =
+        alert.detail === null
+          ? t('alerts.thePortfolio')
+          : t(`assetClass.${alert.detail}`, { defaultValue: alert.detail })
+      return t('alerts.line.drift', { name: className, value: formatPoints(alert.value) })
+    }
+    case 'concentration':
+      return t('alerts.line.concentration', { name, value: formatShare(alert.value) })
+    case 'stale_price':
+      return t('alerts.line.stale_price', {
+        name,
+        date: alert.detail ?? '',
+        days: formatDecimal(alert.value),
+      })
+  }
+}
+
+/** When an alert fired, in the interface's own words. */
+export function firedAt(alert: AlertView): string {
+  return formatDateTime(alert.fired_at)
+}
