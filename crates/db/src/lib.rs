@@ -2,6 +2,7 @@
 //! encodings shared by every query.
 
 pub mod accounts;
+pub mod ai_calls;
 pub mod alerts;
 pub mod audit;
 pub mod decimal;
@@ -17,6 +18,7 @@ pub mod settings;
 pub mod targets;
 pub mod time;
 pub mod transactions;
+pub mod user_settings;
 pub mod users;
 
 use std::{path::Path, time::Duration};

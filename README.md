@@ -67,14 +67,14 @@ curl -X POST http://localhost:8640/api/auth/setup \
 
 Settings, all optional, as environment variables (see `compose.yaml`):
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `SAFFRON_PUBLIC_URL` | `http://localhost:8640` | The HTTPS URL the browser uses. Required for any access other than localhost: cookies, the cross-site request check, and passkeys are bound to it. Passkeys need a host name here; with an IP address they are unavailable. |
-| `SAFFRON_TRUSTED_PROXIES` | none | Comma-separated addresses or CIDR ranges of proxies whose `X-Forwarded-For` header names the client, for per-client sign-in throttling. |
-| `SAFFRON_BIND` | `127.0.0.1:8640` (`0.0.0.0:8640` in the image) | Listen address. |
-| `SAFFRON_DATA_DIR` | `data` (`/data` in the image) | Database directory. |
-| `SAFFRON_TIMEZONE` | `Europe/Helsinki` | The installation's IANA time zone: the daily fund price refresh falls due here after 20:00, and a hand-entered price counts towards this zone's calendar day. |
-| `SAFFRON_BACKUP_DIR` | `backups` inside the data directory | Where the nightly copies are written. |
+| Variable                  | Default                                        | Purpose                                                                                                                                                                                                                     |
+| ------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SAFFRON_PUBLIC_URL`      | `http://localhost:8640`                        | The HTTPS URL the browser uses. Required for any access other than localhost: cookies, the cross-site request check, and passkeys are bound to it. Passkeys need a host name here; with an IP address they are unavailable. |
+| `SAFFRON_TRUSTED_PROXIES` | none                                           | Comma-separated addresses or CIDR ranges of proxies whose `X-Forwarded-For` header names the client, for per-client sign-in throttling.                                                                                     |
+| `SAFFRON_BIND`            | `127.0.0.1:8640` (`0.0.0.0:8640` in the image) | Listen address.                                                                                                                                                                                                             |
+| `SAFFRON_DATA_DIR`        | `data` (`/data` in the image)                  | Database directory.                                                                                                                                                                                                         |
+| `SAFFRON_TIMEZONE`        | `Europe/Helsinki`                              | The installation's IANA time zone: the daily fund price refresh falls due here after 20:00, and a hand-entered price counts towards this zone's calendar day.                                                               |
+| `SAFFRON_BACKUP_DIR`      | `backups` inside the data directory            | Where the nightly copies are written.                                                                                                                                                                                       |
 
 ### Alert pushes (ntfy)
 
@@ -111,6 +111,29 @@ curl -X PATCH http://localhost:8640/api/settings \
 
 News older than 90 days is pruned; `GET /api/portfolios/{id}/news` lists the
 newest items of a portfolio's held instruments.
+
+### AI provider
+
+The AI features call one configured provider: Anthropic, or any
+OpenAI-compatible endpoint such as OpenAI or a local Ollama. Both are
+configured under Settings → AI assistant; the keys are sealed with
+`secret.key` and never come back from the API.
+
+```sh
+curl -X PATCH http://localhost:8640/api/settings \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt \
+  -d '{"ai_provider":"anthropic","ai_anthropic_model":"claude-sonnet-5-5",
+       "ai_anthropic_key":"<key>","ai_cap_eur":"10"}'
+```
+
+A built-in table prices each call in EUR per million tokens (an
+administrator may override a model under `ai_prices`); calls go into
+`GET /api/ai/calls`, with the month's spend on `GET /api/ai/status`. When
+the monthly cap is spent, every AI call is refused with `ai_cap_reached`
+until the next month or a higher cap. A user may turn on privacy mode
+(`PATCH /api/ai/privacy`), which keeps every EUR amount out of that user's
+AI prompts and leaves only weights.
 
 ### Backups
 

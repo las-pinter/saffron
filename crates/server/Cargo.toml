@@ -30,6 +30,7 @@ rust-embed.workspace = true
 reqwest.workspace = true
 rust_decimal.workspace = true
 rustls.workspace = true
+saffron-ai.workspace = true
 saffron-core.workspace = true
 saffron-db.workspace = true
 saffron-market.workspace = true

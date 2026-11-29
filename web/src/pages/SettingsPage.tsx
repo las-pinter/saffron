@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/auth/context'
+import { AiPrivacySection } from './settings/AiPrivacySection'
+import { AiSection } from './settings/AiSection'
 import { InstallationSection } from './settings/InstallationSection'
 import { PasskeysSection } from './settings/PasskeysSection'
 import { PasswordSection } from './settings/PasswordSection'
@@ -27,6 +29,8 @@ export function SettingsPage() {
       <PasskeysSection />
       {user.is_admin ? <UsersSection currentUserId={user.id} /> : null}
       {user.is_admin ? <InstallationSection /> : null}
+      <AiPrivacySection />
+      {user.is_admin ? <AiSection /> : null}
     </div>
   )
 }

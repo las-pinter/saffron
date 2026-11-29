@@ -156,6 +156,7 @@ async fn migrations_create_every_table() {
         tables,
         [
             "accounts",
+            "ai_calls",
             "alert_rules",
             "alerts",
             "audit_log",

@@ -27,7 +27,7 @@ pub fn totp_purpose(user_id: i64) -> String {
 }
 
 /// The first sealed secret the database holds, with its purpose: a user's
-/// two-factor seed, else the notification token.
+/// two-factor seed, else the notification token or an AI key.
 ///
 /// The startup key check uses it, so a copy restored without `secret.key` fails
 /// even when no user has a second factor.
@@ -37,9 +37,16 @@ pub async fn stored_secret(
     if let Some((user_id, sealed)) = saffron_db::users::a_sealed_secret(pool).await? {
         return Ok(Some((sealed, totp_purpose(user_id))));
     }
-    Ok(saffron_db::settings::get(pool, crate::notify::NTFY_TOKEN)
-        .await?
-        .map(|sealed| (sealed, crate::notify::TOKEN_PURPOSE.to_owned())))
+    for (key, purpose) in [
+        (crate::notify::NTFY_TOKEN, crate::notify::TOKEN_PURPOSE),
+        (crate::ai::ANTHROPIC_KEY, crate::ai::ANTHROPIC_KEY_PURPOSE),
+        (crate::ai::OPENAI_KEY, crate::ai::OPENAI_KEY_PURPOSE),
+    ] {
+        if let Some(sealed) = saffron_db::settings::get(pool, key).await? {
+            return Ok(Some((sealed, purpose.to_owned())));
+        }
+    }
+    Ok(None)
 }
 
 /// Seals and opens secrets with one key.

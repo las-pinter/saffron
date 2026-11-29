@@ -50,6 +50,26 @@ export interface SettingsView {
     nasdaq: boolean
     google: boolean
   }
+  ai: {
+    provider: string
+    anthropic_model: string
+    anthropic_key_set: boolean
+    openai_base: string
+    openai_model: string
+    openai_key_set: boolean
+    cap_eur: string
+    prices: string
+  }
+}
+
+/** This month's AI spend and the caller's privacy mode. */
+export interface AiStatus {
+  configured: boolean
+  provider: string
+  model: string
+  cap_eur: string
+  spent_eur: string
+  privacy: boolean
 }
 
 export interface Challenge<T> {

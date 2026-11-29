@@ -2646,6 +2646,15 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 [[package]]
 name = "saffron-ai"
 version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "rust_decimal",
+ "rustls",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
+]
 
 [[package]]
 name = "saffron-core"
@@ -2715,6 +2724,7 @@ dependencies = [
  "rust-embed",
  "rust_decimal",
  "rustls",
+ "saffron-ai",
  "saffron-core",
  "saffron-db",
  "saffron-market",

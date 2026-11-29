@@ -18,12 +18,38 @@ function news(overrides: Partial<SettingsView['news']> = {}) {
   return { nasdaq: true, google: true, ...overrides }
 }
 
+function ai(overrides: Partial<SettingsView['ai']> = {}): SettingsView['ai'] {
+  return {
+    provider: 'anthropic',
+    anthropic_model: 'claude-sonnet-5-5',
+    anthropic_key_set: false,
+    openai_base: 'https://api.openai.com/v1',
+    openai_model: '',
+    openai_key_set: false,
+    cap_eur: '10',
+    prices: '',
+    ...overrides,
+  }
+}
+
 function settingsApi(ftFallback = false, destination = ntfy()) {
   return {
     'GET /auth/state': signedIn(LAS),
     'GET /auth/passkeys': { body: [] },
     'GET /users': { body: [LAS] },
-    'GET /settings': { body: { ft_fallback: ftFallback, ntfy: destination, news: news() } },
+    'GET /ai/status': {
+      body: {
+        configured: true,
+        provider: 'anthropic',
+        model: 'claude-sonnet-5-5',
+        cap_eur: '10',
+        spent_eur: '0',
+        privacy: false,
+      },
+    },
+    'GET /settings': {
+      body: { ft_fallback: ftFallback, ntfy: destination, news: news(), ai: ai() },
+    },
   }
 }
 
@@ -31,7 +57,7 @@ describe('InstallationSection', () => {
   it('turns the FT fund fallback on and reports it', async () => {
     const calls = fakeApi({
       ...settingsApi(),
-      'PATCH /settings': { body: { ft_fallback: true, ntfy: ntfy(), news: news() } },
+      'PATCH /settings': { body: { ft_fallback: true, ntfy: ntfy(), news: news(), ai: ai() } },
     })
     renderApp('/settings')
     const section = within(await screen.findByRole('region', { name: 'Installation' }))

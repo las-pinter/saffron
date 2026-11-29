@@ -71,6 +71,16 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
                 "ft_fallback": false,
                 "ntfy": { "url": "", "topic": "", "token_set": false, "ready": false },
                 "news": { "nasdaq": true, "google": true },
+                "ai": {
+                    "provider": "anthropic",
+                    "anthropic_model": "claude-sonnet-5-5",
+                    "anthropic_key_set": false,
+                    "openai_base": "https://api.openai.com/v1",
+                    "openai_model": "",
+                    "openai_key_set": false,
+                    "cap_eur": "10",
+                    "prices": "",
+                },
             })
         )
     );
@@ -89,4 +99,81 @@ async fn without_the_setting_the_fallback_stays_off() {
     refresh::tick(&market.app.state).await.expect("refresh");
 
     assert_eq!(latest(&market, id).await, json!(null));
+}
+
+#[tokio::test]
+async fn the_ai_provider_is_stored_and_its_key_is_sealed() {
+    let market = market().await;
+
+    let saved = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({
+            "ai_provider": "openai",
+            "ai_anthropic_model": "claude-opus-5-5",
+            "ai_anthropic_key": "sk-ant-secret",
+            "ai_openai_base": "http://127.0.0.1:11434/v1",
+            "ai_openai_model": "llama3",
+            "ai_cap_eur": "2.5",
+        }))
+        .send()
+        .await;
+
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    let ai = &saved.json()["ai"];
+    assert_eq!(ai["provider"], json!("openai"));
+    assert_eq!(ai["anthropic_model"], json!("claude-opus-5-5"));
+    assert_eq!(ai["anthropic_key_set"], json!(true));
+    assert_eq!(ai["openai_base"], json!("http://127.0.0.1:11434/v1"));
+    assert_eq!(ai["openai_model"], json!("llama3"));
+    assert_eq!(ai["cap_eur"], json!("2.5"));
+    assert!(
+        ai.get("anthropic_key").is_none(),
+        "the key never comes back"
+    );
+    let stored: String = sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+        .bind("ai.anthropic_key")
+        .fetch_one(&market.app.state.pool)
+        .await
+        .expect("the sealed key");
+    assert_ne!(stored, "sk-ant-secret");
+}
+
+#[tokio::test]
+async fn a_broken_ai_field_is_refused_without_touching_the_rest() {
+    let market = market().await;
+    let saved = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({ "ai_cap_eur": "7" }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK);
+
+    for (patch, code) in [
+        (json!({ "ai_provider": "hal9000" }), "invalid_provider"),
+        (json!({ "ai_cap_eur": "-1" }), "invalid_cap"),
+        (json!({ "ai_prices": "nonsense" }), "invalid_prices"),
+        (json!({ "ai_openai_base": "ftp://x" }), "invalid_url"),
+    ] {
+        let reply = market
+            .app
+            .call(Method::PATCH, "/api/settings")
+            .cookie(&market.admin)
+            .json(patch)
+            .send()
+            .await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{:?}", reply.json());
+        assert_eq!(reply.json()["error"], json!(code));
+    }
+
+    let shown = market
+        .app
+        .get("/api/settings")
+        .cookie(&market.admin)
+        .send()
+        .await;
+    assert_eq!(shown.json()["ai"]["cap_eur"], json!("7"));
 }

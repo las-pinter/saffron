@@ -58,6 +58,9 @@ pub struct AppState {
     pub alert_runs: Arc<Mutex<()>>,
     /// Where the news fetchers read from.
     pub news: crate::news::NewsSources,
+    /// Held while an AI call checks the month's spend and records its own, so two
+    /// calls cannot both pass the cap.
+    pub ai_calls: Arc<Mutex<()>>,
 }
 
 /// The time zone of scheduled jobs unless `SAFFRON_TIMEZONE` names another.
@@ -95,6 +98,7 @@ impl AppState {
             book_writes: Arc::new(Mutex::new(())),
             alert_runs: Arc::new(Mutex::new(())),
             news: crate::news::NewsSources::default(),
+            ai_calls: Arc::new(Mutex::new(())),
         }
     }
 

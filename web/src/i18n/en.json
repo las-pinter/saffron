@@ -159,6 +159,31 @@
       "ntfyTokenCleartext": "An http server carries the token in clear text; https keeps it private.",
       "ntfyTestHint": "Save first: the test reaches the saved server and topic.",
       "ntfyUrlHint": "A path in the URL is a prefix: the topic is added after it."
+    },
+    "ai": {
+      "title": "AI assistant",
+      "description": "The model provider and the monthly budget.",
+      "provider": "Provider",
+      "providerAnthropic": "Anthropic",
+      "providerOpenai": "OpenAI-compatible",
+      "anthropicModel": "Anthropic model",
+      "anthropicKey": "Anthropic API key",
+      "openaiBase": "Endpoint URL",
+      "openaiBaseHint": "An OpenAI-compatible endpoint, such as OpenAI or a local Ollama.",
+      "openaiModel": "Model",
+      "openaiKey": "API key",
+      "keySet": "A key is stored; type a new one to replace it.",
+      "keyUnset": "No key stored yet.",
+      "cap": "Monthly budget (EUR)",
+      "spent": "This month: {{spent}} of {{cap}} EUR.",
+      "prices": "Model prices (JSON)",
+      "pricesHint": "Overrides in EUR per million tokens; a model without a price costs nothing and is marked in the call log.",
+      "privacy": "Keep EUR amounts out of my AI prompts",
+      "privacyNotice": "Privacy mode updated.",
+      "save": "Save AI settings",
+      "saved": "AI settings saved.",
+      "privacyTitle": "AI privacy",
+      "privacyDescription": "What your own AI requests may carry."
     }
   },
   "portfolio": {

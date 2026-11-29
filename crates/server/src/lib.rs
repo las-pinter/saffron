@@ -1,5 +1,6 @@
 //! The Saffron server: HTTP API and the embedded web application.
 
+pub mod ai;
 pub mod alerts;
 pub mod auth;
 pub mod backup;
@@ -104,6 +105,7 @@ fn api(state: AppState) -> Router {
         )
         .route("/settings", get(settings::show).patch(settings::update))
         .route("/settings/ntfy/test", post(settings::ntfy_test))
+        .merge(ai::routes())
         .route("/users", get(users::list).post(users::create))
         .route("/users/{id}/disable", post(users::disable))
         .route("/users/{id}/enable", post(users::enable))

@@ -104,6 +104,7 @@ async fn serve(addr: SocketAddr) -> anyhow::Result<()> {
     saffron_server::backup::spawn(state.clone());
     saffron_server::alerts::spawn(state.clone());
     saffron_server::news::spawn(state.clone());
+    saffron_server::ai::spawn(state.clone());
     tracing::info!(%addr, origin = %state.origin.as_str(), "saffron listening");
 
     let app = saffron_server::app(state).into_make_service_with_connect_info::<SocketAddr>();

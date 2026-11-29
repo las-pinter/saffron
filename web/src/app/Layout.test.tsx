@@ -86,10 +86,30 @@ describe('Layout', () => {
       'GET /auth/state': signedIn(LAS),
       'GET /auth/passkeys': { status: 401, body: { error: 'unauthenticated' } },
       'GET /users': { body: [LAS] },
+      'GET /ai/status': {
+        body: {
+          configured: true,
+          provider: 'anthropic',
+          model: 'claude-sonnet-5-5',
+          cap_eur: '10',
+          spent_eur: '0',
+          privacy: false,
+        },
+      },
       'GET /settings': {
         body: {
           ft_fallback: false,
           news: { nasdaq: true, google: true },
+          ai: {
+            provider: 'anthropic',
+            anthropic_model: 'claude-sonnet-5-5',
+            anthropic_key_set: false,
+            openai_base: 'https://api.openai.com/v1',
+            openai_model: '',
+            openai_key_set: false,
+            cap_eur: '10',
+            prices: '',
+          },
           ntfy: { url: '', topic: '', token_set: false, ready: false },
         },
       },
