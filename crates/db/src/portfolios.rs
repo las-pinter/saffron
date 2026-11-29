@@ -200,6 +200,13 @@ fn access_from_row(row: AccessRow) -> Result<Access, sqlx::Error> {
     })
 }
 
+/// The ids of the portfolios that are not archived, in id order.
+pub async fn active_ids(pool: &SqlitePool) -> Result<Vec<i64>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id FROM portfolios WHERE archived_at IS NULL ORDER BY id")
+        .fetch_all(pool)
+        .await
+}
+
 /// Creates a portfolio and returns its id. A name the owner already uses fails with
 /// a unique-constraint error; see [`crate::is_unique_violation`].
 pub async fn create(

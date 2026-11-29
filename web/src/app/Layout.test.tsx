@@ -87,7 +87,11 @@ describe('Layout', () => {
       'GET /auth/passkeys': { status: 401, body: { error: 'unauthenticated' } },
       'GET /users': { body: [LAS] },
       'GET /settings': {
-        body: { ft_fallback: false, ntfy: { url: '', topic: '', token_set: false, ready: false } },
+        body: {
+          ft_fallback: false,
+          news: { nasdaq: true, google: true },
+          ntfy: { url: '', topic: '', token_set: false, ready: false },
+        },
       },
     })
     renderApp('/settings')

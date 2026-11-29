@@ -95,6 +95,23 @@ comes back from the API. `POST /api/settings/ntfy/test` sends one test message.
 Every rule pushes unless its `push` is turned off; a failed push is logged and
 the alert stays in the inbox.
 
+### News sources
+
+Saffron fetches company announcements from Nasdaq CNS every hour and general
+news from Google News every two hours, for the stocks and ETFs the active
+portfolios hold. Both are on by default; an administrator turns either off
+under Settings → Installation, and the API takes the same switches:
+
+```sh
+curl -X PATCH http://localhost:8640/api/settings \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt \
+  -d '{"news_nasdaq":false,"news_google":true}'
+```
+
+News older than 90 days is pruned; `GET /api/portfolios/{id}/news` lists the
+newest items of a portfolio's held instruments.
+
 ### Backups
 
 Saffron copies its database every day at 03:00 in `SAFFRON_TIMEZONE`, the first

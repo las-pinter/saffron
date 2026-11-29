@@ -164,6 +164,8 @@ async fn migrations_create_every_table() {
             "instruments",
             "login_failures",
             "login_locks",
+            "news",
+            "news_instruments",
             "passkeys",
             "portfolio_shares",
             "portfolio_targets",

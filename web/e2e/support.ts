@@ -58,6 +58,7 @@ export function signedIn(overrides: Partial<UserView> = {}): Record<string, Stub
       body: {
         ft_fallback: false,
         ntfy: { url: '', topic: '', token_set: false, ready: false },
+        news: { nasdaq: true, google: true },
       },
     },
     '/portfolios': { body: [] },

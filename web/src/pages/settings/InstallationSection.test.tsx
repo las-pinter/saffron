@@ -14,12 +14,16 @@ function ntfy(overrides: Partial<SettingsView['ntfy']> = {}) {
   return { url: '', topic: '', token_set: false, ready: false, ...overrides }
 }
 
+function news(overrides: Partial<SettingsView['news']> = {}) {
+  return { nasdaq: true, google: true, ...overrides }
+}
+
 function settingsApi(ftFallback = false, destination = ntfy()) {
   return {
     'GET /auth/state': signedIn(LAS),
     'GET /auth/passkeys': { body: [] },
     'GET /users': { body: [LAS] },
-    'GET /settings': { body: { ft_fallback: ftFallback, ntfy: destination } },
+    'GET /settings': { body: { ft_fallback: ftFallback, ntfy: destination, news: news() } },
   }
 }
 
@@ -27,7 +31,7 @@ describe('InstallationSection', () => {
   it('turns the FT fund fallback on and reports it', async () => {
     const calls = fakeApi({
       ...settingsApi(),
-      'PATCH /settings': { body: { ft_fallback: true, ntfy: ntfy() } },
+      'PATCH /settings': { body: { ft_fallback: true, ntfy: ntfy(), news: news() } },
     })
     renderApp('/settings')
     const section = within(await screen.findByRole('region', { name: 'Installation' }))
@@ -44,10 +48,32 @@ describe('InstallationSection', () => {
     expect(calls.filter((call) => call.method === 'PATCH')[0]?.body).toEqual({ ft_fallback: true })
   })
 
+  it('turns a news source off and reports it', async () => {
+    const saved = {
+      ft_fallback: false,
+      ntfy: ntfy(),
+      news: news({ nasdaq: false }),
+    }
+    const calls = fakeApi({ ...settingsApi(), 'PATCH /settings': { body: saved } })
+    renderApp('/settings')
+    const section = within(await screen.findByRole('region', { name: 'Installation' }))
+
+    const toggle = await section.findByLabelText('Company announcements from Nasdaq')
+    expect(toggle).toBeChecked()
+    await userEvent.click(toggle)
+
+    expect(await section.findByText('Saved.')).toBeInTheDocument()
+    expect(toggle).not.toBeChecked()
+    expect(calls.filter((call) => call.method === 'PATCH')[0]?.body).toEqual({
+      news_nasdaq: false,
+    })
+  })
+
   it('saves the ntfy server and topic without the token', async () => {
     const saved = {
       ft_fallback: false,
       ntfy: ntfy({ url: 'https://ntfy.sh', topic: 'saffron', ready: true }),
+      news: news(),
     }
     const calls = fakeApi({
       ...settingsApi(),
@@ -121,6 +147,7 @@ describe('InstallationSection', () => {
     const saved = {
       ft_fallback: false,
       ntfy: ntfy({ url: 'https://ntfy.sh', topic: 'saffron', ready: true }),
+      news: news(),
     }
     fakeApi({ ...settingsApi(), 'PATCH /settings': { body: saved } })
     renderApp('/settings')

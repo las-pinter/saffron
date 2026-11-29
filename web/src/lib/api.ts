@@ -46,6 +46,10 @@ export interface SettingsView {
     token_set: boolean
     ready: boolean
   }
+  news: {
+    nasdaq: boolean
+    google: boolean
+  }
 }
 
 export interface Challenge<T> {

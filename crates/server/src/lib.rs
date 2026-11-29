@@ -12,6 +12,7 @@ mod health;
 pub mod healthcheck;
 pub mod imports;
 pub mod instruments;
+pub mod news;
 pub mod notify;
 pub mod performance;
 pub mod portfolios;

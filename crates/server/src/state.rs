@@ -56,6 +56,8 @@ pub struct AppState {
     /// Held while a pass checks a rule's cooldown and inserts the alert, so two
     /// passes cannot both clear the same cooldown.
     pub alert_runs: Arc<Mutex<()>>,
+    /// Where the news fetchers read from.
+    pub news: crate::news::NewsSources,
 }
 
 /// The time zone of scheduled jobs unless `SAFFRON_TIMEZONE` names another.
@@ -92,6 +94,7 @@ impl AppState {
             key_file: None,
             book_writes: Arc::new(Mutex::new(())),
             alert_runs: Arc::new(Mutex::new(())),
+            news: crate::news::NewsSources::default(),
         }
     }
 

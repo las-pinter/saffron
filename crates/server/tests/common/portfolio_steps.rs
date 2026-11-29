@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 use super::{Reply, TestApp, USER_PASSWORD};
 
-/// Every route about one portfolio, with a body that would succeed for the owner.
+/// Every owner-only route about one portfolio, with a body that would succeed for
+/// the owner.
 pub fn portfolio_routes(id: &Value) -> Vec<(Method, String, Option<Value>)> {
     let base = format!("/api/portfolios/{id}");
     vec![
@@ -26,6 +27,11 @@ pub fn portfolio_routes(id: &Value) -> Vec<(Method, String, Option<Value>)> {
         ),
         (Method::DELETE, format!("{base}/shares/1"), None),
     ]
+}
+
+/// The portfolio reads any shared role may make.
+pub fn shared_read_routes(id: &Value) -> Vec<(Method, String, Option<Value>)> {
+    vec![(Method::GET, format!("/api/portfolios/{id}/news"), None)]
 }
 
 pub struct Household {

@@ -50,10 +50,12 @@ export function InstallationSection() {
     setNotice(null)
   }
 
-  async function toggle(on: boolean) {
+  type SourceField = 'ft_fallback' | 'news_nasdaq' | 'news_google'
+
+  async function toggleSource(field: SourceField, on: boolean) {
     reset()
     try {
-      setSettings(await api.patch<SettingsView>('/settings', { ft_fallback: on }))
+      setSettings(await api.patch<SettingsView>('/settings', { [field]: on }))
       setNotice('saved')
     } catch (failure) {
       setError(messageOf(failure))
@@ -127,10 +129,29 @@ export function InstallationSection() {
             aria-describedby="ft-fallback-hint"
             checked={settings.ft_fallback}
             disabled={busy}
-            onChange={(event) => toggle(event.target.checked)}
+            onChange={(event) => toggleSource('ft_fallback', event.target.checked)}
           />
           <p id="ft-fallback-hint" className="text-xs text-sf-text-muted">
             {t('settings.installation.ftFallbackHint')}
+          </p>
+          <CheckField
+            label={t('settings.installation.newsNasdaq')}
+            name="news_nasdaq"
+            aria-describedby="news-hint"
+            checked={settings.news.nasdaq}
+            disabled={busy}
+            onChange={(event) => toggleSource('news_nasdaq', event.target.checked)}
+          />
+          <CheckField
+            label={t('settings.installation.newsGoogle')}
+            name="news_google"
+            aria-describedby="news-hint"
+            checked={settings.news.google}
+            disabled={busy}
+            onChange={(event) => toggleSource('news_google', event.target.checked)}
+          />
+          <p id="news-hint" className="text-xs text-sf-text-muted">
+            {t('settings.installation.newsHint')}
           </p>
         </div>
       ) : null}

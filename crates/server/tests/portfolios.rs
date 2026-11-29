@@ -6,6 +6,7 @@ mod common;
 use axum::http::{Method, StatusCode};
 use common::portfolio_steps::{
     Household, call, create, error, household, portfolio, portfolio_routes, share,
+    shared_read_routes,
 };
 use serde_json::{Value, json};
 
@@ -107,7 +108,10 @@ async fn every_portfolio_route_answers_404_to_a_user_without_access() {
     let Household { app, admin, member } = household().await;
     let id = portfolio(&app, &admin, "Private").await;
 
-    for route in portfolio_routes(&id) {
+    for route in portfolio_routes(&id)
+        .into_iter()
+        .chain(shared_read_routes(&id))
+    {
         let reply = call(&app, &member, &route).await;
 
         assert_eq!(
@@ -144,6 +148,19 @@ async fn a_viewer_reads_the_portfolio() {
 
     assert_eq!(reply.status, StatusCode::OK);
     assert_eq!(reply.json()["role"], json!("viewer"));
+}
+
+#[tokio::test]
+async fn a_viewer_reads_the_news() {
+    let Household { app, admin, member } = household().await;
+    let id = portfolio(&app, &admin, "Shared").await;
+    share(&app, &admin, &id, "member", "viewer").await;
+
+    for route in shared_read_routes(&id) {
+        let reply = call(&app, &member, &route).await;
+
+        assert_eq!(reply.status, StatusCode::OK, "{} {}", route.0, route.1);
+    }
 }
 
 #[tokio::test]

@@ -25,6 +25,17 @@ pub struct SettingsView {
     pub ft_fallback: bool,
     /// The alert push destination.
     pub ntfy: NtfyView,
+    /// The news sources.
+    pub news: NewsSourcesView,
+}
+
+/// Whether each news source is fetched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewsSourcesView {
+    /// Company announcements from Nasdaq.
+    pub nasdaq: bool,
+    /// General news from Google News.
+    pub google: bool,
 }
 
 /// The ntfy destination; the token itself is never returned.
@@ -53,6 +64,10 @@ pub struct SettingsPatch {
     ntfy_topic: Option<String>,
     #[serde(default)]
     ntfy_token: Option<String>,
+    #[serde(default)]
+    news_nasdaq: Option<bool>,
+    #[serde(default)]
+    news_google: Option<bool>,
 }
 
 /// Whether the FT fund fallback is on.
@@ -105,6 +120,16 @@ pub async fn update(
         let detail = serde_json::json!({ "token_set": token.is_some() }).to_string();
         record_audit(&state, change(admin.user.id, NTFY_TOKEN, Some(&detail))).await;
     }
+    for (key, on) in [
+        (crate::news::NASDAQ_ENABLED, patch.news_nasdaq),
+        (crate::news::GOOGLE_ENABLED, patch.news_google),
+    ] {
+        if let Some(on) = on {
+            settings::set(&state.pool, key, if on { "on" } else { "off" }).await?;
+            let detail = serde_json::json!({ "enabled": on }).to_string();
+            record_audit(&state, change(admin.user.id, key, Some(&detail))).await;
+        }
+    }
     Ok(Json(view(&state).await?))
 }
 
@@ -140,6 +165,10 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
             url,
             topic,
             token_set,
+        },
+        news: NewsSourcesView {
+            nasdaq: crate::news::enabled(state, crate::news::NASDAQ_ENABLED).await?,
+            google: crate::news::enabled(state, crate::news::GOOGLE_ENABLED).await?,
         },
     })
 }

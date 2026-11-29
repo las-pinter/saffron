@@ -25,6 +25,7 @@ csv.workspace = true
 getrandom.workspace = true
 jiff.workspace = true
 mime_guess.workspace = true
+quick-xml.workspace = true
 rust-embed.workspace = true
 reqwest.workspace = true
 rust_decimal.workspace = true
