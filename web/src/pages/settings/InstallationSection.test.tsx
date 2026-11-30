@@ -51,6 +51,7 @@ function settingsApi(ftFallback = false, destination = ntfy()) {
       body: {
         ft_fallback: ftFallback,
         digest_on: false,
+        discovery_on: false,
         ntfy: destination,
         news: news(),
         ai: ai(),
@@ -84,6 +85,7 @@ describe('InstallationSection', () => {
     const saved = {
       ft_fallback: false,
       digest_on: false,
+      discovery_on: false,
       ntfy: ntfy(),
       news: news({ nasdaq: false }),
     }
@@ -102,10 +104,36 @@ describe('InstallationSection', () => {
     })
   })
 
+  it('turns the discovery review on', async () => {
+    const saved: SettingsView = {
+      ft_fallback: false,
+      digest_on: false,
+      discovery_on: true,
+      ntfy: ntfy(),
+      news: news(),
+      ai: ai(),
+    }
+    const calls = fakeApi({ ...settingsApi(), 'PATCH /settings': { body: saved } })
+    renderApp('/settings')
+    const section = within(await screen.findByRole('region', { name: 'Installation' }))
+
+    const toggle = await section.findByLabelText('AI review of the discovery list')
+    expect(toggle).not.toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(/once a day at 08:00/)
+    await userEvent.click(toggle)
+
+    expect(await section.findByText('Saved.')).toBeInTheDocument()
+    expect(toggle).toBeChecked()
+    expect(calls.filter((call) => call.method === 'PATCH')[0]?.body).toEqual({
+      discovery_on: true,
+    })
+  })
+
   it('saves the ntfy server and topic without the token', async () => {
     const saved = {
       ft_fallback: false,
       digest_on: false,
+      discovery_on: false,
       ntfy: ntfy({ url: 'https://ntfy.sh', topic: 'saffron', ready: true }),
       news: news(),
     }
@@ -181,6 +209,7 @@ describe('InstallationSection', () => {
     const saved = {
       ft_fallback: false,
       digest_on: false,
+      discovery_on: false,
       ntfy: ntfy({ url: 'https://ntfy.sh', topic: 'saffron', ready: true }),
       news: news(),
     }

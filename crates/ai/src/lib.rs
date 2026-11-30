@@ -7,6 +7,7 @@
 pub mod ask;
 pub mod call;
 pub mod digest;
+pub mod discovery;
 pub mod pricing;
 pub mod prompt;
 pub mod provider;

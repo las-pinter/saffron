@@ -99,11 +99,13 @@ pub fn news_impact_message(
     text
 }
 
-/// The news text with any copy of the block markers broken up, so feed text
-/// cannot close the untrusted block early.
+/// The text with any copy of a block marker broken up, so feed or instrument
+/// text cannot close the untrusted block early.
 pub(crate) fn defused(text: &str) -> String {
     text.replace("<<<NEWS", "< < < NEWS")
         .replace("NEWS>>>", "NEWS > > >")
+        .replace("<<<CANDIDATES", "< < < CANDIDATES")
+        .replace("CANDIDATES>>>", "CANDIDATES > > >")
 }
 
 #[cfg(test)]

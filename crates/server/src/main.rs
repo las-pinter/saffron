@@ -100,12 +100,19 @@ async fn serve(addr: SocketAddr) -> anyhow::Result<()> {
         );
     }
     announce_setup(&state).await?;
+    match saffron_server::discovery::seed::ensure(&state).await {
+        Ok(added) if added > 0 => tracing::info!(added, "discovery universe seeded"),
+        Ok(_) => {}
+        // A seed problem must not keep the owner out of the rest of the app.
+        Err(error) => tracing::error!(%error, "the discovery seed failed"),
+    }
     saffron_server::refresh::spawn(state.clone());
     saffron_server::backup::spawn(state.clone());
     saffron_server::alerts::spawn(state.clone());
     saffron_server::news::spawn(state.clone());
     saffron_server::news::impact::spawn(state.clone());
     saffron_server::digest::spawn(state.clone());
+    saffron_server::discovery::spawn(state.clone());
     saffron_server::ai::spawn(state.clone());
     tracing::info!(%addr, origin = %state.origin.as_str(), "saffron listening");
 

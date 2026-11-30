@@ -8,6 +8,7 @@ pub mod audit;
 pub mod calls;
 pub mod decimal;
 pub mod digests;
+pub mod discovery;
 pub mod fx;
 pub mod instruments;
 pub mod login_throttle;

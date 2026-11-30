@@ -194,6 +194,48 @@ curl -X POST http://localhost:8640/api/portfolios/1/ask \
   -b cookies.txt -d '{"question":"How much cash do I hold?"}'
 ```
 
+### Discovery
+
+The universe is the set of instruments worth a look: OMX Helsinki's large
+names, ten major UCITS funds, and the OP fund resolved by ISIN, written once
+per installation at startup. The seed is a starting point; an administrator adds an
+instrument by id, sets or clears its total expense ratio, or removes it, and the
+list is never reseeded on that installation. Each portfolio keeps its own
+watchlist beside the universe, which its editors change:
+
+```sh
+curl -X POST http://localhost:8640/api/universe \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"instrument_id":1,"fee_percent":"0.2"}'
+curl -X POST http://localhost:8640/api/portfolios/1/discover/watchlist \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"instrument_id":5}'
+```
+
+At 08:00 in the installation zone the scan computes the six-month return and
+the largest fall from a peak inside the window for every instrument the
+universe and the watchlists name, from the stored price history. `GET
+/api/portfolios/{id}/discover` ranks the candidates by a fit score in percent,
+computed on read from the stored metrics: 30 points for the six-month return's
+percentile among the candidates, 20 for the fee (a fee of 1.5 percent or more
+scores zero), 20 for the drawdown (40 percent or deeper scores zero), and 30 for
+how much the candidate's asset class closes the portfolio's gap to its target
+(ten points or more closes it fully). An unknown fee or a class without a target
+scores half of its part.
+
+With `discovery_on` enabled and an AI provider configured, one review per
+portfolio is written after the scan, at most once per local day: the model
+names the ten best-fitting candidates and writes a note on each, stored for
+that day and shown beside the candidate. The job is off until an administrator
+turns it on, and it is the only path that spends: a retry never pays for the same
+day twice:
+
+```sh
+curl -X PATCH http://localhost:8640/api/settings \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"discovery_on":true}'
+```
+
 ### AI provider
 
 The AI features call one configured provider: Anthropic, or any

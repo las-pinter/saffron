@@ -9,6 +9,7 @@ pub mod book;
 pub mod calls;
 pub mod clock;
 pub mod digest;
+pub mod discovery;
 pub mod error;
 pub mod exports;
 pub mod fx_refresh;
@@ -107,6 +108,7 @@ fn api(state: AppState) -> Router {
             "/instruments/{id}/classification",
             put(instruments::classify),
         )
+        .merge(discovery::universe_routes())
         .route("/settings", get(settings::show).patch(settings::update))
         .route("/settings/ntfy/test", post(settings::ntfy_test))
         .merge(ai::routes())

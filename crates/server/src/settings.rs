@@ -35,6 +35,8 @@ pub struct SettingsView {
     pub ai: AiView,
     /// Whether the daily digest job runs.
     pub digest_on: bool,
+    /// Whether the daily discovery review runs.
+    pub discovery_on: bool,
 }
 
 /// The LLM provider configuration; keys are never returned.
@@ -115,6 +117,8 @@ pub struct SettingsPatch {
     ai_prices: Option<String>,
     #[serde(default)]
     digest_on: Option<bool>,
+    #[serde(default)]
+    discovery_on: Option<bool>,
 }
 
 /// Whether the FT fund fallback is on.
@@ -168,19 +172,15 @@ pub async fn update(
         .ai_prices
         .map(|text| check_prices(text.trim()))
         .transpose()?;
-    if let Some(on) = patch.digest_on {
-        settings::set(
-            &state.pool,
-            crate::digest::ON,
-            if on { "on" } else { "off" },
-        )
-        .await?;
-        let detail = serde_json::json!({ "digest_on": on }).to_string();
-        record_audit(
-            &state,
-            change_entry(admin.user.id, crate::digest::ON, &detail),
-        )
-        .await;
+    for (key, on, name) in [
+        (crate::digest::ON, patch.digest_on, "digest_on"),
+        (crate::discovery::ON, patch.discovery_on, "discovery_on"),
+    ] {
+        if let Some(on) = on {
+            settings::set(&state.pool, key, if on { "on" } else { "off" }).await?;
+            let detail = serde_json::json!({ (name): on }).to_string();
+            record_audit(&state, change_entry(admin.user.id, key, &detail)).await;
+        }
     }
     if let Some(on) = patch.ft_fallback {
         settings::set(&state.pool, FT_FALLBACK, if on { "on" } else { "off" }).await?;
@@ -276,6 +276,7 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
             prices: crate::settings::text(state, ai::PRICES).await?,
         },
         digest_on: crate::digest::enabled(state).await?,
+        discovery_on: crate::discovery::enabled(state).await?,
     })
 }
 

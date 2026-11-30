@@ -50,7 +50,7 @@ export function InstallationSection() {
     setNotice(null)
   }
 
-  type SourceField = 'ft_fallback' | 'news_nasdaq' | 'news_google'
+  type SourceField = 'ft_fallback' | 'news_nasdaq' | 'news_google' | 'discovery_on'
 
   async function toggleSource(field: SourceField, on: boolean) {
     reset()
@@ -152,6 +152,17 @@ export function InstallationSection() {
           />
           <p id="news-hint" className="text-xs text-sf-text-muted">
             {t('settings.installation.newsHint')}
+          </p>
+          <CheckField
+            label={t('settings.installation.discoveryReview')}
+            name="discovery_on"
+            aria-describedby="discovery-hint"
+            checked={settings.discovery_on}
+            disabled={busy}
+            onChange={(event) => toggleSource('discovery_on', event.target.checked)}
+          />
+          <p id="discovery-hint" className="text-xs text-sf-text-muted">
+            {t('settings.installation.discoveryHint')}
           </p>
         </div>
       ) : null}

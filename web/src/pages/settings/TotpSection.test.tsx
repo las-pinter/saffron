@@ -30,6 +30,7 @@ describe('TotpSection', () => {
         body: {
           ft_fallback: false,
           digest_on: false,
+          discovery_on: false,
           ntfy: { url: '', topic: '', token_set: false, ready: false },
           news: { nasdaq: true, google: true },
           ai: {
@@ -81,6 +82,7 @@ describe('TotpSection', () => {
         body: {
           ft_fallback: false,
           digest_on: false,
+          discovery_on: false,
           ntfy: { url: '', topic: '', token_set: false, ready: false },
           news: { nasdaq: true, google: true },
           ai: {

@@ -65,6 +65,9 @@ pub struct AppState {
     /// Held while one digest is written, so a manual and a daily run cannot
     /// both spend on the same portfolio.
     pub digest_runs: Arc<Mutex<()>>,
+    /// Held while one discovery review is written, so a retry cannot spend twice
+    /// on the same day.
+    pub discovery_runs: Arc<Mutex<()>>,
     /// Where the news fetchers read from.
     pub news: crate::news::NewsSources,
     /// Held while an AI call checks the month's spend and records its own, so two
@@ -109,6 +112,7 @@ impl AppState {
             news_impact_runs: Arc::new(Mutex::new(())),
             call_runs: Arc::new(Mutex::new(())),
             digest_runs: Arc::new(Mutex::new(())),
+            discovery_runs: Arc::new(Mutex::new(())),
             news: crate::news::NewsSources::default(),
             ai_calls: Arc::new(Mutex::new(())),
         }

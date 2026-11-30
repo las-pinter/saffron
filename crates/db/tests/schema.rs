@@ -162,6 +162,7 @@ async fn migrations_create_every_table() {
             "audit_log",
             "calls",
             "digests",
+            "discovery_notes",
             "fx_rates",
             "instrument_listings",
             "instruments",
@@ -176,11 +177,14 @@ async fn migrations_create_every_table() {
             "portfolio_targets",
             "portfolios",
             "prices",
+            "scan_results",
             "sessions",
             "settings",
             "transactions",
+            "universe",
             "user_settings",
             "users",
+            "watchlist",
         ]
     );
 }
