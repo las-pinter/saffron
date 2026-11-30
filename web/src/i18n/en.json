@@ -597,5 +597,49 @@
       "high": "High"
     },
     "opinion": "Opinion, not financial advice."
+  },
+  "discover": {
+    "notScanned": "The scan has not run yet. It runs once a day at 08:00.",
+    "reviewed": "AI review written {{day}}.",
+    "noReview": "No AI review yet. It runs after the scan when the review is switched on.",
+    "candidates": {
+      "title": "Top candidates",
+      "filter": "Universe filter",
+      "all": "All {{count}}",
+      "stocks": "Stocks {{count}}",
+      "etfs": "ETFs {{count}}",
+      "funds": "Funds {{count}}",
+      "watchlist": "My watchlist {{count}}",
+      "empty": "No candidate matches this filter.",
+      "instrument": "Instrument",
+      "return": "Return 6 m",
+      "drawdown": "Max drop",
+      "fee": "Yearly fee",
+      "fit": "Score",
+      "formula": "Score = 30 % six-month return, 20 % fee, 20 % drawdown, and 30 % fit with your allocation targets. Past returns do not predict future returns.",
+      "emptyUniverse": "The universe is empty, so there is nothing to rank yet."
+    },
+    "panel": {
+      "title": "Candidate detail",
+      "none": "Choose a candidate to see its figures and the AI note.",
+      "return": "Return 6 m",
+      "drawdown": "Max drop",
+      "fee": "Yearly fee",
+      "fit": "Fit score",
+      "asOf": "Figures as of",
+      "note": "AI note · {{day}}",
+      "noReview": "No AI review has run yet.",
+      "notTop": "The {{day}} review did not cover this candidate.",
+      "scanned": "Scanned {{time}}",
+      "watch": "Add to watchlist",
+      "unwatch": "Remove from watchlist",
+      "open": "Open the instrument",
+      "opinion": "Opinion, not financial advice. Saffron never places orders.",
+      "watched": "Added to the watchlist.",
+      "unwatched": "Removed from the watchlist.",
+      "viewer": "This portfolio is shared with you as a viewer, so the watchlist stays as it is."
+    },
+    "subtitle_one": "{{count}} candidate, ranked by six-month return, cost, drawdown, and fit with your portfolio · scanned {{day}}",
+    "subtitle_other": "{{count}} candidates, ranked by six-month return, cost, drawdown, and fit with your portfolio · scanned {{day}}"
   }
 }

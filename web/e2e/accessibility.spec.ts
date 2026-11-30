@@ -4,7 +4,7 @@ import { expectNoSeriousViolations, signedIn, stubApi } from './support'
 const SIGNED_IN_PAGES = [
   { path: '/', heading: 'Overview' },
   { path: '/holdings', heading: 'Holdings' },
-  { path: '/discover', heading: 'Saffron is being built' },
+  { path: '/discover', heading: 'Create a portfolio' },
   { path: '/ai', heading: 'Create a portfolio' },
   { path: '/settings', heading: 'Settings' },
 ]

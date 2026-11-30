@@ -42,6 +42,22 @@ export function formatShare(text: string | null | undefined, digits = 2): string
   }).format(value / 100)
 }
 
+/** A stored drawdown (positive) as the fall it is, signed as a loss. */
+export function formatDrawdown(text: string | null | undefined): string {
+  if (text === null || text === undefined || text === '') return '—'
+  const value = Number(text)
+  if (!Number.isFinite(value)) return text
+  return formatPercent(String(-Math.abs(value)))
+}
+
+/** A score from 0 to 100 as a whole number, without a unit. */
+export function formatScore(text: string | null | undefined): string {
+  if (text === null || text === undefined || text === '') return '—'
+  const value = Number(text)
+  if (!Number.isFinite(value)) return text
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(value)
+}
+
 /** A calendar day (YYYY-MM-DD) in the interface's locale. */
 export function formatDate(day: string): string {
   const [year = Number.NaN, month = Number.NaN, date = Number.NaN] = day.split('-').map(Number)

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { expectNoHorizontalScroll, expectNoSeriousViolations, signedIn, stubApi } from './support'
+import { discoverStubs } from './discoverFixtures'
 
 // 390 × 844 is the phone the design guide names.
 test.use({ viewport: { width: 390, height: 844 } })
@@ -154,6 +155,17 @@ test('the populated AI desk does not scroll sideways at 390 px', async ({ page }
   await page.goto('/ai')
   await expect(page.getByRole('heading', { name: 'AI desk' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Nokia' })).toBeVisible()
+
+  await expectNoHorizontalScroll(page)
+  await expectNoSeriousViolations(page)
+})
+
+test('the populated discover page does not scroll sideways at 390 px', async ({ page }) => {
+  await stubApi(page, { ...signedIn(), ...discoverStubs() })
+  await page.goto('/discover')
+
+  await expect(page.getByRole('heading', { name: 'Discover' })).toBeVisible()
+  await expect(page.getByText('Cheap and broad.')).toBeVisible()
 
   await expectNoHorizontalScroll(page)
   await expectNoSeriousViolations(page)
