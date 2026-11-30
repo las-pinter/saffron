@@ -3,6 +3,7 @@ import { RequireAuth, RequireGuest, RequireSetup } from '@/auth/RequireAuth'
 import { HoldingsPage } from '@/pages/HoldingsPage'
 import { HoldingPage } from '@/pages/HoldingPage'
 import { LoginPage } from '@/pages/LoginPage'
+import { AiDeskPage } from '@/pages/ai/AiDeskPage'
 import { OverviewPage } from '@/pages/overview/OverviewPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { SetupPage } from '@/pages/SetupPage'
@@ -28,7 +29,7 @@ export const routes: RouteObject[] = [
           { path: 'holdings', element: <HoldingsPage /> },
           { path: 'holdings/:instrumentId', element: <HoldingPage /> },
           { path: 'discover', element: <Placeholder /> },
-          { path: 'ai', element: <Placeholder /> },
+          { path: 'ai', element: <AiDeskPage /> },
           { path: 'settings', element: <SettingsPage /> },
           { path: '*', element: <Placeholder /> },
         ],

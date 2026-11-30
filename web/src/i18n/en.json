@@ -397,7 +397,41 @@
     "legendPrice": "Price",
     "legendAverageCost": "Average cost",
     "legendBuys": "Buys",
-    "unknown": "This instrument does not exist."
+    "unknown": "This instrument does not exist.",
+    "ai": {
+      "title": "AI view",
+      "empty": "No AI call on this instrument yet. A call spends one AI request.",
+      "request": "Ask AI for a call",
+      "requesting": "Asking…",
+      "reasons": "Why",
+      "wouldChange": "Would change if…",
+      "dataUsed": "Data the AI used",
+      "earlier": "Earlier AI calls",
+      "right": "✓ right",
+      "wrong": "✗ wrong",
+      "pending": "not scored yet",
+      "scored_one": "{{difference}} in {{count}} month",
+      "scored_other": "{{difference}} in {{count}} months",
+      "priceDay": "Judged at {{price}}, as of {{date}}"
+    },
+    "news": {
+      "title": "News",
+      "empty": "No news for this holding yet.",
+      "impact": "Impact {{value}}/5",
+      "reading": "The AI reading",
+      "confidence": "confidence {{value}}",
+      "stampWithPublisher": "{{publisher}} · {{time}}",
+      "stamp": "{{source}} · {{time}}",
+      "sentiment": {
+        "negative": "Negative",
+        "neutral": "Neutral",
+        "positive": "Positive"
+      },
+      "source": {
+        "nasdaq": "Nasdaq Helsinki",
+        "google": "Google News"
+      }
+    }
   },
   "assetClass": {
     "equity": "Equities",
@@ -482,5 +516,84 @@
     },
     "loading": "Loading alerts…",
     "impactThreshold": "impact at least {{value}}"
+  },
+  "aiDesk": {
+    "title": "AI desk",
+    "subtitle": "Your daily digest, the newest call on each instrument, and how well those calls have done.",
+    "digest": {
+      "title": "Daily digest",
+      "empty": "No digest yet. Run one to see today's brief.",
+      "run": "Write today's brief",
+      "running": "Writing…",
+      "model": "Written by {{model}}",
+      "previous": "Previous briefs",
+      "previousEmpty": "No earlier briefs.",
+      "stamp": "{{day}} · {{time}}"
+    },
+    "calls": {
+      "title": "Calls",
+      "empty": "No calls yet. Ask for one from an instrument's page.",
+      "filter": "Filter calls",
+      "all": "All",
+      "holdings": "Holdings",
+      "ideas": "Ideas",
+      "instrument": "Instrument",
+      "call": "Call",
+      "confidence": "Confidence",
+      "made": "Made",
+      "since": "Since call",
+      "unscored": "—",
+      "right": "call right so far",
+      "wrong": "call wrong so far",
+      "asOf": "as of {{date}}",
+      "vsBenchmark": "{{difference}} vs benchmark"
+    },
+    "track": {
+      "title": "Track record",
+      "summary": "A call is right when the instrument beat {{benchmark}} in the direction it said; a hold is right within 2 points.",
+      "empty": "No call has scored yet.",
+      "confidenceTitle": "Does confidence mean anything?",
+      "band": "{{band}} confidence",
+      "bandScored": "{{count}} scored · {{hit}} right",
+      "bandNone": "not scored yet",
+      "horizonScored": "{{count}} scored · {{right}} right",
+      "after_one": "After {{count}} month",
+      "after_other": "After {{count}} months",
+      "window_one": "Computed from the newest {{count}} call.",
+      "window_other": "Computed from the newest {{count}} calls.",
+      "summaryAny": "A call is right when the instrument beat its benchmark in the direction it said; a hold is right within 2 points."
+    },
+    "spend": {
+      "title": "AI spend",
+      "month": "This month",
+      "of": "{{spent}} of {{cap}}",
+      "notConfigured": "No AI provider is configured yet.",
+      "privacy": "Privacy mode is on, so the ask box is unavailable."
+    },
+    "ask": {
+      "title": "Ask about your portfolio",
+      "placeholder": "Ask anything about your holdings or the news",
+      "submit": "Ask",
+      "you": "You",
+      "assistant": "The AI",
+      "tools": "Read: {{tools}}",
+      "toolsNone": "No tools were read",
+      "viewer": "Only an owner or editor of this portfolio can ask.",
+      "hint": "Each question stands alone. The AI reads your data through the same tools as the MCP server.",
+      "suggestionAllocation": "How do I get back to my target allocation?",
+      "suggestionMover": "Which holding moved the most yesterday?",
+      "suggestionNews": "What did the news say about my holdings?"
+    },
+    "direction": {
+      "buy": "Buy",
+      "hold": "Hold",
+      "sell": "Sell"
+    },
+    "confidence": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    },
+    "opinion": "Opinion, not financial advice."
   }
 }

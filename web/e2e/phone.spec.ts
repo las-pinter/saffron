@@ -84,3 +84,77 @@ test('the two-factor setup step does not scroll sideways at 390 px', async ({ pa
   await expectNoHorizontalScroll(page)
   await expectNoSeriousViolations(page)
 })
+
+test('the populated AI desk does not scroll sideways at 390 px', async ({ page }) => {
+  const call = {
+    id: 1,
+    instrument_id: 3,
+    instrument_name: 'Nokia',
+    direction: 'buy',
+    confidence: 'high',
+    reasons: ['The order book is full.'],
+    invalidation: 'A close below the average cost.',
+    data_used: [],
+    price: '60',
+    price_date: '2026-11-27',
+    currency: 'EUR',
+    benchmark_name: 'iShares Core MSCI World',
+    called_at: '2026-11-26T10:00:00Z',
+    model: 'claude-sonnet-5-5',
+    scores: [],
+  }
+  await stubApi(page, {
+    ...signedIn(),
+    '/portfolios': {
+      body: [
+        {
+          id: 9,
+          name: 'Household',
+          base_currency: 'EUR',
+          benchmark_instrument_id: null,
+          role: 'owner',
+          owner: { id: 1, username: 'las', display_name: 'Laszlo' },
+          created_at: '2026-11-20T09:00:00Z',
+          archived_at: null,
+        },
+      ],
+    },
+    '/portfolios/9/digest': {
+      body: {
+        day: '2026-11-27',
+        text: 'A calm morning.',
+        model: 'claude-sonnet-5-5',
+        created_at: '2026-11-27T05:00:00Z',
+      },
+    },
+    '/portfolios/9/digest/history': { body: [] },
+    '/portfolios/9/calls': { body: { calls: [call], calibration: [] } },
+    '/portfolios/9/positions': {
+      body: {
+        base_currency: 'EUR',
+        as_of: '2026-11-27',
+        total: '1000',
+        positions: [],
+        unpriced_instruments: [],
+        unpriced_currencies: [],
+      },
+    },
+    '/ai/status': {
+      body: {
+        configured: true,
+        provider: 'anthropic',
+        model: 'claude-sonnet-5-5',
+        cap_eur: '10',
+        spent_eur: '3.4',
+        privacy: false,
+      },
+    },
+  })
+
+  await page.goto('/ai')
+  await expect(page.getByRole('heading', { name: 'AI desk' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Nokia' })).toBeVisible()
+
+  await expectNoHorizontalScroll(page)
+  await expectNoSeriousViolations(page)
+})

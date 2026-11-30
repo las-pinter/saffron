@@ -31,6 +31,7 @@
   --sf-ai-surface: #4a1a0c;
   --sf-ai-track: #5e2e1a;
   --sf-ai-text: #fbebd6;
+  --sf-ai-text-muted: #d2b08c;
   --sf-gain: #7bd3a6;
   --sf-gain-soft: #163326;
   --sf-loss: #ff8fa0;
@@ -84,6 +85,7 @@
   --color-sf-ai-surface: var(--sf-ai-surface);
   --color-sf-ai-track: var(--sf-ai-track);
   --color-sf-ai-text: var(--sf-ai-text);
+  --color-sf-ai-text-muted: var(--sf-ai-text-muted);
   --color-sf-gain: var(--sf-gain);
   --color-sf-gain-soft: var(--sf-gain-soft);
   --color-sf-loss: var(--sf-loss);

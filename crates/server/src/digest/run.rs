@@ -146,7 +146,7 @@ async fn brief(state: &AppState, portfolio: &Portfolio) -> ApiResult<ChatRequest
         .filter(|alert| alert.fired_at >= since)
         .map(|alert| alert_line(&portfolio.name, alert))
         .collect();
-    let news = crate::news::read::for_portfolio(state, portfolio.id, NEWS_ITEMS).await?;
+    let news = crate::news::read::for_portfolio(state, portfolio.id, NEWS_ITEMS, None).await?;
     let readings: Vec<String> = news
         .iter()
         .map(|item| {

@@ -11,6 +11,8 @@ import { NoPortfolioCard } from '@/portfolio/NoPortfolioCard'
 import { RuleList } from '@/alerts/RuleList'
 import { INSTRUMENT_KINDS } from '@/lib/alerts'
 import { usePortfolio } from '@/portfolio/context'
+import { AiSection } from './holding/AiSection'
+import { NewsSection } from './holding/NewsSection'
 import { PriceChart } from './holding/PriceChart'
 import { useHolding } from './holding/useHolding'
 
@@ -209,6 +211,13 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
               })
             )}
           </Card>
+          <AiSection
+            key={instrumentId}
+            portfolioId={portfolio.id}
+            instrumentId={instrumentId}
+            canWrite={portfolio.role !== 'viewer'}
+          />
+          <NewsSection key={instrumentId} portfolioId={portfolio.id} instrumentId={instrumentId} />
           <Card title={t('holding.statsTitle')} description={t('holding.statsDescription')}>
             {rows.length === 0 ? (
               <p className="text-sm text-sf-text-muted">

@@ -304,7 +304,7 @@ async fn run(state: &AppState, user_id: i64, tool: &Tool, input: &Value) -> ApiR
             let limit = optional_integer(input, "limit")
                 .unwrap_or(NEWS_LIMIT)
                 .clamp(1, NEWS_LIMIT_MAX);
-            let items = read::for_portfolio(state, portfolio.id, limit).await?;
+            let items = read::for_portfolio(state, portfolio.id, limit, None).await?;
             Ok(json!({ "items": items }))
         }
     }

@@ -20,6 +20,9 @@ use super::{DEFAULT_LIMIT, MAX_LIMIT, impact, portfolio_instruments};
 pub struct NewsQuery {
     #[serde(default)]
     limit: Option<i64>,
+    /// Only the items that name this instrument.
+    #[serde(default)]
+    instrument_id: Option<i64>,
 }
 
 /// `GET /api/portfolios/{portfolio_id}/news`: the newest news of held instruments.
@@ -30,7 +33,7 @@ pub async fn list(
 ) -> ApiResult<Json<Vec<NewsView>>> {
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     Ok(Json(
-        for_portfolio(&state, access.0.portfolio.id, limit).await?,
+        for_portfolio(&state, access.0.portfolio.id, limit, query.instrument_id).await?,
     ))
 }
 
@@ -40,8 +43,15 @@ pub(crate) async fn for_portfolio(
     state: &AppState,
     portfolio_id: i64,
     limit: i64,
+    instrument: Option<i64>,
 ) -> ApiResult<Vec<NewsView>> {
-    let held = portfolio_instruments(state, portfolio_id).await?;
+    let mut held = portfolio_instruments(state, portfolio_id).await?;
+    if let Some(id) = instrument {
+        held.retain(|held_id| *held_id == id);
+        if held.is_empty() {
+            return Ok(Vec::new());
+        }
+    }
     let items = news::for_instruments(&state.pool, &held, limit).await?;
     let ids: Vec<i64> = items.iter().map(|(item, _)| item.id).collect();
     let mut readings: BTreeMap<i64, AnalysisView> =

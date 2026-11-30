@@ -5,7 +5,7 @@ const SIGNED_IN_PAGES = [
   { path: '/', heading: 'Overview' },
   { path: '/holdings', heading: 'Holdings' },
   { path: '/discover', heading: 'Saffron is being built' },
-  { path: '/ai', heading: 'Saffron is being built' },
+  { path: '/ai', heading: 'Create a portfolio' },
   { path: '/settings', heading: 'Settings' },
 ]
 
