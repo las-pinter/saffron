@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::{ToSpan, civil::Date};
 use rust_decimal::Decimal;
 use saffron_ai::{
-    ChatRequest, Message, Role,
+    ChatRequest, Message,
     call::{BenchmarkFacts, CallFacts},
     prompt::{HoldingLine, NewsReading},
 };
@@ -71,18 +71,16 @@ pub(super) async fn fact_sheet(
     };
     Ok(ChatRequest {
         system: Some(saffron_ai::call::CALL_SYSTEM.to_owned()),
-        messages: vec![Message {
-            role: Role::User,
-            content: saffron_ai::call::call_message(
-                &facts,
-                Some(&benchmark_facts),
-                &news_items,
-                &lines,
-                held.as_ref(),
-                privacy,
-                &portfolio.base_currency,
-            ),
-        }],
+        messages: vec![Message::user(saffron_ai::call::call_message(
+            &facts,
+            Some(&benchmark_facts),
+            &news_items,
+            &lines,
+            held.as_ref(),
+            privacy,
+            &portfolio.base_currency,
+        ))],
+        tools: Vec::new(),
         max_tokens: MAX_TOKENS,
     })
 }

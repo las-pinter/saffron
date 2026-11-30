@@ -2,11 +2,13 @@
 
 pub mod ai;
 pub mod alerts;
+pub mod ask;
 pub mod auth;
 pub mod backup;
 pub mod book;
 pub mod calls;
 pub mod clock;
+pub mod digest;
 pub mod error;
 pub mod exports;
 pub mod fx_refresh;

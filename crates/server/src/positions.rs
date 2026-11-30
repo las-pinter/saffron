@@ -62,6 +62,10 @@ pub struct PositionsView {
     pub as_of: String,
     /// The portfolio's value that day, in the base currency.
     pub total: String,
+    /// The last day's value change, less that day's external flow.
+    pub day_change_value: Option<String>,
+    /// That change as a percent of the day before, when it had a value.
+    pub day_change_percent: Option<String>,
     /// One row per account and instrument.
     pub positions: Vec<PositionView>,
     /// Instruments that had no price and counted as zero.
@@ -121,10 +125,16 @@ pub(crate) async fn view(
         });
     }
 
+    let (day_change_value, day_change_percent) = performance::day_change(&report)
+        .map_or((None, None), |(value, percent)| {
+            (Some(decimal::to_text(value)), percent.map(decimal::to_text))
+        });
     Ok(PositionsView {
         base_currency: portfolio.base_currency.clone(),
         as_of: today.to_string(),
         total: decimal::to_text(total),
+        day_change_value,
+        day_change_percent,
         positions,
         unpriced_instruments: report.unpriced_instruments_at_end,
         unpriced_currencies: report.unpriced_currencies_at_end,
@@ -138,14 +148,46 @@ pub(crate) async fn holding_lines(
     portfolio: &Portfolio,
 ) -> ApiResult<BTreeMap<i64, HoldingLine>> {
     let view = view(state, portfolio).await?;
+    lines_of(state, portfolio, &view).await
+}
+
+/// The prompt lines of a portfolio in name order, read from its own view.
+pub(crate) async fn sorted_holding_lines(
+    state: &AppState,
+    portfolio: &Portfolio,
+) -> ApiResult<Vec<HoldingLine>> {
+    let view = view(state, portfolio).await?;
+    sorted_lines(state, portfolio, &view).await
+}
+
+/// The prompt lines of `view` in name order, for a prompt with one fixed block.
+pub(crate) async fn sorted_lines(
+    state: &AppState,
+    portfolio: &Portfolio,
+    view: &PositionsView,
+) -> ApiResult<Vec<HoldingLine>> {
+    let mut lines: Vec<HoldingLine> = lines_of(state, portfolio, view)
+        .await?
+        .into_values()
+        .collect();
+    lines.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(lines)
+}
+
+/// The prompt lines of `view`; the caller that already read the view uses this.
+pub(crate) async fn lines_of(
+    state: &AppState,
+    portfolio: &Portfolio,
+    view: &PositionsView,
+) -> ApiResult<BTreeMap<i64, HoldingLine>> {
     let mut lines: BTreeMap<i64, HoldingLine> = BTreeMap::new();
-    for position in view.positions {
+    for position in &view.positions {
         let value = decimal::from_text(&position.value).ok();
         let weight = decimal::from_text(&position.weight_percent).ok();
         match lines.entry(position.instrument_id) {
             std::collections::btree_map::Entry::Vacant(entry) => {
                 entry.insert(HoldingLine {
-                    name: position.instrument_name,
+                    name: position.instrument_name.clone(),
                     value,
                     weight,
                 });

@@ -403,7 +403,7 @@ fn view(
 
 /// The last day's value change against the day before, less that day's external
 /// flow, and the change in percent. A deposit is not a gain.
-fn day_change(
+pub(crate) fn day_change(
     report: &performance::Report,
 ) -> Option<(rust_decimal::Decimal, Option<rust_decimal::Decimal>)> {
     let [.., before, last] = report.points.as_slice() else {

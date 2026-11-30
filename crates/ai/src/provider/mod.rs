@@ -4,8 +4,7 @@
 use std::time::Duration;
 
 use reqwest::{Client, StatusCode};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use url::Url;
 
 /// Which wire format a provider speaks.
@@ -70,15 +69,30 @@ pub enum Role {
     User,
     /// The model answering earlier in the conversation.
     Assistant,
+    /// A tool result answering the model's request.
+    Tool,
 }
 
-impl Role {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::User => "user",
-            Self::Assistant => "assistant",
-        }
-    }
+/// One tool the model may call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolDef {
+    /// The tool's name.
+    pub name: String,
+    /// What it answers.
+    pub description: String,
+    /// The JSON schema of its input.
+    pub input_schema: Value,
+}
+
+/// One tool call the model asked for, or the answer to one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolCall {
+    /// The provider's id for the call.
+    pub id: String,
+    /// The tool's name.
+    pub name: String,
+    /// The arguments, as JSON.
+    pub arguments: Value,
 }
 
 /// One message of the conversation.
@@ -88,6 +102,47 @@ pub struct Message {
     pub role: Role,
     /// The text.
     pub content: String,
+    /// The tool calls an assistant message asked for.
+    pub tool_calls: Vec<ToolCall>,
+    /// The call a tool message answers.
+    pub tool_call_id: Option<String>,
+    /// Whether a tool message reports a failure.
+    pub tool_error: bool,
+}
+
+impl Message {
+    /// A message from the person asking.
+    #[must_use]
+    pub fn user(content: impl Into<String>) -> Self {
+        Self {
+            role: Role::User,
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+            tool_error: false,
+        }
+    }
+
+    /// A tool result answering `id`.
+    #[must_use]
+    pub fn tool(id: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            role: Role::Tool,
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: Some(id.into()),
+            tool_error: false,
+        }
+    }
+
+    /// A tool result that reports a failure, so the provider flags it as one.
+    #[must_use]
+    pub fn tool_error(id: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            tool_error: true,
+            ..Self::tool(id, content)
+        }
+    }
 }
 
 /// One completion request.
@@ -97,6 +152,8 @@ pub struct ChatRequest {
     pub system: Option<String>,
     /// The conversation, oldest first.
     pub messages: Vec<Message>,
+    /// The tools the model may call.
+    pub tools: Vec<ToolDef>,
     /// The answer length limit.
     pub max_tokens: u32,
 }
@@ -106,8 +163,10 @@ pub struct ChatRequest {
 pub struct ChatResponse {
     /// The model that answered; providers may resolve an alias.
     pub model: String,
-    /// The answer text.
+    /// The answer text; empty when the model only asked for tools.
     pub text: String,
+    /// The tools the model asked to call.
+    pub tool_calls: Vec<ToolCall>,
     /// The input tokens the provider counted.
     pub input_tokens: u64,
     /// The output tokens the provider counted.
@@ -133,6 +192,10 @@ pub enum AiError {
     #[error("the AI provider answered something unreadable: {0}")]
     Invalid(String),
 }
+
+mod wire;
+
+use wire::{anthropic_body, openai_body, parse_anthropic, parse_openai};
 
 const ANTHROPIC_PATH: &[&str] = &["v1", "messages"];
 const OPENAI_PATH: &[&str] = &["chat", "completions"];
@@ -196,146 +259,6 @@ fn endpoint(base: &Url, path: &[&str]) -> Url {
     url
 }
 
-/// The Anthropic request body; the system prompt travels beside the messages.
-fn anthropic_body(config: &Config, request: &ChatRequest) -> Value {
-    let messages: Vec<Value> = request
-        .messages
-        .iter()
-        .map(|message| json!({ "role": message.role.as_str(), "content": message.content }))
-        .collect();
-    let mut body = json!({
-        "model": config.model,
-        "max_tokens": request.max_tokens,
-        "messages": messages,
-    });
-    if let Some(system) = &request.system {
-        body["system"] = json!(system);
-    }
-    body
-}
-
-/// The `OpenAI` request body; the system prompt is the first message.
-fn openai_body(config: &Config, request: &ChatRequest) -> Value {
-    let mut messages: Vec<Value> = Vec::with_capacity(request.messages.len() + 1);
-    if let Some(system) = &request.system {
-        messages.push(json!({ "role": "system", "content": system }));
-    }
-    messages.extend(
-        request
-            .messages
-            .iter()
-            .map(|message| json!({ "role": message.role.as_str(), "content": message.content })),
-    );
-    json!({
-        "model": config.model,
-        "max_tokens": request.max_tokens,
-        "messages": messages,
-    })
-}
-
-#[derive(Deserialize)]
-struct AnthropicReply {
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    content: Vec<AnthropicBlock>,
-    #[serde(default)]
-    usage: Option<AnthropicUsage>,
-}
-
-#[derive(Deserialize)]
-struct AnthropicBlock {
-    #[serde(rename = "type")]
-    kind: String,
-    #[serde(default)]
-    text: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct AnthropicUsage {
-    #[serde(default)]
-    input_tokens: u64,
-    #[serde(default)]
-    output_tokens: u64,
-}
-
-fn parse_anthropic(text: &str) -> Result<ChatResponse, AiError> {
-    let reply: AnthropicReply =
-        serde_json::from_str(text).map_err(|error| AiError::Invalid(error.to_string()))?;
-    let answer: String = reply
-        .content
-        .iter()
-        .filter(|block| block.kind == "text")
-        .filter_map(|block| block.text.as_deref())
-        .collect::<Vec<_>>()
-        .join("\n");
-    if answer.is_empty() {
-        return Err(AiError::Invalid("the reply holds no text".to_owned()));
-    }
-    let usage = reply.usage.unwrap_or(AnthropicUsage {
-        input_tokens: 0,
-        output_tokens: 0,
-    });
-    Ok(ChatResponse {
-        model: reply.model.unwrap_or_default(),
-        text: answer,
-        input_tokens: usage.input_tokens,
-        output_tokens: usage.output_tokens,
-    })
-}
-
-#[derive(Deserialize)]
-struct OpenAiReply {
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    choices: Vec<OpenAiChoice>,
-    #[serde(default)]
-    usage: Option<OpenAiUsage>,
-}
-
-#[derive(Deserialize)]
-struct OpenAiChoice {
-    message: OpenAiMessage,
-}
-
-#[derive(Deserialize)]
-struct OpenAiMessage {
-    #[serde(default)]
-    content: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct OpenAiUsage {
-    #[serde(default)]
-    prompt_tokens: u64,
-    #[serde(default)]
-    completion_tokens: u64,
-}
-
-fn parse_openai(text: &str) -> Result<ChatResponse, AiError> {
-    let reply: OpenAiReply =
-        serde_json::from_str(text).map_err(|error| AiError::Invalid(error.to_string()))?;
-    let answer = reply
-        .choices
-        .into_iter()
-        .find_map(|choice| choice.message.content)
-        .unwrap_or_default();
-    if answer.is_empty() {
-        return Err(AiError::Invalid("the reply holds no text".to_owned()));
-    }
-    let usage = reply.usage.unwrap_or(OpenAiUsage {
-        prompt_tokens: 0,
-        completion_tokens: 0,
-    });
-    Ok(ChatResponse {
-        model: reply.model.unwrap_or_default(),
-        text: answer,
-        input_tokens: usage.prompt_tokens,
-        output_tokens: usage.completion_tokens,
-    })
-}
-
 /// The error a failed status stands for, with the provider's own message.
 fn failure(status: StatusCode, body: &str) -> AiError {
     if status == StatusCode::TOO_MANY_REQUESTS {
@@ -366,83 +289,6 @@ fn message(body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn config(kind: Kind) -> Config {
-        Config {
-            kind,
-            base: Url::parse(match kind {
-                Kind::Anthropic => "https://api.anthropic.com",
-                Kind::OpenAiCompatible => "https://api.openai.com/v1",
-            })
-            .expect("url"),
-            model: "a-model".to_owned(),
-            key: Some("secret".to_owned()),
-        }
-    }
-
-    fn request() -> ChatRequest {
-        ChatRequest {
-            system: Some("Be brief.".to_owned()),
-            messages: vec![Message {
-                role: Role::User,
-                content: "Hello".to_owned(),
-            }],
-            max_tokens: 64,
-        }
-    }
-
-    #[test]
-    fn an_anthropic_body_keeps_the_system_prompt_apart() {
-        let body = anthropic_body(&config(Kind::Anthropic), &request());
-
-        assert_eq!(body["system"], json!("Be brief."));
-        assert_eq!(body["messages"][0]["role"], json!("user"));
-        assert_eq!(body["max_tokens"], json!(64));
-        assert!(body["messages"][0].get("system").is_none());
-    }
-
-    #[test]
-    fn an_openai_body_puts_the_system_prompt_first() {
-        let body = openai_body(&config(Kind::OpenAiCompatible), &request());
-
-        assert_eq!(body["messages"][0]["role"], json!("system"));
-        assert_eq!(body["messages"][1]["content"], json!("Hello"));
-    }
-
-    #[test]
-    fn an_anthropic_reply_yields_text_and_tokens() {
-        let reply = parse_anthropic(
-            r#"{"model":"a-model","content":[{"type":"text","text":"Hi"},
-                {"type":"text","text":"there"}],
-                "usage":{"input_tokens":12,"output_tokens":34}}"#,
-        )
-        .expect("parse");
-
-        assert_eq!(reply.text, "Hi\nthere");
-        assert_eq!(reply.input_tokens, 12);
-        assert_eq!(reply.output_tokens, 34);
-    }
-
-    #[test]
-    fn an_openai_reply_yields_text_and_tokens() {
-        let reply = parse_openai(
-            r#"{"model":"a-model","choices":[{"message":{"role":"assistant","content":"Hi"}}],
-                "usage":{"prompt_tokens":7,"completion_tokens":9}}"#,
-        )
-        .expect("parse");
-
-        assert_eq!(reply.text, "Hi");
-        assert_eq!(reply.input_tokens, 7);
-        assert_eq!(reply.output_tokens, 9);
-    }
-
-    #[test]
-    fn a_reply_without_text_is_refused() {
-        assert!(matches!(
-            parse_openai(r#"{"choices":[]}"#),
-            Err(AiError::Invalid(_))
-        ));
-    }
 
     #[test]
     fn a_half_url_gets_the_api_path() {

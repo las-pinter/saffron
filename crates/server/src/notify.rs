@@ -20,6 +20,9 @@ use crate::{
     state::AppState,
 };
 
+/// How much of a digest a push carries.
+const PUSH_CHARS: usize = 800;
+
 /// Where the ntfy server is.
 pub const NTFY_URL: &str = "ntfy.url";
 /// The topic the alerts go to.
@@ -88,6 +91,31 @@ pub async fn send(state: &AppState, title: &str, message: &str) -> ApiResult<()>
         ));
     };
     post(&http()?, &ntfy, title, message).await
+}
+
+/// Pushes one digest when ntfy is configured; a failure is logged, never
+/// returned, because the digest is already stored.
+pub async fn push_digest(state: &AppState, portfolio_name: &str, text: &str) {
+    let destination = match configured(state).await {
+        Ok(Some(destination)) => destination,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!(%error, "cannot read the ntfy settings");
+            return;
+        }
+    };
+    let Ok(http) = http() else {
+        tracing::warn!("cannot build the notification client");
+        return;
+    };
+    let title = format!("Saffron: {portfolio_name} brief");
+    let body = match text.char_indices().nth(PUSH_CHARS) {
+        Some((end, _)) => &text[..end],
+        None => text,
+    };
+    if let Err(error) = post(&http, &destination, &title, body).await {
+        tracing::warn!(%error, "the digest push failed");
+    }
 }
 
 /// Posts one notification to `ntfy`.

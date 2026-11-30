@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use jiff::SignedDuration;
 use saffron_ai::{
-    ChatRequest, Message, Role,
+    ChatRequest, Message,
     prompt::{self, HoldingLine, NewsReading},
 };
 use saffron_db::{
@@ -69,15 +69,13 @@ pub(super) async fn read_item(
     };
     let request = ChatRequest {
         system: Some(prompt::NEWS_IMPACT_SYSTEM.to_owned()),
-        messages: vec![Message {
-            role: Role::User,
-            content: prompt::news_impact_message(
-                &reading,
-                &named,
-                context.privacy,
-                &portfolio.base_currency,
-            ),
-        }],
+        messages: vec![Message::user(prompt::news_impact_message(
+            &reading,
+            &named,
+            context.privacy,
+            &portfolio.base_currency,
+        ))],
+        tools: Vec::new(),
         max_tokens: MAX_TOKENS,
     };
     let reply = match complete(

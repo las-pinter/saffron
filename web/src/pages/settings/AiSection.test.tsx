@@ -27,6 +27,7 @@ function aiView(overrides: Partial<SettingsView['ai']> = {}): SettingsView['ai']
 function settings(view = aiView()): SettingsView {
   return {
     ft_fallback: false,
+    digest_on: false,
     ntfy: { url: '', topic: '', token_set: false, ready: false },
     news: { nasdaq: true, google: true },
     ai: view,

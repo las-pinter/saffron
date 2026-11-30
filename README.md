@@ -156,6 +156,44 @@ returns, so a shown difference of 2.0 can still miss it. A horizon that has not 
 nearby is left unscored. The record also gives the hit rate of every
 confidence band over the scored horizons.
 
+### Daily digest and ask box
+
+With `digest_on` enabled through the settings API (the example below) and an AI
+provider configured, every active
+portfolio gets a morning brief at 07:00 in the installation zone: its value and
+holdings, the alerts that fired, the newest news with their readings, and the
+newest calls. The brief is stored (the newest and the last thirty are returned by
+`GET /api/portfolios/{id}/digest` and `/digest/history`) and pushed once when
+ntfy is configured. The job is off until an administrator turns it on, and it
+writes one brief per portfolio per local day: a transient failure is retried
+on the next tick, a permanent one (no provider, no budget, a blank brief)
+marks the day, and a stored day is never written twice:
+
+```sh
+curl -X PATCH http://localhost:8640/api/settings \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"digest_on":true}'
+```
+
+An editor can write today's brief on demand, replacing an earlier one:
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/digest/run \
+  -H 'Origin: http://localhost:8640' -b cookies.txt
+```
+
+The ask box answers a question about one portfolio from the read-only grounding
+tools, at most six tool calls deep; the answer names what it used. Each
+question stands alone: nothing is stored, and the page keeps the conversation.
+Privacy mode refuses the box because tool results would carry the owner's
+amounts:
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/ask \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"question":"How much cash do I hold?"}'
+```
+
 ### AI provider
 
 The AI features call one configured provider: Anthropic, or any

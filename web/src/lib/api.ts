@@ -40,6 +40,7 @@ export interface TotpOffer {
 
 export interface SettingsView {
   ft_fallback: boolean
+  digest_on: boolean
   ntfy: {
     url: string
     topic: string

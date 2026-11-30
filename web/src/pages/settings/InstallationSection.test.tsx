@@ -48,7 +48,13 @@ function settingsApi(ftFallback = false, destination = ntfy()) {
       },
     },
     'GET /settings': {
-      body: { ft_fallback: ftFallback, ntfy: destination, news: news(), ai: ai() },
+      body: {
+        ft_fallback: ftFallback,
+        digest_on: false,
+        ntfy: destination,
+        news: news(),
+        ai: ai(),
+      },
     },
   }
 }
@@ -77,6 +83,7 @@ describe('InstallationSection', () => {
   it('turns a news source off and reports it', async () => {
     const saved = {
       ft_fallback: false,
+      digest_on: false,
       ntfy: ntfy(),
       news: news({ nasdaq: false }),
     }
@@ -98,6 +105,7 @@ describe('InstallationSection', () => {
   it('saves the ntfy server and topic without the token', async () => {
     const saved = {
       ft_fallback: false,
+      digest_on: false,
       ntfy: ntfy({ url: 'https://ntfy.sh', topic: 'saffron', ready: true }),
       news: news(),
     }
@@ -172,6 +180,7 @@ describe('InstallationSection', () => {
   it('drops the saved notice once the form changes', async () => {
     const saved = {
       ft_fallback: false,
+      digest_on: false,
       ntfy: ntfy({ url: 'https://ntfy.sh', topic: 'saffron', ready: true }),
       news: news(),
     }

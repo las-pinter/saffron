@@ -28,6 +28,7 @@ function settings(user = LAS) {
     'GET /settings': {
       body: {
         ft_fallback: false,
+        digest_on: false,
         ntfy: { url: '', topic: '', token_set: false, ready: false },
         news: { nasdaq: true, google: true },
         ai: {

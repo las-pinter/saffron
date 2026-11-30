@@ -14,7 +14,7 @@ use axum::{
 };
 use common::TestApp;
 use rust_decimal::Decimal;
-use saffron_ai::{ChatRequest, Message, Role};
+use saffron_ai::{ChatRequest, Message};
 use saffron_server::ai::{Call, HoldingLine, complete};
 use serde_json::{Value, json};
 
@@ -95,10 +95,8 @@ async fn configure(app: &TestApp, cookie: &str, base: &str, extra: Value) {
 fn request(system: Option<String>) -> ChatRequest {
     ChatRequest {
         system,
-        messages: vec![Message {
-            role: Role::User,
-            content: "What should I do?".to_owned(),
-        }],
+        messages: vec![Message::user("What should I do?")],
+        tools: Vec::new(),
         max_tokens: 100,
     }
 }

@@ -202,6 +202,20 @@ fn schema_of(tool: &Tool) -> Value {
     })
 }
 
+/// The tools as provider definitions: name, description, and input schema.
+#[must_use]
+pub fn definitions() -> Vec<saffron_ai::ToolDef> {
+    TOOLS
+        .iter()
+        .map(|tool| saffron_ai::ToolDef {
+            name: tool.name.to_owned(),
+            description: tool.description.to_owned(),
+            // The providers take the schema itself, not the registry entry.
+            input_schema: schema_of(tool)["input_schema"].clone(),
+        })
+        .collect()
+}
+
 /// One tool's answer: the figures, when they were computed, and where from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Answer {

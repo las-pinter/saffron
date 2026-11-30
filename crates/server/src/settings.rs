@@ -33,6 +33,8 @@ pub struct SettingsView {
     pub news: NewsSourcesView,
     /// The LLM provider configuration.
     pub ai: AiView,
+    /// Whether the daily digest job runs.
+    pub digest_on: bool,
 }
 
 /// The LLM provider configuration; keys are never returned.
@@ -111,6 +113,8 @@ pub struct SettingsPatch {
     ai_cap_eur: Option<String>,
     #[serde(default)]
     ai_prices: Option<String>,
+    #[serde(default)]
+    digest_on: Option<bool>,
 }
 
 /// Whether the FT fund fallback is on.
@@ -164,6 +168,20 @@ pub async fn update(
         .ai_prices
         .map(|text| check_prices(text.trim()))
         .transpose()?;
+    if let Some(on) = patch.digest_on {
+        settings::set(
+            &state.pool,
+            crate::digest::ON,
+            if on { "on" } else { "off" },
+        )
+        .await?;
+        let detail = serde_json::json!({ "digest_on": on }).to_string();
+        record_audit(
+            &state,
+            change_entry(admin.user.id, crate::digest::ON, &detail),
+        )
+        .await;
+    }
     if let Some(on) = patch.ft_fallback {
         settings::set(&state.pool, FT_FALLBACK, if on { "on" } else { "off" }).await?;
         let detail = serde_json::json!({ "ft_fallback": on }).to_string();
@@ -257,6 +275,7 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
             cap_eur: ai::text_or(state, ai::CAP_EUR, ai::DEFAULT_CAP_EUR).await?,
             prices: crate::settings::text(state, ai::PRICES).await?,
         },
+        digest_on: crate::digest::enabled(state).await?,
     })
 }
 

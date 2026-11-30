@@ -69,6 +69,7 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
             StatusCode::FORBIDDEN,
             json!({
                 "ft_fallback": false,
+                "digest_on": false,
                 "ntfy": { "url": "", "topic": "", "token_set": false, "ready": false },
                 "news": { "nasdaq": true, "google": true },
                 "ai": {

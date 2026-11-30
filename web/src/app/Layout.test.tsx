@@ -99,6 +99,7 @@ describe('Layout', () => {
       'GET /settings': {
         body: {
           ft_fallback: false,
+          digest_on: false,
           news: { nasdaq: true, google: true },
           ai: {
             provider: 'anthropic',
