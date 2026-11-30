@@ -241,19 +241,12 @@ async fn held_ids(state: &AppState, portfolio_id: i64) -> ApiResult<BTreeSet<i64
     let mut ids = BTreeSet::new();
     for account in holdings::load(state, portfolio_id).await? {
         for holding in account.holdings {
-            if is_held(&holding.quantity) {
+            if holdings::is_held(&holding.quantity) {
                 ids.insert(holding.instrument_id);
             }
         }
     }
     Ok(ids)
-}
-
-/// Whether a stored quantity is above zero.
-pub(crate) fn is_held(quantity: &str) -> bool {
-    quantity
-        .parse::<rust_decimal::Decimal>()
-        .is_ok_and(|quantity| quantity > rust_decimal::Decimal::ZERO)
 }
 
 /// The client the feeds share; reqwest is built without a TLS provider.

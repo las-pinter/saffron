@@ -105,6 +105,28 @@ pub async fn history(
     rows.into_iter().map(from_row).collect()
 }
 
+/// The prices of `instrument_ids` from `from` through `to`, oldest first.
+pub async fn between(
+    pool: &SqlitePool,
+    instrument_ids: &[i64],
+    from: Date,
+    to: Date,
+) -> Result<Vec<Price>, sqlx::Error> {
+    let ids = serde_json::to_string(instrument_ids)
+        .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+    let rows: Vec<PriceRow> = sqlx::query_as(concat!(
+        "SELECT instrument_id, date, close, currency, source, as_of, checked_at FROM prices ",
+        "WHERE instrument_id IN (SELECT value FROM json_each(?1)) ",
+        "AND date >= ?2 AND date <= ?3 ORDER BY instrument_id, date"
+    ))
+    .bind(ids)
+    .bind(from.to_string())
+    .bind(to.to_string())
+    .fetch_all(pool)
+    .await?;
+    rows.into_iter().map(from_row).collect()
+}
+
 /// The prices of `instrument_ids` up to `to`, oldest first.
 pub async fn until(
     pool: &SqlitePool,

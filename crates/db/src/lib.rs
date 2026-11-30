@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod ai_calls;
 pub mod alerts;
 pub mod audit;
+pub mod calls;
 pub mod decimal;
 pub mod fx;
 pub mod instruments;

@@ -7,7 +7,7 @@
 
 mod call;
 
-pub use call::{Call, complete};
+pub use call::{Call, complete, note_unreadable};
 pub use saffron_ai::prompt::HoldingLine;
 
 use std::{collections::BTreeMap, str::FromStr};

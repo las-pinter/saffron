@@ -5,6 +5,7 @@ pub mod alerts;
 pub mod auth;
 pub mod backup;
 pub mod book;
+pub mod calls;
 pub mod clock;
 pub mod error;
 pub mod exports;

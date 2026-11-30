@@ -14,6 +14,13 @@ use crate::{
 
 use super::{engine_accounts, engine_transactions};
 
+/// Whether a stored quantity is above zero.
+pub(crate) fn is_held(quantity: &str) -> bool {
+    quantity
+        .parse::<rust_decimal::Decimal>()
+        .is_ok_and(|quantity| quantity > rust_decimal::Decimal::ZERO)
+}
+
 /// Everything the book says about one account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountHoldings {

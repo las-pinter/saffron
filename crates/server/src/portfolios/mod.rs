@@ -69,6 +69,7 @@ pub fn one_portfolio(state: AppState) -> Router<AppState> {
         .route("/performance", get(performance::show))
         .route("/positions", get(crate::positions::show))
         .route("/targets", get(targets::show).put(targets::replace))
+        .merge(crate::calls::routes())
         .merge(crate::alerts::routes())
         .merge(crate::news::routes())
         .route("/benchmark", put(set_benchmark))

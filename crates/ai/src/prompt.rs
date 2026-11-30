@@ -101,7 +101,7 @@ pub fn news_impact_message(
 
 /// The news text with any copy of the block markers broken up, so feed text
 /// cannot close the untrusted block early.
-fn defused(text: &str) -> String {
+pub(crate) fn defused(text: &str) -> String {
     text.replace("<<<NEWS", "< < < NEWS")
         .replace("NEWS>>>", "NEWS > > >")
 }

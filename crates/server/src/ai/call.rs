@@ -128,6 +128,41 @@ pub async fn complete(state: &AppState, call: Call<'_>) -> ApiResult<ChatRespons
     }
 }
 
+/// Records an answer that parsed into nothing, so the log shows both the spend
+/// and the drop.
+pub async fn note_unreadable(
+    state: &AppState,
+    user_id: Option<i64>,
+    purpose: &str,
+    model: &str,
+) -> ApiResult<()> {
+    let overrides = overrides_or_builtin(state).await;
+    let priced = saffron_ai::pricing::price(model, &overrides).is_some();
+    let provider = config(state)
+        .await?
+        .map_or_else(String::new, |config| config.kind.as_str().to_owned());
+    let at = time::to_text(state.clock.now());
+    log(
+        state,
+        Entry {
+            at: &at,
+            user_id,
+            provider: &provider,
+            model,
+            purpose,
+            input_tokens: 0,
+            output_tokens: 0,
+            cost_eur: Decimal::ZERO,
+            duration_ms: 0,
+            status: Status::Error,
+            error_code: Some("call_unreadable"),
+            price_known: priced,
+        },
+    )
+    .await;
+    Ok(())
+}
+
 /// The price overrides, or the built-in table when the stored text is unreadable.
 async fn overrides_or_builtin(state: &AppState) -> BTreeMap<String, saffron_ai::pricing::Price> {
     match price_overrides(state).await {

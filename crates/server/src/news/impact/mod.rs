@@ -8,7 +8,6 @@
 //! skipped, and a spent budget stops the run.
 
 pub mod alert;
-pub mod positions;
 pub mod reading;
 pub mod run;
 pub mod schedule;
@@ -16,7 +15,6 @@ pub mod schedule;
 pub use reading::{Reading, parse};
 pub use schedule::{spawn, tick};
 
-use positions::positions_of;
 use run::{Context, read_item};
 
 use axum::{Json, extract::State, routing::post};
@@ -122,7 +120,7 @@ pub async fn run_portfolio(
     if pending.is_empty() {
         return Ok(Run::default());
     }
-    let lines = positions_of(state, portfolio).await?;
+    let lines = crate::positions::holding_lines(state, portfolio).await?;
     let privacy = match user_id {
         Some(user_id) => ai::privacy(state, user_id).await?,
         None => false,

@@ -160,6 +160,7 @@ async fn migrations_create_every_table() {
             "alert_rules",
             "alerts",
             "audit_log",
+            "calls",
             "fx_rates",
             "instrument_listings",
             "instruments",

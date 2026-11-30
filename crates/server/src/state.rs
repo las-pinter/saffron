@@ -59,6 +59,9 @@ pub struct AppState {
     /// Held while a news impact run reads its batch, so the daily run and a
     /// manual one cannot both pay for the same items.
     pub news_impact_runs: Arc<Mutex<()>>,
+    /// Held while one call is asked for, so two presses for the same instrument
+    /// cannot both spend a request on the same day.
+    pub call_runs: Arc<Mutex<()>>,
     /// Where the news fetchers read from.
     pub news: crate::news::NewsSources,
     /// Held while an AI call checks the month's spend and records its own, so two
@@ -101,6 +104,7 @@ impl AppState {
             book_writes: Arc::new(Mutex::new(())),
             alert_runs: Arc::new(Mutex::new(())),
             news_impact_runs: Arc::new(Mutex::new(())),
+            call_runs: Arc::new(Mutex::new(())),
             news: crate::news::NewsSources::default(),
             ai_calls: Arc::new(Mutex::new(())),
         }

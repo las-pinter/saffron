@@ -130,6 +130,32 @@ curl -X POST http://localhost:8640/api/portfolios/1/news/impact/run \
   -H 'Origin: http://localhost:8640' -b cookies.txt
 ```
 
+### AI calls and track record
+
+An owner or editor can ask the AI for one call on any instrument the
+installation knows, held or not. The model returns a call (buy, hold, or
+sell), a confidence (low, medium, or high), a few reasons, one invalidation
+condition, and the data it used; the call is stored with the instrument's
+close and the portfolio benchmark's close at that moment. An answer that does
+not parse is asked once more, then dropped. There is at most one call per
+instrument and portfolio per local day, and a repeat is refused before any
+request is spent:
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/instruments/5/call \
+  -H 'Origin: http://localhost:8640' -b cookies.txt
+```
+
+`GET /api/portfolios/{id}/calls` returns the track record. Each call is scored
+on read from the call's own price day at 1, 3, and 12 months against the frozen
+benchmark (the portfolio's choice, or the default when none is chosen or the chosen one has no price), with both
+returns converted to the portfolio's currency by the stored ECB rates: a buy is
+right when the instrument beats the benchmark, a sell when it lags, and a hold
+when it stays within 2 percentage points; the band is judged on unrounded
+returns, so a shown difference of 2.0 can still miss it. A horizon that has not passed or has no price
+nearby is left unscored. The record also gives the hit rate of every
+confidence band over the scored horizons.
+
 ### AI provider
 
 The AI features call one configured provider: Anthropic, or any

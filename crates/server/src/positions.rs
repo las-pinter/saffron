@@ -1,12 +1,16 @@
 //! Portfolio positions over HTTP: every holding valued in the portfolio's own
 //! currency, with its weight and the change against the previous close.
 
+use std::collections::BTreeMap;
+
 use axum::{Json, extract::State};
 use jiff::Span;
-use saffron_db::{decimal, instruments, transactions};
+use saffron_ai::prompt::HoldingLine;
+use saffron_db::{decimal, instruments, portfolios::Portfolio, transactions};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    book,
     error::{ApiError, ApiResult},
     performance,
     portfolios::guard::PortfolioAccess,
@@ -125,4 +129,55 @@ pub(crate) async fn view(
         unpriced_instruments: report.unpriced_instruments_at_end,
         unpriced_currencies: report.unpriced_currencies_at_end,
     })
+}
+
+/// One prompt line per instrument the portfolio holds, added across accounts;
+/// an instrument the report could not price is held without a value.
+pub(crate) async fn holding_lines(
+    state: &AppState,
+    portfolio: &Portfolio,
+) -> ApiResult<BTreeMap<i64, HoldingLine>> {
+    let view = view(state, portfolio).await?;
+    let mut lines: BTreeMap<i64, HoldingLine> = BTreeMap::new();
+    for position in view.positions {
+        let value = decimal::from_text(&position.value).ok();
+        let weight = decimal::from_text(&position.weight_percent).ok();
+        match lines.entry(position.instrument_id) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(HoldingLine {
+                    name: position.instrument_name,
+                    value,
+                    weight,
+                });
+            }
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                let line = entry.get_mut();
+                line.value = line.value.zip(value).map(|(a, b)| a + b);
+                line.weight = line.weight.zip(weight).map(|(a, b)| a + b);
+            }
+        }
+    }
+    // A held instrument the report could not price still belongs in the prompt.
+    for account in book::holdings::load(state, portfolio.id).await? {
+        for holding in account.holdings {
+            if lines.contains_key(&holding.instrument_id)
+                || !book::holdings::is_held(&holding.quantity)
+            {
+                continue;
+            }
+            let Some(instrument) = instruments::get(&state.pool, holding.instrument_id).await?
+            else {
+                continue;
+            };
+            lines.insert(
+                holding.instrument_id,
+                HoldingLine {
+                    name: instrument.name,
+                    value: None,
+                    weight: None,
+                },
+            );
+        }
+    }
+    Ok(lines)
 }
