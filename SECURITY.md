@@ -13,8 +13,8 @@ expect. You can expect a first answer within 7 days.
 
 ## Supported versions
 
-Saffron is in early development. Only the latest release on `main` receives
-fixes.
+Only the latest release on `main` receives fixes: the 1.x line during v1,
+and a new major line when one is released.
 
 ## Deployment guidance
 

@@ -1,0 +1,127 @@
+[
+  {
+    "description": "The portfolio's value today, in its own currency.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "portfolio_id": {
+          "description": "The portfolio.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "portfolio_id"
+      ],
+      "type": "object"
+    },
+    "name": "portfolio_summary"
+  },
+  {
+    "description": "Every account's cash, realized result, holdings, and lots.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "portfolio_id": {
+          "description": "The portfolio.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "portfolio_id"
+      ],
+      "type": "object"
+    },
+    "name": "holdings"
+  },
+  {
+    "description": "Time-weighted and money-weighted return over a date range.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "First day, YYYY-MM-DD.",
+          "type": "string"
+        },
+        "portfolio_id": {
+          "description": "The portfolio.",
+          "type": "integer"
+        },
+        "to": {
+          "description": "Last day, YYYY-MM-DD.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "portfolio_id",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "name": "performance"
+  },
+  {
+    "description": "The remaining FIFO lots of one instrument.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "instrument_id": {
+          "description": "The instrument.",
+          "type": "integer"
+        },
+        "portfolio_id": {
+          "description": "The portfolio.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "portfolio_id",
+        "instrument_id"
+      ],
+      "type": "object"
+    },
+    "name": "lots"
+  },
+  {
+    "description": "Stored daily prices of one instrument, oldest first.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "First day, YYYY-MM-DD.",
+          "type": "string"
+        },
+        "instrument_id": {
+          "description": "The instrument.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "instrument_id"
+      ],
+      "type": "object"
+    },
+    "name": "prices"
+  },
+  {
+    "description": "The newest news of the portfolio's held instruments.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "description": "How many items, at most 50.",
+          "type": "integer"
+        },
+        "portfolio_id": {
+          "description": "The portfolio.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "portfolio_id"
+      ],
+      "type": "object"
+    },
+    "name": "news"
+  }
+]

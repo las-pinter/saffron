@@ -1,0 +1,411 @@
+//! Alert rules and the alerts they fired.
+
+use sqlx::SqlitePool;
+
+/// A rule as it is stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rule {
+    /// Row id.
+    pub id: i64,
+    /// The portfolio it watches.
+    pub portfolio_id: i64,
+    /// What it watches for.
+    pub kind: String,
+    /// The security, for the rules that name one.
+    pub instrument_id: Option<i64>,
+    /// The value the rule compares against; `None` for a stale-price rule.
+    pub threshold: Option<String>,
+    /// Whether the daily pass considers it.
+    pub enabled: bool,
+    /// Whether its alerts also go to the phone.
+    pub push: bool,
+    /// When it was created, as stored text.
+    pub created_at: String,
+    /// When it last changed, as stored text.
+    pub updated_at: String,
+}
+
+/// An alert that fired.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alert {
+    /// Row id.
+    pub id: i64,
+    /// The rule that fired.
+    pub rule_id: i64,
+    /// The rule's kind, joined from the rule.
+    pub kind: String,
+    /// The portfolio it belongs to.
+    pub portfolio_id: i64,
+    /// The security it names, when it names one.
+    pub instrument_id: Option<i64>,
+    /// A class key, a price date, or another qualifier.
+    pub detail: Option<String>,
+    /// The security's display name, when it names one.
+    pub instrument_name: Option<String>,
+    /// The security's price currency, when it names one.
+    pub instrument_currency: Option<String>,
+    /// The measured value.
+    pub value: String,
+    /// The rule's threshold at the time; `None` for a stale-price alert.
+    pub threshold: Option<String>,
+    /// When it fired, as stored text.
+    pub fired_at: String,
+    /// When it was read, if it has been.
+    pub read_at: Option<String>,
+}
+
+/// The fields of an alert about to be stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewAlert {
+    /// The rule that fired.
+    pub rule_id: i64,
+    /// Its portfolio.
+    pub portfolio_id: i64,
+    /// The security, when the rule names one.
+    pub instrument_id: Option<i64>,
+    /// A class key, a price date, or another qualifier.
+    pub detail: Option<String>,
+    /// The measured value.
+    pub value: String,
+    /// The rule's threshold at the time; `None` for a stale-price alert.
+    pub threshold: Option<String>,
+}
+
+type RuleRow = (
+    i64,
+    i64,
+    String,
+    Option<i64>,
+    Option<String>,
+    i64,
+    i64,
+    String,
+    String,
+);
+
+/// An alert row with its rule's kind: id, rule, kind, portfolio, instrument, detail,
+/// value, threshold, fired at, read at, instrument name, instrument currency.
+type AlertRow = (
+    i64,
+    i64,
+    String,
+    i64,
+    Option<i64>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+    Option<String>,
+    String,
+    Option<String>,
+);
+
+fn alert_of(row: AlertRow) -> Alert {
+    let (
+        id,
+        rule_id,
+        kind,
+        portfolio_id,
+        instrument_id,
+        detail,
+        instrument_name,
+        instrument_currency,
+        value,
+        threshold,
+        fired_at,
+        read_at,
+    ) = row;
+    Alert {
+        id,
+        rule_id,
+        kind,
+        portfolio_id,
+        instrument_id,
+        detail,
+        instrument_name,
+        instrument_currency,
+        value,
+        threshold,
+        fired_at,
+        read_at,
+    }
+}
+
+fn rule_of(row: RuleRow) -> Rule {
+    let (id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at, updated_at) =
+        row;
+    Rule {
+        id,
+        portfolio_id,
+        kind,
+        instrument_id,
+        threshold,
+        enabled: enabled != 0,
+        push: push != 0,
+        created_at,
+        updated_at,
+    }
+}
+
+/// The rules of `portfolio_id`, enabled or not, by id.
+pub async fn rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sqlx::Error> {
+    let rows: Vec<RuleRow> = sqlx::query_as(
+        "SELECT id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at,
+                updated_at
+         FROM alert_rules WHERE portfolio_id = ? ORDER BY id",
+    )
+    .bind(portfolio_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(rule_of).collect())
+}
+
+/// The rules the daily pass considers, by id.
+pub async fn enabled_rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sqlx::Error> {
+    let rows: Vec<RuleRow> = sqlx::query_as(
+        "SELECT id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at,
+                updated_at
+         FROM alert_rules WHERE portfolio_id = ? AND enabled = 1 ORDER BY id",
+    )
+    .bind(portfolio_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(rule_of).collect())
+}
+
+/// One rule of `portfolio_id`.
+pub async fn rule(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    id: i64,
+) -> Result<Option<Rule>, sqlx::Error> {
+    let row: Option<RuleRow> = sqlx::query_as(
+        "SELECT id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at,
+                updated_at
+         FROM alert_rules WHERE portfolio_id = ? AND id = ?",
+    )
+    .bind(portfolio_id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(rule_of))
+}
+
+/// Stores a new rule and returns it.
+pub async fn create_rule(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    kind: &str,
+    instrument_id: Option<i64>,
+    threshold: Option<&str>,
+    push: bool,
+    at: &str,
+) -> Result<Rule, sqlx::Error> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO alert_rules
+            (portfolio_id, kind, instrument_id, threshold, enabled, push, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?) RETURNING id",
+    )
+    .bind(portfolio_id)
+    .bind(kind)
+    .bind(instrument_id)
+    .bind(threshold)
+    .bind(i64::from(push))
+    .bind(at)
+    .bind(at)
+    .fetch_one(pool)
+    .await?;
+    Ok(Rule {
+        id,
+        portfolio_id,
+        kind: kind.to_owned(),
+        instrument_id,
+        threshold: threshold.map(str::to_owned),
+        enabled: true,
+        push,
+        created_at: at.to_owned(),
+        updated_at: at.to_owned(),
+    })
+}
+
+/// Changes a rule's threshold and enabled state; false when it does not exist.
+pub async fn update_rule(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    id: i64,
+    threshold: Option<&str>,
+    enabled: bool,
+    push: bool,
+    at: &str,
+) -> Result<bool, sqlx::Error> {
+    let changed = sqlx::query(
+        "UPDATE alert_rules SET threshold = ?, enabled = ?, push = ?, updated_at = ?
+         WHERE portfolio_id = ? AND id = ?",
+    )
+    .bind(threshold)
+    .bind(i64::from(enabled))
+    .bind(i64::from(push))
+    .bind(at)
+    .bind(portfolio_id)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(changed.rows_affected() > 0)
+}
+
+/// Deletes a rule and its alerts; false when it does not exist.
+pub async fn delete_rule(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    id: i64,
+) -> Result<bool, sqlx::Error> {
+    let deleted = sqlx::query("DELETE FROM alert_rules WHERE portfolio_id = ? AND id = ?")
+        .bind(portfolio_id)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(deleted.rows_affected() > 0)
+}
+
+/// The portfolios with at least one enabled rule, archived ones left out: an
+/// archived portfolio is read-only, and its inbox goes quiet with it.
+pub async fn portfolios_with_rules(pool: &SqlitePool) -> Result<Vec<i64>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT r.portfolio_id
+         FROM alert_rules r JOIN portfolios p ON p.id = r.portfolio_id
+         WHERE r.enabled = 1 AND p.archived_at IS NULL
+         ORDER BY r.portfolio_id",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// The portfolios with at least one enabled rule of `kind`, archived ones left
+/// out.
+pub async fn portfolios_with_kind(pool: &SqlitePool, kind: &str) -> Result<Vec<i64>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT r.portfolio_id
+         FROM alert_rules r JOIN portfolios p ON p.id = r.portfolio_id
+         WHERE r.enabled = 1 AND p.archived_at IS NULL AND r.kind = ?
+         ORDER BY r.portfolio_id",
+    )
+    .bind(kind)
+    .fetch_all(pool)
+    .await
+}
+
+/// Stores `alert` unless the same rule, target, and detail fired since `since`.
+///
+/// Returns the new row's id, or `None` while the cooldown still holds.
+pub async fn record(
+    pool: &SqlitePool,
+    alert: &NewAlert,
+    fired_at: &str,
+    since: &str,
+) -> Result<Option<i64>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let id = record_on(&mut tx, alert, fired_at, since).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// [`record`] on a caller's transaction, so another write lands with it.
+pub(crate) async fn record_on(
+    tx: &mut sqlx::SqliteConnection,
+    alert: &NewAlert,
+    fired_at: &str,
+    since: &str,
+) -> Result<Option<i64>, sqlx::Error> {
+    let cooling: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM alerts
+         WHERE rule_id = ? AND instrument_id IS ? AND detail IS ? AND fired_at > ?
+         LIMIT 1",
+    )
+    .bind(alert.rule_id)
+    .bind(alert.instrument_id)
+    .bind(alert.detail.as_deref())
+    .bind(since)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if cooling.is_some() {
+        return Ok(None);
+    }
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO alerts
+            (rule_id, portfolio_id, instrument_id, detail, value, threshold, fired_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(alert.rule_id)
+    .bind(alert.portfolio_id)
+    .bind(alert.instrument_id)
+    .bind(alert.detail.as_deref())
+    .bind(&alert.value)
+    .bind(&alert.threshold)
+    .bind(fired_at)
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(Some(id))
+}
+
+/// The newest alerts of `portfolio_id`; `unread_only` skips the read ones.
+pub async fn recent(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    limit: i64,
+    unread_only: bool,
+) -> Result<Vec<Alert>, sqlx::Error> {
+    let rows: Vec<AlertRow> = sqlx::query_as(
+        "SELECT a.id, a.rule_id, r.kind, a.portfolio_id, a.instrument_id, a.detail,
+                i.name, i.currency, a.value, a.threshold, a.fired_at, a.read_at
+         FROM alerts a
+         JOIN alert_rules r ON r.id = a.rule_id
+         LEFT JOIN instruments i ON i.id = a.instrument_id
+         WHERE a.portfolio_id = ? AND (? = 0 OR a.read_at IS NULL)
+         ORDER BY a.fired_at DESC, a.id DESC LIMIT ?",
+    )
+    .bind(portfolio_id)
+    .bind(i64::from(unread_only))
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(alert_of).collect())
+}
+
+/// Marks one alert read; false when the portfolio has no such alert.
+pub async fn mark_read(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    id: i64,
+    at: &str,
+) -> Result<bool, sqlx::Error> {
+    let changed = sqlx::query("UPDATE alerts SET read_at = ? WHERE portfolio_id = ? AND id = ?")
+        .bind(at)
+        .bind(portfolio_id)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(changed.rows_affected() > 0)
+}
+
+/// Marks every unread alert of `portfolio_id` read; returns how many changed.
+pub async fn mark_all_read(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    at: &str,
+) -> Result<u64, sqlx::Error> {
+    let changed =
+        sqlx::query("UPDATE alerts SET read_at = ? WHERE portfolio_id = ? AND read_at IS NULL")
+            .bind(at)
+            .bind(portfolio_id)
+            .execute(pool)
+            .await?;
+    Ok(changed.rows_affected())
+}
+
+/// How many alerts of `portfolio_id` are unread.
+pub async fn unread_count(pool: &SqlitePool, portfolio_id: i64) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM alerts WHERE portfolio_id = ? AND read_at IS NULL")
+        .bind(portfolio_id)
+        .fetch_one(pool)
+        .await
+}

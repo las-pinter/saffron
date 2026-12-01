@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest'
+import { i18n } from '@/i18n'
+import { formatPoints } from './format'
+import { alertLine, thresholdText, type AlertView, type RuleView } from './alerts'
+
+const DRIFT: AlertView = {
+  id: 7,
+  rule_id: 10,
+  kind: 'drift',
+  portfolio_id: 7,
+  instrument_id: null,
+  detail: 'real_estate',
+  instrument_name: null,
+  instrument_currency: null,
+  value: '3',
+  threshold: '2',
+  fired_at: '2026-11-29T10:30:00Z',
+  read_at: null,
+}
+
+describe('alertLine', () => {
+  it('names a drifting class in the interface words', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(alertLine(DRIFT, t)).toBe(`Real estate is ${formatPoints('3')} from its target`)
+  })
+
+  it('shows a high-impact story with its impact', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(
+      alertLine({ ...DRIFT, kind: 'news_impact', detail: 'Nokia wins an order', value: '5' }, t),
+    ).toBe('Nokia wins an order — impact 5/5')
+  })
+})
+
+describe('thresholdText', () => {
+  const rule: RuleView = {
+    id: 1,
+    kind: 'news_impact',
+    instrument_id: null,
+    threshold: '4',
+    enabled: true,
+    push: true,
+    created_at: '2026-11-29T09:00:00Z',
+    updated_at: '2026-11-29T09:00:00Z',
+  }
+
+  it('names the minimum impact of a news rule', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(thresholdText(rule, null, t)).toBe('impact at least 4')
+  })
+})
