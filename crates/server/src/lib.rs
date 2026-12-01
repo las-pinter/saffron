@@ -17,6 +17,7 @@ mod health;
 pub mod healthcheck;
 pub mod imports;
 pub mod instruments;
+pub mod mcp;
 pub mod news;
 pub mod notify;
 pub mod performance;
@@ -48,6 +49,7 @@ pub use state::AppState;
 /// GET or HEAD request, and security headers on every response.
 pub fn app(state: AppState) -> Router {
     Router::new()
+        .merge(mcp::routes().with_state(state.clone()))
         .nest("/api", api(state.clone()))
         // A nested router does not match the trailing-slash form of its own prefix.
         .route("/api/", any(api_not_found))
@@ -109,6 +111,7 @@ fn api(state: AppState) -> Router {
             put(instruments::classify),
         )
         .merge(discovery::universe_routes())
+        .merge(mcp::token_routes())
         .route("/settings", get(settings::show).patch(settings::update))
         .route("/settings/ntfy/test", post(settings::ntfy_test))
         .merge(ai::routes())

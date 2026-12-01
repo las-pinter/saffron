@@ -2702,6 +2702,9 @@ dependencies = [
 [[package]]
 name = "saffron-mcp"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "saffron-server"
@@ -2728,6 +2731,7 @@ dependencies = [
  "saffron-core",
  "saffron-db",
  "saffron-market",
+ "saffron-mcp",
  "serde",
  "serde_json",
  "sha2",

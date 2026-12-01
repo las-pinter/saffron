@@ -168,6 +168,8 @@ async fn migrations_create_every_table() {
             "instruments",
             "login_failures",
             "login_locks",
+            "mcp_calls",
+            "mcp_tokens",
             "news",
             "news_analysis",
             "news_analysis_attempts",

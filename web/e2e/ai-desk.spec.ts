@@ -223,3 +223,32 @@ test('the holding page shows the AI card and asks for a call', async ({ page }) 
   await expect(page.getByText('The order lifts the outlook.')).toBeVisible()
   await expectNoSeriousViolations(page)
 })
+
+test('an agent token is created once and revoked', async ({ page }) => {
+  await stubApi(page, {
+    ...deskStubs,
+    'POST /mcp/tokens': {
+      status: 201,
+      body: {
+        id: 3,
+        name: 'Laptop',
+        created_at: '2026-12-01T09:00:00Z',
+        last_used_at: null,
+        token: 'saffron-agent-secret',
+      },
+    },
+    'DELETE /mcp/tokens/3': { status: 204 },
+  })
+  await page.goto('/ai')
+
+  const agents = page.getByRole('region', { name: 'Connected agents' })
+  await agents.getByLabel('Token name').fill('Laptop')
+  await agents.getByRole('button', { name: 'Create a token' }).click()
+  await expect(agents.getByText('saffron-agent-secret')).toBeVisible()
+
+  await agents.getByRole('button', { name: 'Revoke the token Laptop' }).click()
+  await agents.getByRole('button', { name: 'Confirm revoking the token Laptop' }).click()
+  await expect(agents.getByText(/can no longer call Saffron/)).toBeVisible()
+
+  await expectNoSeriousViolations(page)
+})

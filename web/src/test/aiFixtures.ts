@@ -103,6 +103,7 @@ export const POSITIONS = {
 /** The desk's routes with a working ask handler that echoes one answer. */
 export function desk(answer = DESK_ANSWER, status: Partial<AiStatus> = {}): Routes {
   return {
+    'GET /mcp/tokens': { body: [] },
     'GET /auth/state': {
       body: {
         setup_required: false,

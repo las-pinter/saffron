@@ -33,6 +33,7 @@ rustls.workspace = true
 saffron-ai.workspace = true
 saffron-core.workspace = true
 saffron-db.workspace = true
+saffron-mcp.workspace = true
 saffron-market.workspace = true
 serde.workspace = true
 serde_json.workspace = true

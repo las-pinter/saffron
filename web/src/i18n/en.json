@@ -596,7 +596,27 @@
       "medium": "Medium",
       "high": "High"
     },
-    "opinion": "Opinion, not financial advice."
+    "opinion": "Opinion, not financial advice.",
+    "agents": {
+      "title": "Connected agents",
+      "hint": "An MCP client such as Claude Desktop reaches Saffron's read-only tools with a token from this list. Each call is logged.",
+      "name": "Token name",
+      "namePlaceholder": "My agent",
+      "create": "Create a token",
+      "secretTitle": "Copy the token now",
+      "secretHint": "It is shown once; Saffron keeps only its hash.",
+      "copy": "Copy",
+      "copied": "Copied to the clipboard.",
+      "used": "Last used {{when}}",
+      "never": "Never used",
+      "revoke": "Revoke",
+      "confirmRevoke": "Revoke it",
+      "revokeFor": "Revoke the token {{name}}",
+      "confirmRevokeFor": "Confirm revoking the token {{name}}",
+      "revoked": "{{name}} is revoked; its agent can no longer call Saffron.",
+      "none": "No token yet. Create one and point your MCP client at /mcp.",
+      "copyFailed": "The browser refused the clipboard; select the token and copy it by hand."
+    }
   },
   "discover": {
     "notScanned": "The scan has not run yet. It runs once a day at 08:00.",

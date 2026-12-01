@@ -236,6 +236,29 @@ curl -X PATCH http://localhost:8640/api/settings \
   -b cookies.txt -d '{"discovery_on":true}'
 ```
 
+### MCP for AI agents
+
+Saffron answers the same read-only tools at `POST /mcp` as the AI features use:
+`portfolio_summary`, `holdings`, `performance`, `lots`, `prices`, and `news`,
+each with `as_of` and `source` in its answer. The transport is streamable HTTP
+with one JSON-RPC 2.0 request per call (`initialize`, `ping`, `tools/list`,
+`tools/call`); no server-initiated stream is offered.
+
+A token is per user and reaches only that user's portfolios. Create one in the
+AI desk's connected-agents panel, or with the API; the secret is answered once
+and only its hash is stored:
+
+```sh
+curl -X POST http://localhost:8640/api/mcp/tokens \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"name":"Claude Desktop"}'
+```
+
+Point the client at `http://<host>:8640/mcp` with
+`Authorization: Bearer <token>`. Every tool call is logged with its token and
+outcome; `DELETE /api/mcp/tokens/{id}` revokes a token, and a revoked token
+answers 401.
+
 ### AI provider
 
 The AI features call one configured provider: Anthropic, or any

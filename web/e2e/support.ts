@@ -52,6 +52,7 @@ export function signedIn(overrides: Partial<UserView> = {}): Record<string, Stub
   return {
     '/auth/state': { body: { setup_required: false, user } },
     '/auth/logout': { status: 204 },
+    '/mcp/tokens': { body: [] },
     '/auth/passkeys': { body: [] },
     '/users': { body: [user, BOB] },
     '/settings': {

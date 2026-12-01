@@ -5,6 +5,7 @@ import { usePortfolio } from '@/portfolio/context'
 import type { Portfolio } from '@/lib/book'
 import { AskBox } from './AskBox'
 import { CallsTable } from './CallsTable'
+import { ConnectedAgents } from './ConnectedAgents'
 import { DigestCard } from './DigestCard'
 import { SpendCard } from './SpendCard'
 import { TrackRecordCard } from './TrackRecordCard'
@@ -45,6 +46,7 @@ function Desk({ portfolio }: { portfolio: Portfolio }) {
           <aside className="flex w-full flex-col gap-6 xl:w-96">
             <SpendCard status={desk.status} />
             <TrackRecordCard track={desk.track} />
+            <ConnectedAgents />
           </aside>
         </div>
       )}

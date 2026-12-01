@@ -12,6 +12,7 @@ pub mod discovery;
 pub mod fx;
 pub mod instruments;
 pub mod login_throttle;
+pub mod mcp;
 pub mod news;
 pub mod news_analysis;
 pub mod passkeys;
