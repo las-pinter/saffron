@@ -42,6 +42,8 @@ jobs:
       # Build the web bundle first so the server tests exercise the embedded app,
       # not only the "not built" answer.
       - run: pnpm --dir web build
+      # The compose file is the install artifact; fail here rather than at install.
+      - run: docker compose config -q
       - run: just gate
 
   # Builds the container and probes it, so a Dockerfile problem shows up in the pull

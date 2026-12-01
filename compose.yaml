@@ -5,32 +5,31 @@ name: saffron
 
 services:
   saffron:
+    # The published image; pin a version such as `:1.0.0` for a release instead of
+    # `:latest`. A checkout is run by adding `build: .` to this service.
     image: ghcr.io/las-pinter/saffron:latest
-    build: .
-    # Build from this checkout. Once releases exist, remove this line and run
-    # `docker compose pull` to use the published image instead.
-    pull_policy: build
     restart: unless-stopped
     ports:
       - "127.0.0.1:8640:8640"
-    environment:
-      # The HTTPS URL the browser uses, such as your `tailscale serve` address.
-      # Required for any access other than http://localhost:8640: sign-in cookies,
-      # the cross-site request check, and passkeys are bound to it.
-      # SAFFRON_PUBLIC_URL: "https://saffron.your-tailnet.ts.net"
-      #
-      # Behind Docker's published port every request arrives from the network
-      # gateway. Trust that range so `X-Forwarded-For` from your proxy names the
-      # real client; without it, failed sign-ins from anyone throttle everyone.
-      # SAFFRON_TRUSTED_PROXIES: "172.16.0.0/12"
-      #
-      # The installation's time zone: the daily fund price refresh falls due here
-      # after 20:00, and the nightly database backup after 03:00.
-      # SAFFRON_TIMEZONE: "Europe/Helsinki"
-      #
-      # Where the nightly copies go; the default is `backups` inside /data, which
-      # the volume already keeps.
-      # SAFFRON_BACKUP_DIR: "/data/backups"
+    # Settings, all optional; see the README. Set them inside this mapping, for
+    # example:
+    #   SAFFRON_PUBLIC_URL: "https://saffron.your-tailnet.ts.net"
+    #   SAFFRON_TRUSTED_PROXIES: "172.16.0.0/12"
+    #   SAFFRON_TIMEZONE: "Europe/Helsinki"
+    #   SAFFRON_BACKUP_DIR: "/data/backups"
+    #
+    # `SAFFRON_PUBLIC_URL` is the HTTPS address the browser uses and is required
+    # for any access other than http://localhost:8640: sign-in cookies, the
+    # cross-site request check, and passkeys are bound to it.
+    #
+    # Behind Docker's published port every request arrives from the network
+    # gateway, so trust that whole range: without it, `X-Forwarded-For` from your
+    # proxy is ignored and failed sign-ins from anyone throttle everyone.
+    #
+    # The time zone decides when the daily fund price refresh falls due (after
+    # 20:00) and when the nightly backup runs (after 03:00). The backup directory
+    # defaults to `backups` inside /data, which the volume already keeps.
+    environment: {}
     volumes:
       - saffron-data:/data
     read_only: true

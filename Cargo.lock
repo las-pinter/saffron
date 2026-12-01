@@ -2645,7 +2645,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "saffron-ai"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "reqwest",
  "rust_decimal",
@@ -2658,7 +2658,7 @@ dependencies = [
 
 [[package]]
 name = "saffron-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jiff 1.0.3",
  "proptest",
@@ -2668,7 +2668,7 @@ dependencies = [
 
 [[package]]
 name = "saffron-db"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jiff 1.0.3",
  "rust_decimal",
@@ -2682,7 +2682,7 @@ dependencies = [
 
 [[package]]
 name = "saffron-market"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "jiff 1.0.3",
@@ -2701,14 +2701,14 @@ dependencies = [
 
 [[package]]
 name = "saffron-mcp"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "saffron-server"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "argon2",

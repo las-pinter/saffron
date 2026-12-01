@@ -12,10 +12,11 @@ local bank (Finnish funds, Nasdaq Helsinki stocks, UCITS ETFs, US stocks), with
 EUR as the base currency. Nothing country-specific is hard-coded: currencies,
 exchanges, and data providers are configuration.
 
-> **Status:** early development. Sign-in, settings, and the holdings book (accounts,
-> transactions, and positions) work; the rest is in progress.
+> **Status:** v1.0.0. Sign-in with passkeys, the holdings book, prices and FX,
+> performance, alerts, news, the AI layer, discovery, and the MCP endpoint all
+> work; see [CHANGELOG.md](CHANGELOG.md) for what each release adds.
 
-## Planned features (v1)
+## Features
 
 - Accounts, transactions, and purchase lots (FIFO), cash and savings accounts
 - Prices and FX rates with freshness tracking; manual entry as a fallback
@@ -37,35 +38,105 @@ Saffron never places orders and is not financial advice.
 
 The UI design guide and static mockups are in [`docs/design/`](docs/design/).
 
-## Running with Docker
+## Install
+
+Requirements: Docker with the compose plugin, and an address to reach Saffron
+on. A local trial works on `http://localhost:8640`; anything else needs HTTPS,
+through Tailscale (the recommended path, below) or your own reverse proxy.
+Saffron does not expect to be exposed to the internet.
 
 ```sh
-docker compose up -d   # builds the image from this checkout; data goes to the saffron-data volume
+mkdir saffron && cd saffron
+curl -fO https://raw.githubusercontent.com/las-pinter/saffron/main/compose.yaml
 ```
 
-Saffron listens on `127.0.0.1:8640` on the host. Reach it through Tailscale
-(`tailscale serve`) or a reverse proxy with HTTPS; do not expose it to the
-internet. The container runs as a non-root user on a read-only root
-filesystem, and `saffron healthcheck` is its built-in health probe.
+The compose file pulls the published image,
+`ghcr.io/las-pinter/saffron:latest` (pin a version such as `:1.0.0` for a
+release), and keeps the data in the `saffron-data` volume. If the GitHub
+package is private on your account, sign in first with `docker login ghcr.io`.
 
-On the first start, the log prints a one-time link that creates the
-administrator account:
+### The address and HTTPS
+
+The address the browser opens is fixed at startup: the sign-in cookies, the
+cross-site request check, and the passkeys are bound to it, so set it before the
+first start. With Tailscale, publish the loopback port over HTTPS and read the
+address it answers on:
 
 ```sh
-docker compose logs saffron | grep setup
+tailscale serve --bg localhost:8640
+tailscale serve status   # the https://<host>.<tailnet>.ts.net address
 ```
 
-Open the printed `/setup#token=…` link in the browser and fill in the form. A
-fresh server can also be set up without the web interface, with the token from
-that link:
+Then set that address in `compose.yaml`, replacing the `environment: {}` line:
+
+```yaml
+    environment:
+      SAFFRON_PUBLIC_URL: "https://<host>.<tailnet>.ts.net"
+      SAFFRON_TRUSTED_PROXIES: "172.16.0.0/12"
+```
+
+Passkeys need a host name rather than an IP address. A reverse proxy of your own
+does the same with your own HTTPS host name. A local trial needs no HTTPS at
+all: leave `SAFFRON_PUBLIC_URL` unset, and Saffron answers
+`http://localhost:8640`.
+
+Behind the published port every request reaches the container from Docker's
+network gateway, so the second variable trusts that gateway range (`172.16.0.0/12`
+covers the default bridge networks; read your own with
+`docker network inspect <network>`); without it, the per-client sign-in brake
+treats every client as one.
+
+### Start it
 
 ```sh
-curl -X POST http://localhost:8640/api/auth/setup \
-  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+docker compose up -d
+docker compose logs saffron | grep setup   # the one-time setup link
+```
+
+Saffron listens on `127.0.0.1:8640` on the host. The container runs as a
+non-root user on a read-only root filesystem, and `saffron healthcheck` is its
+built-in health probe. A change to `SAFFRON_PUBLIC_URL` needs
+`docker compose up -d` again to take effect.
+
+### First sign-in
+
+The log prints a one-time link that creates the administrator account. Open the
+printed `/setup#token=...` link in the browser and fill in the form. A fresh
+server can also be set up without the web interface, with the token from that
+link:
+
+```sh
+curl -X POST https://<host>.<tailnet>.ts.net/api/auth/setup \
+  -H 'Origin: https://<host>.<tailnet>.ts.net' \
+  -H 'Content-Type: application/json' \
   -d '{"token":"<token>","username":"admin","display_name":"Admin","password":"<at least 12 characters>"}'
 ```
 
-Settings, all optional, as environment variables (see `compose.yaml`):
+Every browser-style write to `/api` must carry the configured origin in its
+`Origin` header, so the curl examples below send `http://localhost:8640`; with
+an HTTPS address, send that address in both the URL and the `Origin` header
+instead. Reads need no origin, and the MCP endpoint authenticates with its bearer
+token alone.
+
+### Upgrading
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+The data lives in the volume, so an upgrade keeps it. Take the backups below
+before a version jump you care about. A pinned `image:` tag stays on its version:
+edit it to the new one, then run the same two commands.
+
+A host without Docker runs the same binary: `just setup` once (Rust, Node 22
+with pnpm, `just`), then `just build`, which bundles the web app and compiles it;
+start it with `SAFFRON_DATA_DIR=data SAFFRON_PUBLIC_URL=<address>
+target/release/saffron`. A bare `cargo build --release` on a fresh checkout has
+no `web/dist`, and the binary then serves a page that says the UI was not built.
+
+### Settings
+
+All optional, as environment variables (see `compose.yaml`):
 
 | Variable                  | Default                                        | Purpose                                                                                                                                                                                                                     |
 | ------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
