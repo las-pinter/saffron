@@ -64,3 +64,48 @@ export function discoverStubs() {
     'POST /portfolios/9/discover/watchlist': { status: 201 },
   }
 }
+
+/** One instrument as the universe editor lists it. */
+export const ALPHA_IN_UNIVERSE = {
+  instrument_id: 1,
+  name: 'Alpha ETF',
+  kind: 'etf',
+  isin: 'IE00B4L5Y983',
+  currency: 'EUR',
+  symbol: 'ALPHA.DE',
+  asset_class: 'equity',
+  region: 'global',
+  fee_percent: '0.2',
+  return_6m: '10',
+  drawdown: '4',
+  as_of: '2026-11-24',
+  checked_at: '2026-11-25T06:00:00Z',
+}
+
+/** The stubs the universe editor reads, including one addable instrument. */
+export function universeStubs() {
+  return {
+    '/universe': { body: [ALPHA_IN_UNIVERSE] },
+    '/instruments/lookup': {
+      body: {
+        isin: null,
+        results: [
+          {
+            provider: 'yahoo',
+            symbol: 'NEW.DE',
+            name: 'New Fund',
+            kind: 'fund',
+            exchange: 'Xetra',
+            instrument_id: 9,
+          },
+        ],
+      },
+    },
+    '/instruments/9': { body: { id: 9, name: 'New Fund', currency: 'EUR', kind: 'fund' } },
+    'POST /universe': {
+      status: 201,
+      body: { ...ALPHA_IN_UNIVERSE, instrument_id: 9, name: 'New Fund', fee_percent: '0.35' },
+    },
+    'PATCH /universe/1': { body: { ...ALPHA_IN_UNIVERSE, fee_percent: '0.25' } },
+  }
+}

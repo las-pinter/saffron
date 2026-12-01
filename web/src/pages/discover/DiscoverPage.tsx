@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useAuth } from '@/auth/context'
 import { ErrorText } from '@/components/Feedback'
+import { Button } from '@/components/ui/button'
 import { useErrorMessage } from '@/lib/errors'
 import { unwatchInstrument, watchInstrument, type DiscoverCandidate } from '@/lib/discover'
 import type { Portfolio } from '@/lib/book'
@@ -10,13 +12,16 @@ import { usePortfolio } from '@/portfolio/context'
 import { CandidatePanel } from './CandidatePanel'
 import { CandidateTable } from './CandidateTable'
 import { shownBy, type Filter } from './filters'
+import { UniverseEditor } from './UniverseEditor'
 import { useDiscover } from './useDiscover'
 
 /** The discover page of one portfolio. */
 function Discover({ portfolio }: { portfolio: Portfolio }) {
   const { t } = useTranslation()
   const messageOf = useErrorMessage()
+  const { user } = useAuth()
   const data = useDiscover(portfolio.id)
+  const [editing, setEditing] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -53,27 +58,49 @@ function Discover({ portfolio }: { portfolio: Portfolio }) {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="font-heading text-3xl font-semibold tracking-tight">{t('nav.discover')}</h1>
-        {data.loaded ? (
-          <p className="mt-1 text-sm text-sf-text-muted">
-            {scanned === null
-              ? t('discover.notScanned')
-              : t('discover.subtitle', { day: formatDate(scanned), count: candidates.length })}
-          </p>
-        ) : data.error === null ? (
-          <p role="status" className="mt-1 text-sm text-sf-text-muted">
-            {t('common.loading')}
-          </p>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="font-heading text-3xl font-semibold tracking-tight">
+            {t('nav.discover')}
+          </h1>
+          {data.loaded ? (
+            <p className="mt-1 text-sm text-sf-text-muted">
+              {scanned === null
+                ? t('discover.notScanned')
+                : t('discover.subtitle', { day: formatDate(scanned), count: candidates.length })}
+            </p>
+          ) : data.error === null ? (
+            <p role="status" className="mt-1 text-sm text-sf-text-muted">
+              {t('common.loading')}
+            </p>
+          ) : null}
+          {!data.loaded ? null : (
+            <p className="text-xs text-sf-text-muted">
+              {reviewed === null
+                ? t('discover.noReview')
+                : t('discover.reviewed', { day: formatDate(reviewed) })}
+            </p>
+          )}
+        </div>
+        {user?.is_admin ? (
+          <Button
+            type="button"
+            variant="outline"
+            aria-expanded={editing}
+            aria-controls={editing ? 'universe-editor' : undefined}
+            onClick={() => setEditing((open) => !open)}
+          >
+            {t('discover.universe.edit')}
+          </Button>
         ) : null}
-        {!data.loaded ? null : (
-          <p className="text-xs text-sf-text-muted">
-            {reviewed === null
-              ? t('discover.noReview')
-              : t('discover.reviewed', { day: formatDate(reviewed) })}
-          </p>
-        )}
       </header>
+      {editing ? (
+        <UniverseEditor
+          onChanged={() => {
+            void data.reload()
+          }}
+        />
+      ) : null}
       {data.error === null ? null : <ErrorText>{data.error}</ErrorText>}
       {!data.loaded ? null : (
         <div className="flex flex-col gap-6 xl:flex-row xl:items-start">

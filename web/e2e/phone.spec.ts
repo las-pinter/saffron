@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { expectNoHorizontalScroll, expectNoSeriousViolations, signedIn, stubApi } from './support'
-import { discoverStubs } from './discoverFixtures'
+import { ALPHA_IN_UNIVERSE, discoverStubs, universeStubs } from './discoverFixtures'
 
 // 390 × 844 is the phone the design guide names.
 test.use({ viewport: { width: 390, height: 844 } })
@@ -169,4 +169,27 @@ test('the populated discover page does not scroll sideways at 390 px', async ({ 
 
   await expectNoHorizontalScroll(page)
   await expectNoSeriousViolations(page)
+})
+
+test('the universe editor does not scroll sideways at 390 px', async ({ page }) => {
+  await stubApi(page, {
+    ...signedIn(),
+    ...discoverStubs(),
+    ...universeStubs(),
+    // A long name and ISIN are the realistic worst case in a narrow row.
+    '/universe': {
+      body: [
+        {
+          ...ALPHA_IN_UNIVERSE,
+          name: 'XtrackersMSCIWorldValueUCITSETF1CInstitutionalAccumulatingEURHedged',
+          isin: 'IE00B4L5Y9830',
+        },
+      ],
+    },
+  })
+  await page.goto('/discover')
+  await page.getByRole('button', { name: 'Edit universe' }).click()
+
+  await expect(page.getByRole('region', { name: 'Universe' })).toBeVisible()
+  await expectNoHorizontalScroll(page)
 })

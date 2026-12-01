@@ -640,6 +640,28 @@
       "viewer": "This portfolio is shared with you as a viewer, so the watchlist stays as it is."
     },
     "subtitle_one": "{{count}} candidate, ranked by six-month return, cost, drawdown, and fit with your portfolio · scanned {{day}}",
-    "subtitle_other": "{{count}} candidates, ranked by six-month return, cost, drawdown, and fit with your portfolio · scanned {{day}}"
+    "subtitle_other": "{{count}} candidates, ranked by six-month return, cost, drawdown, and fit with your portfolio · scanned {{day}}",
+    "universe": {
+      "edit": "Edit universe",
+      "title": "Universe",
+      "hint": "The daily scan looks at these instruments and each portfolio's watchlist. Fees are total expense ratios in percent.",
+      "fee": "Fee %",
+      "feeFor": "Fee percent for {{name}}",
+      "add": "Add to universe",
+      "added": "Added to the universe.",
+      "saved": "Fee saved.",
+      "removed": "{{name}} removed from the universe.",
+      "save": "Save",
+      "remove": "Remove",
+      "filter": "Filter the universe",
+      "empty": "The universe is empty. Add an instrument to start the scan.",
+      "noMatch": "No instrument matches the filter.",
+      "saveFor": "Save the fee for {{name}}",
+      "removeFor": "Remove {{name}} from the universe",
+      "confirmRemove": "Remove it",
+      "confirmRemoveFor": "Confirm removing {{name}} from the universe",
+      "existing": "{{name}} was already in the universe; its fee is saved.",
+      "present": "{{name}} is already in the universe."
+    }
   }
 }
