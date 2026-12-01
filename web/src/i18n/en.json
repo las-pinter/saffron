@@ -185,7 +185,13 @@
       "save": "Save AI settings",
       "saved": "AI settings saved.",
       "privacyTitle": "AI privacy",
-      "privacyDescription": "What your own AI requests may carry."
+      "privacyDescription": "What your own AI requests may carry.",
+      "anthropicBase": "Anthropic endpoint",
+      "anthropicBaseHint": "For a proxy or a private gateway; the default is https://api.anthropic.com.",
+      "webSearch": "Allow web search in the ask box",
+      "webSearchHint": "Off by default. Each question opts in once more, and the pages used are listed with the answer.",
+      "webSearchUnavailable": "The configured model offers no web search.",
+      "webSearchNotice": "Web search preference updated."
     }
   },
   "portfolio": {
@@ -584,7 +590,11 @@
       "hint": "Each question stands alone. The AI reads your data through the same tools as the MCP server.",
       "suggestionAllocation": "How do I get back to my target allocation?",
       "suggestionMover": "Which holding moved the most yesterday?",
-      "suggestionNews": "What did the news say about my holdings?"
+      "suggestionNews": "What did the news say about my holdings?",
+      "search": "Search the web for this question",
+      "searchUnavailable": "The configured model offers no web search.",
+      "searchOff": "Turn on web search in Settings to use it.",
+      "sources": "Sources"
     },
     "direction": {
       "buy": "Buy",

@@ -76,6 +76,7 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
                 "ai": {
                     "provider": "anthropic",
                     "anthropic_model": "claude-sonnet-5-5",
+                    "anthropic_base": "https://api.anthropic.com",
                     "anthropic_key_set": false,
                     "openai_base": "https://api.openai.com/v1",
                     "openai_model": "",

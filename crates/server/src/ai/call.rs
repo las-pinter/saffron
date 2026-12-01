@@ -9,6 +9,7 @@ use saffron_db::{
     ai_calls::{self, Entry, Status},
     time,
 };
+use std::str::FromStr;
 
 use crate::{
     error::{ApiError, ApiResult},
@@ -77,55 +78,99 @@ pub async fn complete(state: &AppState, call: Call<'_>) -> ApiResult<ChatRespons
     let outcome = saffron_ai::provider::complete(&config, &call.request).await;
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let finished = time::to_text(state.clock.now());
+    let row = Row {
+        at: &finished,
+        user_id: call.user_id,
+        provider: &provider,
+        model: &model,
+        purpose: call.purpose,
+        price_known: priced,
+        duration_ms,
+    };
+    let overrides = &overrides;
     match outcome {
         Ok(reply) => {
-            let cost = saffron_ai::pricing::price(&model, &overrides)
-                .map_or(Decimal::ZERO, |price| {
-                    saffron_ai::pricing::cost(reply.input_tokens, reply.output_tokens, price)
-                });
-            log(
-                state,
-                Entry {
-                    at: &finished,
-                    user_id: call.user_id,
-                    provider: &provider,
-                    model: &model,
-                    purpose: call.purpose,
-                    input_tokens: reply.input_tokens,
-                    output_tokens: reply.output_tokens,
-                    cost_eur: cost,
-                    duration_ms,
-                    status: Status::Ok,
-                    error_code: None,
-                    price_known: priced,
-                },
-            )
-            .await;
+            let usage = saffron_ai::Usage {
+                input_tokens: reply.input_tokens,
+                output_tokens: reply.output_tokens,
+                searches: reply.searches,
+            };
+            record(state, row, usage, Status::Ok, None, overrides).await;
             Ok(reply)
         }
         Err(error) => {
             let (code, status) = failure(&error);
-            log(
-                state,
-                Entry {
-                    at: &finished,
-                    user_id: call.user_id,
-                    provider: &provider,
-                    model: &model,
-                    purpose: call.purpose,
-                    input_tokens: 0,
-                    output_tokens: 0,
-                    cost_eur: Decimal::ZERO,
-                    duration_ms,
-                    status: Status::Error,
-                    error_code: Some(code),
-                    price_known: priced,
-                },
-            )
-            .await;
+            // A failure can still be billed: a paused or unusable searched reply.
+            let usage = error.usage().unwrap_or_default();
+            record(state, row, usage, Status::Error, Some(code), overrides).await;
             Err(ApiError::new(status, code, error.to_string()))
         }
     }
+}
+
+/// The fields of a log row that both outcomes share.
+struct Row<'a> {
+    at: &'a str,
+    user_id: Option<i64>,
+    provider: &'a str,
+    model: &'a str,
+    purpose: &'a str,
+    price_known: bool,
+    duration_ms: u64,
+}
+
+/// Writes the one log row of a finished call, costed from its billed usage.
+async fn record(
+    state: &AppState,
+    row: Row<'_>,
+    usage: saffron_ai::Usage,
+    status: Status,
+    error_code: Option<&'static str>,
+    overrides: &BTreeMap<String, saffron_ai::pricing::Price>,
+) {
+    log(
+        state,
+        Entry {
+            at: row.at,
+            user_id: row.user_id,
+            provider: row.provider,
+            model: row.model,
+            purpose: row.purpose,
+            input_tokens: usage.input_tokens,
+            output_tokens: usage.output_tokens,
+            cost_eur: cost(
+                row.model,
+                overrides,
+                usage.input_tokens,
+                usage.output_tokens,
+                usage.searches,
+            ),
+            duration_ms: row.duration_ms,
+            status,
+            error_code,
+            price_known: row.price_known,
+        },
+    )
+    .await;
+}
+
+/// What a call cost: its tokens at the model's price, plus the fee of each
+/// provider-run search it ran.
+fn cost(
+    model: &str,
+    overrides: &BTreeMap<String, saffron_ai::pricing::Price>,
+    input_tokens: u64,
+    output_tokens: u64,
+    searches: u64,
+) -> Decimal {
+    let tokens = saffron_ai::pricing::price(model, overrides).map_or(Decimal::ZERO, |price| {
+        saffron_ai::pricing::cost(input_tokens, output_tokens, price)
+    });
+    if searches == 0 {
+        return tokens;
+    }
+    let each = Decimal::from_str(saffron_ai::pricing::SEARCH_FEE_EUR).unwrap_or(Decimal::ZERO);
+    tokens + each * Decimal::from(searches)
 }
 
 /// Records an answer that parsed into nothing, so the log shows both the spend
@@ -181,7 +226,9 @@ fn failure(error: &AiError) -> (&'static str, StatusCode) {
         AiError::RateLimited => ("ai_rate_limited", StatusCode::SERVICE_UNAVAILABLE),
         AiError::Refused(_) => ("ai_refused", StatusCode::BAD_GATEWAY),
         AiError::Unavailable(_) => ("ai_unavailable", StatusCode::BAD_GATEWAY),
-        AiError::Invalid(_) => ("ai_invalid_reply", StatusCode::BAD_GATEWAY),
+        AiError::Invalid(_) | AiError::Incomplete { .. } => {
+            ("ai_invalid_reply", StatusCode::BAD_GATEWAY)
+        }
     }
 }
 

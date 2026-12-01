@@ -13,5 +13,5 @@ pub mod prompt;
 pub mod provider;
 
 pub use provider::{
-    AiError, ChatRequest, ChatResponse, Config, Kind, Message, Role, ToolCall, ToolDef,
+    AiError, ChatRequest, ChatResponse, Config, Kind, Message, Role, ToolCall, ToolDef, Usage,
 };

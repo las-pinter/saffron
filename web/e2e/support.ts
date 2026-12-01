@@ -82,6 +82,8 @@ export function signedIn(overrides: Partial<UserView> = {}): Record<string, Stub
         cap_eur: '10',
         spent_eur: '0',
         privacy: false,
+        web_search: false,
+        web_search_available: true,
       },
     },
     '/portfolios': { body: [] },

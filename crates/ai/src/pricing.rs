@@ -10,6 +10,9 @@ use std::{collections::BTreeMap, str::FromStr};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
+/// What one provider-run web search costs, in EUR: about USD 10 per 1000 searches.
+pub const SEARCH_FEE_EUR: &str = "0.01";
+
 /// A model's price in EUR per million tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Price {

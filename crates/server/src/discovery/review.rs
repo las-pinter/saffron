@@ -71,6 +71,7 @@ pub(crate) async fn run_portfolio(state: &AppState, portfolio: &Portfolio) -> Ap
         }))],
         tools: Vec::new(),
         max_tokens: MAX_TOKENS,
+        web_search: false,
     };
     let reply = complete(
         state,

@@ -41,6 +41,8 @@ function Desk({ portfolio }: { portfolio: Portfolio }) {
               portfolioId={portfolio.id}
               enabled={canWrite && denyAsk === null}
               denial={canWrite ? denyAsk : null}
+              searchAllowed={desk.status?.web_search ?? false}
+              searchAvailable={desk.status?.web_search_available ?? false}
             />
           </div>
           <aside className="flex w-full flex-col gap-6 xl:w-96">

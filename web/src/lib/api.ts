@@ -54,6 +54,7 @@ export interface SettingsView {
   }
   ai: {
     provider: string
+    anthropic_base: string
     anthropic_model: string
     anthropic_key_set: boolean
     openai_base: string
@@ -72,6 +73,10 @@ export interface AiStatus {
   cap_eur: string
   spent_eur: string
   privacy: boolean
+  /** Whether this user allows the provider's web search in the ask box. */
+  web_search: boolean
+  /** Whether the configured provider offers web search at all. */
+  web_search_available: boolean
 }
 
 export interface Challenge<T> {

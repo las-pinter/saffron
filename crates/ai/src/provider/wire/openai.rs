@@ -157,6 +157,9 @@ pub(crate) fn parse_openai(text: &str) -> Result<ChatResponse, AiError> {
         tool_calls,
         input_tokens: usage.prompt_tokens,
         output_tokens: usage.completion_tokens,
+        // The chat-completions API has no built-in search to cite.
+        sources: Vec::new(),
+        searches: 0,
     })
 }
 

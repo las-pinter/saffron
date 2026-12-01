@@ -15,6 +15,7 @@ export function AiSection() {
   const [status, setStatus] = useState<AiStatus | null>(null)
   const [provider, setProvider] = useState('anthropic')
   const [anthropicModel, setAnthropicModel] = useState('')
+  const [anthropicBase, setAnthropicBase] = useState('')
   const [anthropicKey, setAnthropicKey] = useState('')
   const [openaiBase, setOpenaiBase] = useState('')
   const [openaiModel, setOpenaiModel] = useState('')
@@ -34,6 +35,7 @@ export function AiSection() {
         setStatus(loadedStatus)
         setProvider(loadedSettings.ai.provider)
         setAnthropicModel(loadedSettings.ai.anthropic_model)
+        setAnthropicBase(loadedSettings.ai.anthropic_base)
         setOpenaiBase(loadedSettings.ai.openai_base)
         setOpenaiModel(loadedSettings.ai.openai_model)
         setCap(loadedSettings.ai.cap_eur)
@@ -60,6 +62,7 @@ export function AiSection() {
       const body: Record<string, string> = {
         ai_provider: provider,
         ai_anthropic_model: anthropicModel,
+        ai_anthropic_base: anthropicBase,
         ai_openai_base: openaiBase,
         ai_openai_model: openaiModel,
         ai_cap_eur: cap,
@@ -71,6 +74,7 @@ export function AiSection() {
       setSettings(updated)
       setProvider(updated.ai.provider)
       setAnthropicModel(updated.ai.anthropic_model)
+      setAnthropicBase(updated.ai.anthropic_base)
       setOpenaiBase(updated.ai.openai_base)
       setOpenaiModel(updated.ai.openai_model)
       setCap(updated.ai.cap_eur)
@@ -116,6 +120,15 @@ export function AiSection() {
                 disabled={busy}
                 autoComplete="off"
                 onChange={(event) => setAnthropicModel(event.target.value)}
+              />
+              <Field
+                label={t('settings.ai.anthropicBase')}
+                value={anthropicBase}
+                placeholder="https://api.anthropic.com"
+                hint={t('settings.ai.anthropicBaseHint')}
+                disabled={busy}
+                autoComplete="off"
+                onChange={(event) => setAnthropicBase(event.target.value)}
               />
               <Field
                 label={t('settings.ai.anthropicKey')}

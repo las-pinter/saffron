@@ -37,6 +37,9 @@ pub fn routes() -> Router<AppState> {
 pub struct AskBody {
     /// What the owner asks.
     pub question: String,
+    /// Whether this question may use the provider's web search.
+    #[serde(default)]
+    pub search: bool,
 }
 
 /// One answer.
@@ -46,6 +49,8 @@ pub struct AskView {
     pub answer: String,
     /// The tools the model asked for, in order.
     pub tools: Vec<String>,
+    /// The pages the provider's web search used.
+    pub sources: Vec<String>,
 }
 
 /// `POST /api/portfolios/{portfolio_id}/ask`: answers `question` with the
@@ -71,6 +76,13 @@ pub async fn ask(
             "privacy mode is on; turn it off to use the ask box",
         ));
     }
+    let web_search = body.search && search_allowed(&state, session.user.id).await?;
+    if body.search && !web_search {
+        return Err(ApiError::forbidden(
+            "search_not_enabled",
+            "turn on web search under Settings to use it",
+        ));
+    }
     let portfolio = &access.0.portfolio;
     let lines = crate::positions::sorted_holding_lines(&state, portfolio).await?;
     let mut messages = vec![Message::user(saffron_ai::ask::ask_message(
@@ -81,7 +93,8 @@ pub async fn ask(
     ))];
     let tools = crate::tools::definitions();
     let mut used: Vec<String> = Vec::new();
-    for _ in 0..ROUNDS {
+    let mut sources: Vec<String> = Vec::new();
+    for round in 0..ROUNDS {
         let reply = complete(
             &state,
             AiCall {
@@ -92,12 +105,17 @@ pub async fn ask(
                     messages: messages.clone(),
                     tools: tools.clone(),
                     max_tokens: MAX_TOKENS,
+                    // One searched turn per question: a later turn cannot carry the
+                    // search blocks back, and a second search would cost again.
+                    web_search: web_search && round == 0,
                 },
             },
         )
         .await?;
+        gather(&mut sources, &reply.sources);
         if reply.tool_calls.is_empty() {
-            return finish(&state, session.user.id, portfolio, &used, reply.text).await;
+            let reply = saffron_ai::ChatResponse { sources, ..reply };
+            return finish(&state, session.user.id, portfolio, &used, reply).await;
         }
         messages.push(Message {
             role: saffron_ai::Role::Assistant,
@@ -137,11 +155,43 @@ pub async fn ask(
                 messages,
                 tools: Vec::new(),
                 max_tokens: MAX_TOKENS,
+                web_search: false,
             },
         },
     )
     .await?;
-    finish(&state, session.user.id, portfolio, &used, reply.text).await
+    gather(&mut sources, &reply.sources);
+    let reply = saffron_ai::ChatResponse { sources, ..reply };
+    finish(&state, session.user.id, portfolio, &used, reply).await
+}
+
+/// Adds the pages `found` to `sources`, each once.
+fn gather(sources: &mut Vec<String>, found: &[String]) {
+    for url in found {
+        if !sources.iter().any(|known| known == url) {
+            sources.push(url.clone());
+        }
+    }
+}
+
+/// Whether `user_id` switched web search on and the configured provider offers it.
+async fn search_allowed(state: &AppState, user_id: i64) -> ApiResult<bool> {
+    if !ai::web_search(state, user_id).await? {
+        return Ok(false);
+    }
+    let Some(config) = ai::config(state).await? else {
+        return Err(ApiError::bad_request(
+            "ai_not_configured",
+            "set an AI provider under Settings first",
+        ));
+    };
+    if !ai::search_capable(&config) {
+        return Err(ApiError::bad_request(
+            "search_unavailable",
+            "the configured provider offers no web search for this model",
+        ));
+    }
+    Ok(true)
 }
 
 /// Runs one tool call, or reports the refusal back to the model; the call count
@@ -191,9 +241,9 @@ async fn finish(
     user_id: i64,
     portfolio: &saffron_db::portfolios::Portfolio,
     used: &[String],
-    answer: String,
+    reply: saffron_ai::ChatResponse,
 ) -> ApiResult<Json<AskView>> {
-    let answer = answer.trim();
+    let answer = reply.text.trim();
     if answer.is_empty() {
         return Err(ApiError::new(
             axum::http::StatusCode::BAD_GATEWAY,
@@ -201,7 +251,7 @@ async fn finish(
             "the model gave no answer",
         ));
     }
-    let detail = serde_json::json!({ "tools": used }).to_string();
+    let detail = serde_json::json!({ "tools": used, "sources": reply.sources }).to_string();
     record_audit(
         state,
         audit::Entry {
@@ -215,5 +265,6 @@ async fn finish(
     Ok(Json(AskView {
         answer: answer.to_owned(),
         tools: used.to_vec(),
+        sources: reply.sources,
     }))
 }

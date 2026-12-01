@@ -82,6 +82,7 @@ pub(super) async fn fact_sheet(
         ))],
         tools: Vec::new(),
         max_tokens: MAX_TOKENS,
+        web_search: false,
     })
 }
 

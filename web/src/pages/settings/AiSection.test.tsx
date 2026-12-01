@@ -13,6 +13,7 @@ afterEach(() => {
 function aiView(overrides: Partial<SettingsView['ai']> = {}): SettingsView['ai'] {
   return {
     provider: 'anthropic',
+    anthropic_base: 'https://api.anthropic.com',
     anthropic_model: 'claude-sonnet-5-5',
     anthropic_key_set: false,
     openai_base: 'https://api.openai.com/v1',
@@ -43,6 +44,8 @@ function status(overrides: Partial<AiStatus> = {}): AiStatus {
     cap_eur: '10',
     spent_eur: '0',
     privacy: false,
+    web_search: false,
+    web_search_available: true,
     ...overrides,
   }
 }
@@ -94,6 +97,7 @@ describe('AiSection', () => {
       calls.filter((call) => call.path === '/settings' && call.method === 'PATCH')[0]?.body,
     ).toEqual({
       ai_provider: 'openai',
+      ai_anthropic_base: 'https://api.anthropic.com',
       ai_anthropic_model: 'claude-sonnet-5-5',
       ai_openai_base: 'https://api.openai.com/v1',
       ai_openai_model: 'llama3',

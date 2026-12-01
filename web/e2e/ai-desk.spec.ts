@@ -66,6 +66,8 @@ const STATUS = {
   cap_eur: '10',
   spent_eur: '3.4',
   privacy: false,
+  web_search: false,
+  web_search_available: true,
 }
 
 const POSITIONS = {
@@ -146,7 +148,7 @@ const deskStubs = {
   '/portfolios/9/positions': { body: POSITIONS },
   '/ai/status': { body: STATUS },
   'POST /portfolios/9/ask': {
-    body: { answer: 'You hold 10 Nokia shares.', tools: ['portfolio_summary'] },
+    body: { answer: 'You hold 10 Nokia shares.', tools: ['portfolio_summary'], sources: [] },
   },
 }
 

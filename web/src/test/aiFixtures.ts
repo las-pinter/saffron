@@ -71,6 +71,8 @@ export const STATUS: AiStatus = {
   cap_eur: '10',
   spent_eur: '3.4',
   privacy: false,
+  web_search: false,
+  web_search_available: true,
 }
 
 export const POSITIONS = {
@@ -139,7 +141,7 @@ export function desk(answer = DESK_ANSWER, status: Partial<AiStatus> = {}): Rout
     'GET /portfolios/7/positions': { body: POSITIONS },
     'GET /ai/status': { body: { ...STATUS, ...status } },
     'POST /portfolios/7/ask': {
-      body: { answer, tools: ['portfolio_summary'] },
+      body: { answer, tools: ['portfolio_summary'], sources: [] },
     },
   }
 }

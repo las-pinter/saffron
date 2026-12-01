@@ -46,6 +46,8 @@ pub struct AiView {
     pub provider: String,
     /// The Anthropic model id.
     pub anthropic_model: String,
+    /// The Anthropic endpoint root, for a proxy or a private gateway.
+    pub anthropic_base: String,
     /// Whether an Anthropic key is stored.
     pub anthropic_key_set: bool,
     /// The OpenAI-compatible endpoint root.
@@ -104,6 +106,8 @@ pub struct SettingsPatch {
     #[serde(default)]
     ai_anthropic_model: Option<String>,
     #[serde(default)]
+    ai_anthropic_base: Option<String>,
+    #[serde(default)]
     ai_anthropic_key: Option<String>,
     #[serde(default)]
     ai_openai_base: Option<String>,
@@ -157,6 +161,10 @@ pub async fn update(
         .map(|text| check_provider(text.trim()))
         .transpose()?;
     let ai_anthropic_model = patch.ai_anthropic_model.map(|text| text.trim().to_owned());
+    let ai_anthropic_base = patch
+        .ai_anthropic_base
+        .map(|text| check_ai_url(text.trim()))
+        .transpose()?;
     let ai_anthropic_key = seal_field(&state, patch.ai_anthropic_key, ai::ANTHROPIC_KEY_PURPOSE)?;
     let ai_openai_base = patch
         .ai_openai_base
@@ -214,6 +222,7 @@ pub async fn update(
     let changes = AiChanges {
         provider: ai_provider,
         anthropic_model: ai_anthropic_model,
+        anthropic_base: ai_anthropic_base,
         anthropic_key: ai_anthropic_key,
         openai_base: ai_openai_base,
         openai_model: ai_openai_model,
@@ -269,6 +278,8 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
             anthropic_key_set: settings::get(&state.pool, ai::ANTHROPIC_KEY)
                 .await?
                 .is_some(),
+            anthropic_base: ai::text_or(state, ai::ANTHROPIC_BASE_SETTING, ai::ANTHROPIC_BASE)
+                .await?,
             openai_base: ai::text_or(state, ai::OPENAI_BASE, ai::DEFAULT_OPENAI_BASE).await?,
             openai_model: ai::text_or(state, ai::OPENAI_MODEL, "").await?,
             openai_key_set: settings::get(&state.pool, ai::OPENAI_KEY).await?.is_some(),
@@ -294,6 +305,7 @@ enum KeyChange {
 struct AiChanges {
     provider: Option<String>,
     anthropic_model: Option<String>,
+    anthropic_base: Option<String>,
     anthropic_key: KeyChange,
     openai_base: Option<String>,
     openai_model: Option<String>,
@@ -309,6 +321,9 @@ async fn apply_ai(state: &AppState, user_id: i64, changes: &AiChanges) -> ApiRes
     }
     if let Some(model) = &changes.anthropic_model {
         store(state, ai::ANTHROPIC_MODEL, model, user_id, "model").await?;
+    }
+    if let Some(base) = &changes.anthropic_base {
+        store(state, ai::ANTHROPIC_BASE_SETTING, base, user_id, "base").await?;
     }
     if let Some(base) = &changes.openai_base {
         store(state, ai::OPENAI_BASE, base, user_id, "base").await?;
@@ -374,10 +389,7 @@ fn check_ai_url(text: &str) -> ApiResult<String> {
         return Ok(String::new());
     }
     let parsed = Url::parse(text).map_err(|_| {
-        ApiError::bad_request(
-            "invalid_url",
-            "the AI endpoint is not a URL, such as https://api.openai.com/v1",
-        )
+        ApiError::bad_request("invalid_url", "the AI endpoint is not an http(s) URL")
     })?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
         return Err(ApiError::bad_request(

@@ -17,6 +17,15 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Whether this provider offers its own web search.
+    #[must_use]
+    pub fn supports_web_search(self) -> bool {
+        match self {
+            Self::Anthropic => true,
+            Self::OpenAiCompatible => false,
+        }
+    }
+
     /// The stored name.
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -156,6 +165,8 @@ pub struct ChatRequest {
     pub tools: Vec<ToolDef>,
     /// The answer length limit.
     pub max_tokens: u32,
+    /// Whether the provider's own web search may be used.
+    pub web_search: bool,
 }
 
 /// One completion as the provider answered it.
@@ -171,11 +182,51 @@ pub struct ChatResponse {
     pub input_tokens: u64,
     /// The output tokens the provider counted.
     pub output_tokens: u64,
+    /// The pages the provider's web search used, when it searched.
+    pub sources: Vec<String>,
+    /// How many searches the provider ran and billed.
+    pub searches: u64,
+}
+
+/// Whether `model` accepts the current web-search tool. The provider offers the
+/// tool from these families on; an older model rejects the request outright.
+#[must_use]
+pub fn web_search_capable(model: &str) -> bool {
+    const FAMILIES: &[&str] = &[
+        "claude-fable-5",
+        "claude-opus-5",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
+        "claude-opus-4-6",
+        "claude-sonnet-5",
+        "claude-sonnet-4-6",
+    ];
+    FAMILIES.iter().any(|family| model.starts_with(family))
+}
+
+/// What a reply cost, when the provider reported it beside a failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Usage {
+    /// The input tokens the provider counted.
+    pub input_tokens: u64,
+    /// The output tokens the provider counted.
+    pub output_tokens: u64,
+    /// How many searches the provider ran and billed.
+    pub searches: u64,
 }
 
 /// Why a call failed.
 #[derive(Debug, thiserror::Error)]
 pub enum AiError {
+    /// The provider billed the call but gave no usable answer; the usage rides
+    /// along so its cost still reaches the log and the monthly cap.
+    #[error("{message}")]
+    Incomplete {
+        /// What went wrong.
+        message: String,
+        /// What the provider billed for it.
+        usage: Usage,
+    },
     /// No provider is configured, or the chosen one has no key.
     #[error("the AI provider is not configured")]
     NotConfigured,
@@ -191,6 +242,26 @@ pub enum AiError {
     /// The reply was not the shape the API documents.
     #[error("the AI provider answered something unreadable: {0}")]
     Invalid(String),
+}
+
+impl AiError {
+    /// A reply the provider billed but could not use.
+    #[must_use]
+    pub fn incomplete(message: impl Into<String>, usage: Usage) -> Self {
+        Self::Incomplete {
+            message: message.into(),
+            usage,
+        }
+    }
+
+    /// What the provider billed for a failed call, when it said so.
+    #[must_use]
+    pub fn usage(&self) -> Option<Usage> {
+        match self {
+            Self::Incomplete { usage, .. } => Some(*usage),
+            _ => None,
+        }
+    }
 }
 
 mod wire;

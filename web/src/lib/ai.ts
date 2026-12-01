@@ -54,6 +54,8 @@ export interface TrackRecord {
 export interface AskAnswer {
   answer: string
   tools: string[]
+  /** The pages the provider's web search used. */
+  sources: string[]
 }
 
 /** The newest digest, when one was written. */
@@ -77,8 +79,13 @@ export function runDigest(portfolioId: number): Promise<Digest> {
 }
 
 /** Asks one question about one portfolio. */
-export function ask(portfolioId: number, question: string): Promise<AskAnswer> {
-  return api.post<AskAnswer>(`/portfolios/${portfolioId}/ask`, { question })
+export function ask(portfolioId: number, question: string, search: boolean): Promise<AskAnswer> {
+  return api.post<AskAnswer>(`/portfolios/${portfolioId}/ask`, { question, search })
+}
+
+/** Turns the caller's own web search switch on or off. */
+export function setWebSearch(enabled: boolean): Promise<{ enabled: boolean }> {
+  return api.patch('/ai/web_search', { enabled })
 }
 
 /** Spends one AI request on a call for the instrument. */

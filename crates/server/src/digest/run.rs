@@ -196,6 +196,7 @@ async fn brief(state: &AppState, portfolio: &Portfolio) -> ApiResult<ChatRequest
         messages: vec![Message::user(digest_message(&facts))],
         tools: Vec::new(),
         max_tokens: MAX_TOKENS,
+        web_search: false,
     })
 }
 

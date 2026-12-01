@@ -34,6 +34,7 @@ mod support {
             messages: vec![Message::user("Hello")],
             tools: Vec::new(),
             max_tokens: 64,
+            web_search: false,
         }
     }
 

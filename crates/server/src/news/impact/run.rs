@@ -77,6 +77,7 @@ pub(super) async fn read_item(
         ))],
         tools: Vec::new(),
         max_tokens: MAX_TOKENS,
+        web_search: false,
     };
     let reply = match complete(
         state,

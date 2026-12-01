@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::super::{AiError, ChatRequest, ChatResponse, Config, Role, ToolCall};
+use super::super::{AiError, ChatRequest, ChatResponse, Config, Role, ToolCall, Usage};
 
 /// The Anthropic request body; the system prompt travels beside the messages.
 pub(crate) fn anthropic_body(config: &Config, request: &ChatRequest) -> Value {
@@ -58,18 +58,27 @@ pub(crate) fn anthropic_body(config: &Config, request: &ChatRequest) -> Value {
     if let Some(system) = &request.system {
         body["system"] = json!(system);
     }
-    if !request.tools.is_empty() {
-        body["tools"] = json!(
-            request
-                .tools
-                .iter()
-                .map(|tool| json!({
-                    "name": tool.name,
-                    "description": tool.description,
-                    "input_schema": tool.input_schema,
-                }))
-                .collect::<Vec<_>>()
-        );
+    let mut tools: Vec<Value> = request
+        .tools
+        .iter()
+        .map(|tool| {
+            json!({
+                "name": tool.name,
+                "description": tool.description,
+                "input_schema": tool.input_schema,
+            })
+        })
+        .collect();
+    if request.web_search {
+        // The provider's own search runs server-side; one use keeps the cost known.
+        tools.push(json!({
+            "type": "web_search_20260209",
+            "name": "web_search",
+            "max_uses": 1,
+        }));
+    }
+    if !tools.is_empty() {
+        body["tools"] = Value::Array(tools);
     }
     body
 }
@@ -78,6 +87,9 @@ pub(crate) fn anthropic_body(config: &Config, request: &ChatRequest) -> Value {
 struct AnthropicReply {
     #[serde(default)]
     model: Option<String>,
+    /// Why the reply ended; `pause_turn` means the server-side search paused.
+    #[serde(default)]
+    stop_reason: Option<String>,
     #[serde(default)]
     content: Vec<AnthropicBlock>,
     #[serde(default)]
@@ -96,6 +108,18 @@ struct AnthropicBlock {
     name: Option<String>,
     #[serde(default)]
     input: Option<Value>,
+    /// The pages a text block's claims cite.
+    #[serde(default)]
+    citations: Vec<Citation>,
+    /// The pages a `web_search_tool_result` block found.
+    #[serde(default)]
+    content: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct Citation {
+    #[serde(default)]
+    url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -104,6 +128,14 @@ struct AnthropicUsage {
     input_tokens: u64,
     #[serde(default)]
     output_tokens: u64,
+    #[serde(default)]
+    server_tool_use: Option<ServerToolUse>,
+}
+
+#[derive(Deserialize)]
+struct ServerToolUse {
+    #[serde(default)]
+    web_search_requests: u64,
 }
 
 pub(crate) fn parse_anthropic(text: &str) -> Result<ChatResponse, AiError> {
@@ -128,20 +160,79 @@ pub(crate) fn parse_anthropic(text: &str) -> Result<ChatResponse, AiError> {
             })
         })
         .collect();
-    if answer.is_empty() && tool_calls.is_empty() {
-        return Err(AiError::Invalid("the reply holds no text".to_owned()));
-    }
     let usage = reply.usage.unwrap_or(AnthropicUsage {
         input_tokens: 0,
         output_tokens: 0,
+        server_tool_use: None,
     });
+    let billed = Usage {
+        input_tokens: usage.input_tokens,
+        output_tokens: usage.output_tokens,
+        searches: usage
+            .server_tool_use
+            .as_ref()
+            .map_or(0, |tools| tools.web_search_requests),
+    };
+    if reply.stop_reason.as_deref() == Some("pause_turn") {
+        // The server-side search loop paused; the conversation cannot resume
+        // without its tool blocks, so the call fails and the user asks again.
+        return Err(AiError::incomplete(
+            "the provider paused the web search; ask again",
+            billed,
+        ));
+    }
+    if answer.is_empty() && tool_calls.is_empty() {
+        return Err(AiError::incomplete("the reply holds no text", billed));
+    }
     Ok(ChatResponse {
         model: reply.model.unwrap_or_default(),
         text: answer,
         tool_calls,
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
+        sources: sources_of(&reply.content),
+        searches: billed.searches,
     })
+}
+
+/// The pages the reply used: the ones its text cites, or, when it cites none,
+/// the ones its search found. Each page appears once, in order, and only an
+/// http(s) page is kept, so untrusted text cannot become a `javascript:` link.
+fn sources_of(blocks: &[AnthropicBlock]) -> Vec<String> {
+    let mut cited: Vec<String> = Vec::new();
+    let mut found: Vec<String> = Vec::new();
+    for block in blocks {
+        for citation in &block.citations {
+            if let Some(url) = citation.url.as_deref().filter(|url| is_web(url)) {
+                push_once(&mut cited, url);
+            }
+        }
+        if block.kind == "web_search_tool_result"
+            && let Some(results) = block.content.as_ref().and_then(Value::as_array)
+        {
+            for result in results {
+                if let Some(url) = result
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .filter(|url| is_web(url))
+                {
+                    push_once(&mut found, url);
+                }
+            }
+        }
+    }
+    if cited.is_empty() { found } else { cited }
+}
+
+/// Whether `url` is a page a browser should follow.
+fn is_web(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|parsed| matches!(parsed.scheme(), "http" | "https"))
+}
+
+fn push_once(urls: &mut Vec<String>, url: &str) {
+    if !urls.iter().any(|known| known == url) {
+        urls.push(url.to_owned());
+    }
 }
 
 #[cfg(test)]
@@ -175,6 +266,100 @@ mod tests {
         assert_eq!(reply.text, "Hi\nthere");
         assert_eq!(reply.input_tokens, 12);
         assert_eq!(reply.output_tokens, 34);
+    }
+
+    #[test]
+    fn the_search_tool_is_offered_only_when_asked_for() {
+        let mut request = request();
+        request.web_search = true;
+
+        let body = anthropic_body(&config(Kind::Anthropic), &request);
+        assert_eq!(body["tools"][0]["type"], json!("web_search_20260209"));
+        assert_eq!(body["tools"][0]["max_uses"], json!(1));
+
+        request.web_search = false;
+        let plain = anthropic_body(&config(Kind::Anthropic), &request);
+        assert!(
+            plain.get("tools").is_none(),
+            "no tool at all when none is used"
+        );
+    }
+
+    #[test]
+    fn a_searched_reply_names_the_pages_it_used() {
+        let reply = parse_anthropic(
+            r#"{"model":"a-model","content":[
+                {"type":"web_search_tool_result","content":[
+                    {"type":"web_search_result","url":"https://example.com/one","title":"One"}]},
+                {"type":"text","text":"One rose.",
+                 "citations":[{"type":"web_search_result_location",
+                               "url":"https://example.com/one","title":"One"},
+                              {"type":"web_search_result_location",
+                               "url":"https://example.com/two","title":"Two"}]}],
+                "usage":{"input_tokens":5,"output_tokens":6}}"#,
+        )
+        .expect("parse");
+
+        assert_eq!(
+            reply.sources,
+            vec!["https://example.com/one", "https://example.com/two"]
+        );
+    }
+
+    #[test]
+    fn a_searched_reply_counts_the_searches_it_ran() {
+        let reply = parse_anthropic(
+            r#"{"model":"a-model","content":[{"type":"text","text":"One rose."}],
+                "usage":{"input_tokens":5,"output_tokens":6,
+                         "server_tool_use":{"web_search_requests":1}}}"#,
+        )
+        .expect("parse");
+
+        assert_eq!(reply.searches, 1);
+    }
+
+    #[test]
+    fn citations_win_over_found_pages_and_only_web_schemes_are_kept() {
+        let reply = parse_anthropic(
+            r#"{"model":"a-model","content":[
+                {"type":"web_search_tool_result","content":[
+                    {"type":"web_search_result","url":"https://example.com/found"}]},
+                {"type":"text","text":"One rose.","citations":[
+                    {"type":"web_search_result_location","url":"https://example.com/cited"},
+                    {"type":"web_search_result_location","url":"javascript:alert(1)"}]}],
+                "usage":{"input_tokens":5,"output_tokens":6,
+                         "server_tool_use":{"web_search_requests":1}}}"#,
+        )
+        .expect("parse");
+
+        assert_eq!(reply.sources, vec!["https://example.com/cited"]);
+    }
+
+    #[test]
+    fn a_paused_search_turn_is_not_an_answer() {
+        let paused = parse_anthropic(
+            r#"{"model":"a-model","stop_reason":"pause_turn",
+                "content":[{"type":"server_tool_use","id":"srv-1","name":"web_search"}],
+                "usage":{"input_tokens":5,"output_tokens":6,
+                         "server_tool_use":{"web_search_requests":1}}}"#,
+        );
+
+        let usage = paused
+            .expect_err("a pause is not an answer")
+            .usage()
+            .expect("the billed usage survives the failure");
+        assert_eq!(usage.input_tokens, 5);
+        assert_eq!(usage.output_tokens, 6);
+        assert_eq!(usage.searches, 1);
+    }
+
+    #[test]
+    fn only_models_that_accept_the_search_tool_are_capable() {
+        assert!(crate::provider::web_search_capable("claude-sonnet-5-5"));
+        assert!(crate::provider::web_search_capable("claude-opus-4-6"));
+        assert!(!crate::provider::web_search_capable(
+            "claude-3-haiku-20240307"
+        ));
     }
 
     #[test]

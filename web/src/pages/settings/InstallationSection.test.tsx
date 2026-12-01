@@ -21,6 +21,7 @@ function news(overrides: Partial<SettingsView['news']> = {}) {
 function ai(overrides: Partial<SettingsView['ai']> = {}): SettingsView['ai'] {
   return {
     provider: 'anthropic',
+    anthropic_base: 'https://api.anthropic.com',
     anthropic_model: 'claude-sonnet-5-5',
     anthropic_key_set: false,
     openai_base: 'https://api.openai.com/v1',

@@ -98,6 +98,7 @@ fn request(system: Option<String>) -> ChatRequest {
         messages: vec![Message::user("What should I do?")],
         tools: Vec::new(),
         max_tokens: 100,
+        web_search: false,
     }
 }
 

@@ -19,13 +19,18 @@ interface Props {
   enabled: boolean
   /** Why the box is off, when it is. */
   denial: string | null
+  /** Whether the user allows the provider's web search. */
+  searchAllowed: boolean
+  /** Whether the configured provider offers web search at all. */
+  searchAvailable: boolean
 }
 
 /** One question at a time, each sent alone; the page keeps the conversation. */
-export function AskBox({ portfolioId, enabled, denial }: Props) {
+export function AskBox({ portfolioId, enabled, denial, searchAllowed, searchAvailable }: Props) {
   const { t } = useTranslation()
   const [entries, setEntries] = useState<Entry[]>([])
   const [question, setQuestion] = useState('')
+  const [search, setSearch] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -38,7 +43,9 @@ export function AskBox({ portfolioId, enabled, denial }: Props) {
     setEntries((all) => [...all, { question: text, answer: null, failure: null }])
     setQuestion('')
     try {
-      const answer = await ask(portfolioId, text)
+      const answer = await ask(portfolioId, text, search && searchAvailable && searchAllowed)
+      // The opt-in covers this question only; the next one asks again.
+      setSearch(false)
       setEntries((all) =>
         all.map((entry, index) => (index === all.length - 1 ? { ...entry, answer } : entry)),
       )
@@ -100,6 +107,23 @@ export function AskBox({ portfolioId, enabled, denial }: Props) {
               {t('aiDesk.ask.submit')}
             </button>
           </form>
+          <div className="mt-3">
+            <label className="flex min-h-11 items-center gap-2 text-sm text-sf-text-secondary">
+              <input
+                type="checkbox"
+                checked={search && searchAvailable && searchAllowed}
+                disabled={!searchAvailable || !searchAllowed}
+                onChange={(event) => setSearch(event.target.checked)}
+              />
+              {t('aiDesk.ask.search')}
+            </label>
+            {searchAvailable ? null : (
+              <p className="mt-1 text-xs text-sf-text-muted">{t('aiDesk.ask.searchUnavailable')}</p>
+            )}
+            {searchAvailable && !searchAllowed ? (
+              <p className="mt-1 text-xs text-sf-text-muted">{t('aiDesk.ask.searchOff')}</p>
+            ) : null}
+          </div>
           <p className="mt-2 text-xs text-sf-text-muted">{t('aiDesk.ask.hint')}</p>
           {error === null ? null : (
             <div className="mt-3">
@@ -122,6 +146,25 @@ export function AskBox({ portfolioId, enabled, denial }: Props) {
                       <p className="mt-1 whitespace-pre-line leading-relaxed">
                         {entry.answer.answer}
                       </p>
+                      {entry.answer.sources.length === 0 ? null : (
+                        <div className="mt-2">
+                          <p className="text-xs text-sf-text-muted">{t('aiDesk.ask.sources')}</p>
+                          <ul className="text-xs">
+                            {entry.answer.sources.map((url) => (
+                              <li key={url}>
+                                <a
+                                  href={url}
+                                  className="break-all text-sf-accent hover:text-sf-accent-on-soft"
+                                  rel="noreferrer"
+                                  target="_blank"
+                                >
+                                  {url}
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                       <p className="mt-1 text-xs text-sf-text-muted">
                         {entry.answer.tools.length === 0
                           ? t('aiDesk.ask.toolsNone')

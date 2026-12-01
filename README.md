@@ -236,6 +236,14 @@ curl -X PATCH http://localhost:8640/api/settings \
   -b cookies.txt -d '{"discovery_on":true}'
 ```
 
+### AI web search
+
+Off by default. An administrator picks a provider that offers search (Anthropic;
+an OpenAI-compatible endpoint has none), each user switches it on under Settings,
+and every question in the ask box opts in once more. The pages an answer used are
+listed with it as links, and one search adds EUR 0.01 to the call log beside its
+tokens, inside the monthly cap. The scheduled digest never searches.
+
 ### MCP for AI agents
 
 Saffron answers the same read-only tools at `POST /mcp` as the AI features use:

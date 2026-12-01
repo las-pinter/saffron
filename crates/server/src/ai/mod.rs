@@ -50,6 +50,8 @@ pub const CAP_EUR: &str = "ai.cap_eur";
 pub const PRICES: &str = "ai.prices";
 /// The per-user privacy mode.
 pub const PRIVACY: &str = "ai.privacy";
+/// The per-user switch that lets the ask box use the provider's web search.
+pub const WEB_SEARCH: &str = "ai.web_search";
 
 /// The provider used until an administrator chooses another.
 pub const DEFAULT_PROVIDER: &str = "anthropic";
@@ -57,8 +59,10 @@ pub const DEFAULT_PROVIDER: &str = "anthropic";
 pub const DEFAULT_ANTHROPIC_MODEL: &str = "claude-sonnet-5-5";
 /// The monthly budget used until an administrator chooses another.
 pub const DEFAULT_CAP_EUR: &str = "10";
-/// The Anthropic endpoint root.
+/// The Anthropic endpoint root, replaced through Settings for a proxy.
 pub const ANTHROPIC_BASE: &str = "https://api.anthropic.com";
+/// The setting that replaces the Anthropic endpoint root.
+pub const ANTHROPIC_BASE_SETTING: &str = "ai.anthropic_base";
 /// The `OpenAI` endpoint root, replaced for Ollama.
 pub const DEFAULT_OPENAI_BASE: &str = "https://api.openai.com/v1";
 /// The sealing purpose of the Anthropic key.
@@ -84,9 +88,10 @@ pub async fn config(state: &AppState) -> ApiResult<Option<Config>> {
             };
             Config {
                 kind,
-                base: Url::parse(ANTHROPIC_BASE).map_err(|error| {
-                    ApiError::internal(format!("the Anthropic endpoint is unusable: {error}"))
-                })?,
+                base: Url::parse(&text_or(state, ANTHROPIC_BASE_SETTING, ANTHROPIC_BASE).await?)
+                    .map_err(|error| {
+                        ApiError::internal(format!("the Anthropic endpoint is unusable: {error}"))
+                    })?,
                 model: text_or(state, ANTHROPIC_MODEL, DEFAULT_ANTHROPIC_MODEL).await?,
                 key: Some(key),
             }
@@ -131,6 +136,21 @@ pub async fn price_overrides(state: &AppState) -> ApiResult<BTreeMap<String, Pri
 /// Whether `user_id` keeps EUR amounts out of their prompts.
 pub async fn privacy(state: &AppState, user_id: i64) -> ApiResult<bool> {
     Ok(user_settings::get(&state.pool, user_id, PRIVACY)
+        .await?
+        .as_deref()
+        == Some("on"))
+}
+
+/// Whether `config` offers the web-search tool: its wire format must have one,
+/// and its model must be a family that accepts the current tool type.
+#[must_use]
+pub fn search_capable(config: &Config) -> bool {
+    config.kind.supports_web_search() && saffron_ai::provider::web_search_capable(&config.model)
+}
+
+/// Whether `user_id` allows the provider's web search in the ask box.
+pub async fn web_search(state: &AppState, user_id: i64) -> ApiResult<bool> {
+    Ok(user_settings::get(&state.pool, user_id, WEB_SEARCH)
         .await?
         .as_deref()
         == Some("on"))
@@ -206,10 +226,15 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/ai/status", get(status))
         .route("/ai/privacy", patch(set_privacy))
+        .route("/ai/web_search", patch(set_web_search))
         .route("/ai/calls", get(calls))
 }
 
 /// This month's spend and the caller's privacy mode.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag answers one independent question the desk and the box ask"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatusView {
     /// Whether a provider is ready to answer.
@@ -224,6 +249,10 @@ pub struct StatusView {
     pub spent_eur: Decimal,
     /// Whether the caller keeps EUR amounts out of prompts.
     pub privacy: bool,
+    /// Whether the caller allows the provider's web search in the ask box.
+    pub web_search: bool,
+    /// Whether the configured provider offers web search at all.
+    pub web_search_available: bool,
 }
 
 /// `GET /api/ai/status`
@@ -248,6 +277,8 @@ pub async fn status(
         cap_eur: cap(&state).await?,
         spent_eur: spent(&state, now).await?,
         privacy: privacy(&state, session.user.id).await?,
+        web_search: web_search(&state, session.user.id).await?,
+        web_search_available: configured.as_ref().is_some_and(search_capable),
     }))
 }
 
@@ -278,6 +309,37 @@ pub async fn set_privacy(
     };
     record_audit(&state, entry).await;
     Ok(Json(PrivacyPatch {
+        enabled: patch.enabled,
+    }))
+}
+
+/// Body of `PATCH /api/ai/web_search`, and its answer.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebSearchPatch {
+    enabled: bool,
+}
+
+/// `PATCH /api/ai/web_search`: the caller's own web search switch.
+pub async fn set_web_search(
+    State(state): State<AppState>,
+    CurrentUser(session): CurrentUser,
+    JsonBody(patch): JsonBody<WebSearchPatch>,
+) -> ApiResult<Json<WebSearchPatch>> {
+    if patch.enabled {
+        user_settings::set(&state.pool, session.user.id, WEB_SEARCH, "on").await?;
+    } else {
+        user_settings::remove(&state.pool, session.user.id, WEB_SEARCH).await?;
+    }
+    let detail = serde_json::json!({ "enabled": patch.enabled }).to_string();
+    let entry = audit::Entry {
+        user_id: Some(session.user.id),
+        action: "ai.web_search",
+        target: None,
+        detail: Some(&detail),
+    };
+    record_audit(&state, entry).await;
+    Ok(Json(WebSearchPatch {
         enabled: patch.enabled,
     }))
 }

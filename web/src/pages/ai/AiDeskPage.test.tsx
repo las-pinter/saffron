@@ -52,7 +52,53 @@ describe('AiDeskPage', () => {
     expect(await screen.findByText(DESK_ANSWER)).toBeInTheDocument()
     expect(screen.getByText('Read: portfolio_summary')).toBeInTheDocument()
     const sent = calls.find((call) => call.path === '/portfolios/7/ask' && call.method === 'POST')
-    expect((sent as Call | undefined)?.body).toEqual({ question: 'How much Nokia do I hold?' })
+    expect((sent as Call | undefined)?.body).toEqual({
+      question: 'How much Nokia do I hold?',
+      search: false,
+    })
+  })
+
+  it('offers web search only when the user and the provider allow it', async () => {
+    const calls = fakeApi({
+      ...desk(DESK_ANSWER, { web_search: true }),
+      'POST /portfolios/7/ask': {
+        body: {
+          answer: 'Nokia rose after the report.',
+          tools: [],
+          sources: ['https://example.com/nokia'],
+        },
+      },
+    })
+    renderApp('/ai')
+
+    const box = within(await screen.findByRole('region', { name: 'Ask about your portfolio' }))
+    const option = box.getByRole('checkbox', { name: 'Search the web for this question' })
+    expect(option).toBeEnabled()
+    await userEvent.click(option)
+    await userEvent.type(box.getByPlaceholderText(/Ask/), 'What is Nokia doing?')
+    await userEvent.click(box.getByRole('button', { name: 'Ask' }))
+
+    expect(await box.findByText('Nokia rose after the report.')).toBeInTheDocument()
+    const sent = calls.find((call) => call.path === '/portfolios/7/ask' && call.method === 'POST')
+    expect(sent?.body).toEqual({ question: 'What is Nokia doing?', search: true })
+    expect(box.getByRole('link', { name: 'https://example.com/nokia' })).toHaveAttribute(
+      'href',
+      'https://example.com/nokia',
+    )
+    // The opt-in covers that one question only.
+    expect(
+      box.getByRole('checkbox', { name: 'Search the web for this question' }),
+    ).not.toBeChecked()
+  })
+
+  it('explains why web search is off and never offers it', async () => {
+    fakeApi(desk(DESK_ANSWER, { web_search_available: false }))
+    renderApp('/ai')
+
+    const box = within(await screen.findByRole('region', { name: 'Ask about your portfolio' }))
+    const option = box.getByRole('checkbox', { name: 'Search the web for this question' })
+    expect(option).toBeDisabled()
+    expect(box.getByText('The configured model offers no web search.')).toBeInTheDocument()
   })
 
   it('shows the newest call when an instrument was called more than once', async () => {
