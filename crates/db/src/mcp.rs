@@ -11,6 +11,8 @@ pub struct Token {
     pub user_id: i64,
     /// The name its owner gave it.
     pub name: String,
+    /// `read` or `write`: what the token may call.
+    pub scope: String,
     /// When it was created, as RFC 3339 text.
     pub created_at: String,
     /// When it last answered a call, as RFC 3339 text.
@@ -23,7 +25,7 @@ pub struct Token {
 macro_rules! select_tokens {
     ($tail:literal) => {
         concat!(
-            "SELECT id, user_id, name, created_at, last_used_at, revoked_at
+            "SELECT id, user_id, name, scope, created_at, last_used_at, revoked_at
              FROM mcp_tokens ",
             $tail
         )
@@ -35,16 +37,18 @@ pub async fn create(
     pool: &SqlitePool,
     user_id: i64,
     name: &str,
+    scope: &str,
     token_hash: &[u8],
     now: &str,
 ) -> Result<Token, sqlx::Error> {
     sqlx::query_as::<_, Token>(
-        "INSERT INTO mcp_tokens (user_id, name, token_hash, created_at)
-         VALUES (?, ?, ?, ?)
-         RETURNING id, user_id, name, created_at, last_used_at, revoked_at",
+        "INSERT INTO mcp_tokens (user_id, name, scope, token_hash, created_at)
+         VALUES (?, ?, ?, ?, ?)
+         RETURNING id, user_id, name, scope, created_at, last_used_at, revoked_at",
     )
     .bind(user_id)
     .bind(name)
+    .bind(scope)
     .bind(token_hash)
     .bind(now)
     .fetch_one(pool)
@@ -84,7 +88,7 @@ pub async fn revoke(
 /// disabled owner's token answer nothing.
 pub async fn live(pool: &SqlitePool, token_hash: &[u8]) -> Result<Option<Token>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT t.id, t.user_id, t.name, t.created_at, t.last_used_at, t.revoked_at
+        "SELECT t.id, t.user_id, t.name, t.scope, t.created_at, t.last_used_at, t.revoked_at
          FROM mcp_tokens t JOIN users u ON u.id = t.user_id
          WHERE t.token_hash = ? AND t.revoked_at IS NULL AND u.disabled_at IS NULL",
     )

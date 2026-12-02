@@ -17,6 +17,7 @@ afterEach(() => {
 const TOKEN: McpToken = {
   id: 4,
   name: 'Desk agent',
+  scope: 'read',
   created_at: '2026-12-01T09:00:00Z',
   last_used_at: null,
 }
@@ -32,7 +33,7 @@ describe('the connected agents panel', () => {
 
     const agents = within(await screen.findByRole('region', { name: 'Connected agents' }))
     expect(await agents.findByText('Desk agent')).toBeInTheDocument()
-    expect(agents.getByText('Never used')).toBeInTheDocument()
+    expect(agents.getByText('Read-only · Never used')).toBeInTheDocument()
   })
 
   it('creates a token and shows its secret once', async () => {
@@ -56,12 +57,38 @@ describe('the connected agents panel', () => {
     await userEvent.click(agents.getByRole('button', { name: 'Create a token' }))
 
     const posted = calls.find((call) => call.method === 'POST' && call.path === '/mcp/tokens')
-    expect(posted?.body).toEqual({ name: 'Laptop' })
+    expect(posted?.body).toEqual({ name: 'Laptop', scope: 'read' })
     expect(
       await agents.findByText('abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG'),
     ).toBeInTheDocument()
     expect(agents.getByText('It is shown once; Saffron keeps only its hash.')).toBeInTheDocument()
     expect(agents.getByText('Laptop')).toBeInTheDocument()
+  })
+
+  it('creates a write token only when changes are allowed', async () => {
+    const calls = fakeApi({
+      ...desk(),
+      'POST /mcp/tokens': {
+        status: 201,
+        body: {
+          ...TOKEN,
+          id: 6,
+          name: 'Laptop',
+          scope: 'write',
+          token: 'saffron-agent-secret',
+        },
+      },
+    })
+    renderApp('/ai')
+
+    const agents = within(await screen.findByRole('region', { name: 'Connected agents' }))
+    await userEvent.type(agents.getByLabelText('Token name'), 'Laptop')
+    await userEvent.click(agents.getByLabelText('Allow changes'))
+    await userEvent.click(agents.getByRole('button', { name: 'Create a token' }))
+
+    const posted = calls.find((call) => call.method === 'POST' && call.path === '/mcp/tokens')
+    expect(posted?.body).toEqual({ name: 'Laptop', scope: 'write' })
+    expect(await agents.findByText('Can change the book', { exact: false })).toBeInTheDocument()
   })
 
   it('says so when the clipboard refuses the secret', async () => {

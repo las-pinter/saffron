@@ -17,6 +17,7 @@ use crate::{
     error::{ApiError, ApiResult},
     request::{JsonBody, PathParam},
     state::AppState,
+    tools::Scope,
     users::record_audit,
 };
 
@@ -34,6 +35,8 @@ pub struct TokenView {
     pub id: i64,
     /// The name its owner gave it.
     pub name: String,
+    /// `read` or `write`: what the token may call.
+    pub scope: String,
     /// When it was created, as RFC 3339 UTC.
     pub created_at: String,
     /// When it last answered a call, as RFC 3339 UTC.
@@ -45,6 +48,7 @@ impl TokenView {
         Self {
             id: token.id,
             name: token.name,
+            scope: token.scope,
             created_at: token.created_at,
             last_used_at: token.last_used_at,
         }
@@ -66,6 +70,9 @@ pub struct CreatedTokenView {
 #[serde(deny_unknown_fields)]
 pub struct NewToken {
     name: String,
+    /// `read` (the default) or `write`, the scope the token gets.
+    #[serde(default)]
+    scope: Option<String>,
 }
 
 /// `GET /api/mcp/tokens`: the caller's live tokens, newest first.
@@ -90,21 +97,28 @@ pub async fn create(
             "a token needs a name of 1 to 80 characters",
         ));
     }
+    let scope = match request.scope.as_deref() {
+        None => Scope::Read,
+        Some(text) => Scope::parse(text)
+            .ok_or_else(|| ApiError::bad_request("invalid_scope", "a token is read or write"))?,
+    };
     let token = random_token().map_err(|error: RandomError| ApiError::internal(error))?;
     let hash = hash_token(&token);
     let stored = store::create(
         &state.pool,
         user.0.user.id,
         name,
+        scope.as_str(),
         &hash,
         &time::to_text(state.clock.now()),
     )
     .await?;
+    let detail = format!("scope {}", scope.as_str());
     let entry = audit::Entry {
         user_id: Some(user.0.user.id),
         action: "mcp.token.create",
         target: Some(name),
-        detail: None,
+        detail: Some(&detail),
     };
     record_audit(&state, entry).await;
     Ok((

@@ -154,11 +154,23 @@ pub async fn create(
     access: PortfolioAccess,
     JsonBody(request): JsonBody<CreateRequest>,
 ) -> ApiResult<(StatusCode, Json<TransactionView>)> {
-    let portfolio_id = access.0.portfolio.id;
+    let view = create_in(&state, &session.user, &access.0, request).await?;
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+/// Adds `request` to the portfolio for `user`; the route and the MCP write tool
+/// share it.
+pub async fn create_in(
+    state: &AppState,
+    user: &User,
+    access: &Access,
+    request: CreateRequest,
+) -> ApiResult<TransactionView> {
+    let portfolio_id = access.portfolio.id;
     let account = accounts::get(&state.pool, portfolio_id, request.account_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    let parsed = parse_request(&state, &account, &request, CANDIDATE).await?;
+    let parsed = parse_request(state, &account, &request, CANDIDATE).await?;
     let new = new_transaction(&parsed.transaction, parsed.note.as_deref());
     let _writing = state.book_writes.lock().await;
     refuse_closed(
@@ -166,20 +178,12 @@ pub async fn create(
             .await?
             .ok_or_else(ApiError::not_found)?,
     )?;
-    check_book(&state, portfolio_id, &parsed.transaction, None).await?;
-    let id = transactions::create(&state.pool, new, session.user.id, state.clock.now()).await?;
-    audit_change(
-        &state,
-        &session.user,
-        &access.0,
-        "transaction.create",
-        &parsed,
-        Some(id),
-    )
-    .await;
+    check_book(state, portfolio_id, &parsed.transaction, None).await?;
+    let id = transactions::create(&state.pool, new, user.id, state.clock.now()).await?;
+    audit_change(state, user, access, "transaction.create", &parsed, Some(id)).await;
     let mut view = TransactionView::new(id, &parsed.transaction);
     view.note = parsed.note;
-    Ok((StatusCode::CREATED, Json(view)))
+    Ok(view)
 }
 
 /// `PATCH /api/portfolios/{portfolio_id}/transactions/{transaction_id}`: replaces
@@ -191,11 +195,23 @@ pub async fn update(
     PathParam((_, transaction_id)): PathParam<(i64, i64)>,
     JsonBody(request): JsonBody<CreateRequest>,
 ) -> ApiResult<Json<TransactionView>> {
-    let portfolio_id = access.0.portfolio.id;
+    let view = update_in(&state, &session.user, &access.0, transaction_id, request).await?;
+    Ok(Json(view))
+}
+
+/// Replaces the row for `user`; the route and the MCP write tool share it.
+pub async fn update_in(
+    state: &AppState,
+    user: &User,
+    access: &Access,
+    transaction_id: i64,
+    request: CreateRequest,
+) -> ApiResult<TransactionView> {
+    let portfolio_id = access.portfolio.id;
     let account = accounts::get(&state.pool, portfolio_id, request.account_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    let parsed = parse_request(&state, &account, &request, transaction_id).await?;
+    let parsed = parse_request(state, &account, &request, transaction_id).await?;
     let new = new_transaction(&parsed.transaction, parsed.note.as_deref());
     let _writing = state.book_writes.lock().await;
     refuse_closed(
@@ -213,7 +229,7 @@ pub async fn update(
         .ok_or_else(ApiError::not_found)?;
     refuse_closed(&current)?;
     check_book(
-        &state,
+        state,
         portfolio_id,
         &parsed.transaction,
         Some(transaction_id),
@@ -231,9 +247,9 @@ pub async fn update(
         return Err(ApiError::not_found());
     }
     audit_change(
-        &state,
-        &session.user,
-        &access.0,
+        state,
+        user,
+        access,
         "transaction.update",
         &parsed,
         Some(transaction_id),
@@ -241,7 +257,7 @@ pub async fn update(
     .await;
     let mut view = TransactionView::new(transaction_id, &parsed.transaction);
     view.note = parsed.note;
-    Ok(Json(view))
+    Ok(view)
 }
 
 /// A transaction request that passed the field checks, as the engine reads it.

@@ -219,7 +219,15 @@ async fn tool_result(
         return (error.to_string(), true);
     }
     used.push(call.name.clone());
-    match crate::tools::call(state, user_id, &call.name, &call.arguments).await {
+    match crate::tools::call(
+        state,
+        user_id,
+        &call.name,
+        &call.arguments,
+        crate::tools::Scope::Read,
+    )
+    .await
+    {
         Ok(answer) => (
             serde_json::to_string(&answer)
                 .unwrap_or_else(|_| "{\"error\": \"the answer could not be read\"}".to_owned()),

@@ -4,8 +4,9 @@ Saffron is a self-hosted portfolio monitor for individuals and households. It
 records savings, stocks, ETFs, and funds with their purchase lots, tracks
 prices, computes performance, watches the news, and tells you what needs
 attention. An optional AI layer gives grounded opinions on your holdings and
-keeps a track record of how those opinions turned out. A read-only MCP
-endpoint lets AI agents query your data.
+keeps a track record of how those opinions turned out. An MCP endpoint lets AI
+agents query your data, and a write-scoped token can also record transactions
+and manual prices.
 
 The first data-coverage target is what a Finnish investor can buy through a
 local bank (Finnish funds, Nasdaq Helsinki stocks, UCITS ETFs, US stocks), with
@@ -28,7 +29,8 @@ exchanges, and data providers are configuration.
   Ollama): daily digest, buy/hold/sell/watch opinions with a measured track
   record, and an ask box; optional web search, off by default
 - Daily discovery scan of a curated, editable set of instruments
-- Read-only MCP server for AI agents
+- MCP server for AI agents: read tools by default, and write-scoped tokens that
+  can add transactions and enter manual prices
 - A few user accounts with private or shared portfolios; passkey login
 - One Docker container with SQLite, meant to run behind a VPN such as Tailscale
 
@@ -340,21 +342,32 @@ alias on a proxy needs no setting change.
 
 ### MCP for AI agents
 
-Saffron answers the same read-only tools at `POST /mcp` as the AI features use:
+Saffron answers the same read tools at `POST /mcp` as the AI features use:
 `portfolio_summary`, `holdings`, `performance`, `lots`, `prices`, and `news`,
 each with `as_of` and `source` in its answer. The transport is streamable HTTP
 with one JSON-RPC 2.0 request per call (`initialize`, `ping`, `tools/list`,
 `tools/call`); no server-initiated stream is offered.
 
-A token is per user and reaches only that user's portfolios. Create one in the
-AI desk's connected-agents panel, or with the API; the secret is answered once
-and only its hash is stored:
+A token is per user and reaches only that user's portfolios. Every token has a
+scope: a `read` token (the default) lists the six read tools alone, while a
+`write` token also gets `add_transaction`, `edit_transaction`, and
+`enter_price`. The write tools run the same checks as the web app: a
+transaction needs the editor role and refuses an archived portfolio, a manual
+price may come from any member, and every write is audited. A read token that
+calls a write tool gets the unknown-tool error, so it cannot tell the tool
+exists.
+
+Create a token in the AI desk's connected-agents panel (tick "Allow changes"
+for a write token), or with the API; the secret is answered once and only its
+hash is stored:
 
 ```sh
 curl -X POST http://localhost:8640/api/mcp/tokens \
   -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
   -b cookies.txt -d '{"name":"Claude Desktop"}'
 ```
+
+Add `"scope":"write"` to mint a write token.
 
 Point the client at `http://<host>:8640/mcp` with
 `Authorization: Bearer <token>`. Every tool call is logged with its token and
