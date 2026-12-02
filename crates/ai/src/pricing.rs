@@ -35,8 +35,9 @@ pub struct Price {
 
 /// The built-in catalogue: model, input price, output price, in EUR per million
 /// tokens at about 0.92 EUR per USD. The Anthropic list prices are $4/$20
-/// (Opus 5.5), $2/$10 (Sonnet 5.5), and $0.10/$0.50 (Haiku 5.5); an
-/// administrator overrides any row.
+/// (Opus 5.5), $2/$10 (Sonnet 5.5), and $0.10/$0.50 (Haiku 5.5); the `OpenAI` rows
+/// follow $2/$8 (`gpt-4.1`) and $0.15/$0.60 (`gpt-4o-mini`). An administrator
+/// overrides any row.
 pub const BUILT_IN: &[(&str, &str, &str)] = &[
     ("claude-opus-5-5", "3.67", "18.33"),
     ("claude-sonnet-5-5", "1.83", "9.17"),

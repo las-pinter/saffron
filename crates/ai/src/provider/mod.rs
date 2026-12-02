@@ -258,7 +258,10 @@ use wire::{anthropic_body, openai_body, parse_anthropic, parse_openai};
 
 const ANTHROPIC_PATH: &[&str] = &["v1", "messages"];
 const OPENAI_PATH: &[&str] = &["chat", "completions"];
-const ANTHROPIC_VERSION: &str = "2023-06-01";
+/// The Messages API version the wire speaks. The current published version is
+/// `2026-10-21`; the request carries no sampling parameters, which that version
+/// refuses.
+const ANTHROPIC_VERSION: &str = "2026-10-21";
 const TIMEOUT: Duration = Duration::from_secs(120);
 /// How much of a provider's error text reaches the log and the response.
 const ERROR_CHARS: usize = 200;

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use axum::{
     Router,
     extract::State,
-    http::{Method, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::IntoResponse,
     routing::post,
 };
@@ -158,6 +158,33 @@ async fn two_rounds(State(seen): State<Seen>, body: String) -> impl IntoResponse
             "usage": { "input_tokens": 30, "output_tokens": 10 },
         })
     }
+    .to_string();
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        reply,
+    )
+}
+
+/// An Anthropic mock that records the API version header of the call.
+async fn versioned(
+    State(seen): State<Seen>,
+    headers: HeaderMap,
+    _body: String,
+) -> impl IntoResponse {
+    let version = headers
+        .get("anthropic-version")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("<none>")
+        .to_owned();
+    seen.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(version);
+    let reply = json!({
+        "model": "claude-sonnet-5-5",
+        "content": [{ "type": "text", "text": "Nokia is held." }],
+        "usage": { "input_tokens": 20, "output_tokens": 10 },
+    })
     .to_string();
     (
         StatusCode::OK,
@@ -544,4 +571,19 @@ async fn a_searched_question_keeps_its_pages_across_the_rounds() {
             && detail.contains("https://example.com/second"),
         "the audit names the pages: {detail}"
     );
+}
+
+#[tokio::test]
+async fn the_anthropic_call_names_the_current_api_version() {
+    let f = fixture!(versioned);
+
+    let reply = ask(&f, false).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+
+    let versions = f
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(versions, vec!["2026-10-21".to_owned()]);
 }
