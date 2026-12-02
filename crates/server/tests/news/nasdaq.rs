@@ -1,17 +1,26 @@
 //! The Nasdaq announcements: the market query, the issuer mapping, the
 //! instrument links, and the catch-up after a missed day.
 
-use axum::http::StatusCode;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use axum::{
+    Router,
+    extract::{Query, State},
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::get,
+};
 use jiff::Timestamp;
 use saffron_core::instrument::InstrumentKind;
 use saffron_db::instruments::{self, NewInstrument, NewListing};
 use saffron_server::news;
 use saffron_server::news::NewsSources;
-use serde_json::json;
+use serde_json::{Value, json};
 use url::Url;
 
 use crate::common::book_steps;
-use crate::support::{Fixture, calls, fixture, nasdaq_page, news_list, paged_nasdaq, queries};
+use crate::support::{Fixture, Log, calls, fixture, news_list, queries, record, serve};
 
 #[tokio::test]
 async fn a_tick_stores_the_company_releases_of_a_held_instrument() {
@@ -165,6 +174,22 @@ async fn a_full_page_is_read_on_to_the_next_one() {
 }
 
 #[tokio::test]
+async fn a_page_that_fails_after_an_earlier_one_still_counts_what_it_stored() {
+    let mut f = fixture().await;
+    let (base, log) = broken_second_page().await;
+    f.app.state.news = NewsSources {
+        nasdaq: Url::parse(&format!("{base}/news/query.action")).expect("url"),
+        google: Url::parse(&format!("{base}/rss/search")).expect("url"),
+    };
+
+    let fetched = news::tick(&f.app.state).await.expect("tick");
+
+    assert_eq!(fetched.nasdaq, 1, "the first page's notice is counted");
+    assert_eq!(queries(&log, "nasdaq_start"), ["0", "200"]);
+    assert!(audit_detail(&f).await.contains("\"ok\":false"));
+}
+
+#[tokio::test]
 async fn a_window_deeper_than_its_pages_is_given_up() {
     let mut f = fixture().await;
     // Every page is full, so the run stops at its page limit rather than
@@ -202,4 +227,119 @@ async fn audit_detail(f: &Fixture) -> String {
     .fetch_one(&f.app.state.pool)
     .await
     .expect("the audit row")
+}
+
+/// A page of the mock feed: the `start` offset it answers, and its body.
+type Page = (usize, String);
+
+/// What the paged mock carries: its pages and the log it records to.
+#[derive(Clone)]
+struct PagedFeeds {
+    pages: Arc<Vec<Page>>,
+    log: Log,
+}
+
+async fn paged_feed(
+    query: Query<HashMap<String, String>>,
+    State(feeds): State<PagedFeeds>,
+) -> impl IntoResponse {
+    let start: usize = query
+        .get("start")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    record(
+        &feeds.log,
+        "nasdaq",
+        query.get("market").map_or("", String::as_str),
+    );
+    record(&feeds.log, "nasdaq_start", &start.to_string());
+    let body = feeds
+        .pages
+        .iter()
+        .rev()
+        .find(|(threshold, _)| *threshold <= start)
+        .map(|(_, body)| body.clone())
+        .unwrap_or_default();
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        body,
+    )
+}
+
+/// A mock Nasdaq feed that answers `pages` by their `start` offset: a request
+/// gets the body of the last page whose offset is at or below its own.
+pub(crate) async fn paged_nasdaq(pages: &[Page]) -> (String, Log) {
+    let log: Log = Arc::new(Mutex::new(Vec::new()));
+    let app = Router::new()
+        .route("/news/query.action", get(paged_feed))
+        .with_state(PagedFeeds {
+            pages: Arc::new(pages.to_vec()),
+            log: Arc::clone(&log),
+        });
+    (serve(app).await, log)
+}
+
+/// A Nasdaq reply of `count` notices that match no held instrument.
+pub(crate) fn nasdaq_page(count: usize, first_id: i64) -> String {
+    let items: Vec<Value> = (0..count)
+        .map(|index| {
+            let id = first_id + i64::try_from(index).unwrap_or(0);
+            json!({
+                "disclosureId": id,
+                "headline": format!("LISTING OF DERIVATIVE {id}"),
+                "market": "NASDAQ OMX Helsinki Oy",
+                "cnsCategory": "Derivative listing",
+                "published": "2026-11-25 09:00:00",
+                "messageUrl": format!("https://example.test/notice/{id}"),
+            })
+        })
+        .collect();
+    json!({ "count": count, "results": { "item": items } }).to_string()
+}
+
+/// A mock whose first Nasdaq page carries one Nokia notice, and whose second
+/// page fails.
+async fn broken_second_page() -> (String, Log) {
+    let log: Log = Arc::new(Mutex::new(Vec::new()));
+    let app = Router::new()
+        .route("/news/query.action", get(broken_page))
+        .with_state(Arc::clone(&log));
+    (serve(app).await, log)
+}
+
+async fn broken_page(
+    Query(query): Query<HashMap<String, String>>,
+    State(log): State<Log>,
+) -> Response {
+    let start = query.get("start").map_or("", String::as_str);
+    record(&log, "nasdaq_start", start);
+    if start == "0" {
+        let mut items = vec![json!({
+            "disclosureId": 900,
+            "headline": "Nokia Oyj: Quarterly Trading Report 2026 Q3",
+            "market": "NASDAQ OMX Helsinki Oy",
+            "cnsCategory": "Company announcement",
+            "published": "2026-11-25 08:00:00",
+            "messageUrl": "https://example.test/notice/900",
+        })];
+        for index in 1..200 {
+            items.push(json!({
+                "disclosureId": 900 + index,
+                "headline": format!("LISTING OF DERIVATIVE {index}"),
+                "market": "NASDAQ OMX Helsinki Oy",
+                "cnsCategory": "Derivative listing",
+                "published": "2026-11-25 09:00:00",
+                "messageUrl": format!("https://example.test/notice/{index}"),
+            }));
+        }
+        let body = json!({ "count": 400, "results": { "item": items } }).to_string();
+        return (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            body,
+        )
+            .into_response();
+    }
+    (StatusCode::INTERNAL_SERVER_ERROR, "the feed is down").into_response()
 }

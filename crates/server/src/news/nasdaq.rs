@@ -73,13 +73,16 @@ pub async fn fetch(
         truncated: false,
     };
     for (market, instruments) in by_market {
-        match fetch_market(state, market, &instruments, now).await {
-            Ok((count, truncated)) => {
-                outcome.stored += count;
+        let mut market_stored = 0;
+        match fetch_market(state, market, &instruments, now, &mut market_stored).await {
+            Ok(truncated) => {
+                outcome.stored += market_stored;
                 outcome.truncated |= truncated;
             }
-            // One market's failure must not stop the others; the tick audits it.
+            // One market's failure must not stop the others; the tick audits it,
+            // and the notices the run did store are still counted.
             Err(error) => {
+                outcome.stored += market_stored;
                 outcome.ok = false;
                 tracing::warn!(%error, market, "the Nasdaq news fetch failed");
             }
@@ -88,27 +91,28 @@ pub async fn fetch(
     Ok(outcome)
 }
 
+/// Fetches one market's notices into `stored`; true when the page cap ran out.
 async fn fetch_market(
     state: &AppState,
     market: &str,
     instruments: &[&HeldInstrument],
     now: Timestamp,
-) -> ApiResult<(usize, bool)> {
+    stored: &mut usize,
+) -> ApiResult<bool> {
     let today = now.to_zoned_datetime(state.timezone.clone()).date();
     let from = since(state, today).await?;
     let seen_at = time::to_text(now);
-    let mut stored = 0;
     for page in 0..MAX_PAGES {
         let start = i64::try_from(page).unwrap_or(0) * LIMIT;
         let items = query(state, market, &from.to_string(), &today.to_string(), start).await?;
         for entry in &items {
             if store_entry(state, entry, market, instruments, &seen_at).await? {
-                stored += 1;
+                *stored += 1;
             }
         }
         // The reply is newest first, so a short page means the window is read out.
         if i64::try_from(items.len()).unwrap_or(i64::MAX) < LIMIT {
-            return Ok((stored, false));
+            return Ok(false);
         }
     }
     // Giving up here keeps the day from freezing: the run that follows starts
@@ -118,7 +122,7 @@ async fn fetch_market(
         pages = MAX_PAGES,
         "the Nasdaq window is deeper than its pages; the older notices are skipped"
     );
-    Ok((stored, true))
+    Ok(true)
 }
 
 /// The first day a run asks for: yesterday, or the day of the last run that

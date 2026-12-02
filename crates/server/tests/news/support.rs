@@ -122,7 +122,7 @@ async fn down() -> impl IntoResponse {
 }
 
 /// Serves `app` on a loopback port and returns its base URL.
-async fn serve(app: Router) -> String {
+pub(crate) async fn serve(app: Router) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind the mock");
@@ -139,75 +139,6 @@ pub(crate) async fn failing_feeds() -> String {
         .route("/news/query.action", get(down))
         .route("/rss/search", get(down));
     serve(app).await
-}
-
-/// A page of the mock feed: the `start` offset it answers, and its body.
-type Page = (usize, String);
-
-/// What the paged mock carries: its pages and the log it records to.
-#[derive(Clone)]
-struct PagedFeeds {
-    pages: Arc<Vec<Page>>,
-    log: Log,
-}
-
-async fn paged_feed(
-    query: Query<HashMap<String, String>>,
-    State(feeds): State<PagedFeeds>,
-) -> impl IntoResponse {
-    let start: usize = query
-        .get("start")
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(0);
-    record(
-        &feeds.log,
-        "nasdaq",
-        query.get("market").map_or("", String::as_str),
-    );
-    record(&feeds.log, "nasdaq_start", &start.to_string());
-    let body = feeds
-        .pages
-        .iter()
-        .rev()
-        .find(|(threshold, _)| *threshold <= start)
-        .map(|(_, body)| body.clone())
-        .unwrap_or_default();
-    (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, "application/json")],
-        body,
-    )
-}
-
-/// A mock Nasdaq feed that answers `pages` by their `start` offset: a request
-/// gets the body of the last page whose offset is at or below its own.
-pub(crate) async fn paged_nasdaq(pages: &[Page]) -> (String, Log) {
-    let log: Log = Arc::new(Mutex::new(Vec::new()));
-    let app = Router::new()
-        .route("/news/query.action", get(paged_feed))
-        .with_state(PagedFeeds {
-            pages: Arc::new(pages.to_vec()),
-            log: Arc::clone(&log),
-        });
-    (serve(app).await, log)
-}
-
-/// A Nasdaq reply of `count` notices that match no held instrument.
-pub(crate) fn nasdaq_page(count: usize, first_id: i64) -> String {
-    let items: Vec<Value> = (0..count)
-        .map(|index| {
-            let id = first_id + i64::try_from(index).unwrap_or(0);
-            json!({
-                "disclosureId": id,
-                "headline": format!("LISTING OF DERIVATIVE {id}"),
-                "market": "NASDAQ OMX Helsinki Oy",
-                "cnsCategory": "Derivative listing",
-                "published": "2026-11-25 09:00:00",
-                "messageUrl": format!("https://example.test/notice/{id}"),
-            })
-        })
-        .collect();
-    json!({ "count": count, "results": { "item": items } }).to_string()
 }
 
 pub(crate) async fn mock_feeds() -> (String, Log) {
