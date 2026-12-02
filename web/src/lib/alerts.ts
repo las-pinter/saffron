@@ -1,7 +1,7 @@
 /** Alert rules and the alerts they fired, as the API shows them. */
 
 import type { TFunction } from 'i18next'
-import { formatDateTime, formatPercent, formatPoints, formatShare } from './format'
+import { formatDate, formatDateTime, formatPercent, formatPoints, formatShare } from './format'
 
 export type RuleKind =
   | 'price_above'
@@ -132,7 +132,7 @@ export function alertLine(alert: AlertView, t: TFunction): string {
     case 'stale_price':
       return t('alerts.line.stale_price', {
         name,
-        date: alert.detail ?? '',
+        date: alert.detail === null ? '' : formatDate(alert.detail),
         days: formatDecimal(alert.value),
       })
     case 'news_impact':

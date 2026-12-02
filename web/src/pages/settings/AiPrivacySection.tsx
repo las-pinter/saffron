@@ -15,17 +15,17 @@ export function AiPrivacySection() {
   const { status, setStatus, failed } = useAiStatus()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [saved, setSaved] = useState(false)
-  const [savedSearch, setSavedSearch] = useState(false)
+  // One notice at a time: the last switch that was saved owns it.
+  const [saved, setSaved] = useState<'privacy' | 'web_search' | null>(null)
 
   async function toggle(on: boolean) {
     setBusy(true)
     setError(null)
-    setSaved(false)
+    setSaved(null)
     try {
       const answer = await api.patch<{ enabled: boolean }>('/ai/privacy', { enabled: on })
       if (status) setStatus({ ...status, privacy: answer.enabled })
-      setSaved(true)
+      setSaved('privacy')
     } catch (failure) {
       setError(messageOf(failure))
     } finally {
@@ -36,11 +36,11 @@ export function AiPrivacySection() {
   async function toggleSearch(on: boolean) {
     setBusy(true)
     setError(null)
-    setSavedSearch(false)
+    setSaved(null)
     try {
       const answer = await setWebSearch(on)
       if (status) setStatus({ ...status, web_search: answer.enabled })
-      setSavedSearch(true)
+      setSaved('web_search')
     } catch (failure) {
       setError(messageOf(failure))
     } finally {
@@ -79,17 +79,17 @@ export function AiPrivacySection() {
               ? t('settings.ai.webSearchHint')
               : t('settings.ai.webSearchUnavailable')}
           </p>
-          {savedSearch ? (
-            <div className="mt-2">
-              <NoticeText>{t('settings.ai.webSearchNotice')}</NoticeText>
-            </div>
-          ) : null}
         </div>
       ) : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
-      {saved ? (
+      {saved === 'privacy' ? (
         <div className="mt-3">
           <NoticeText>{t('settings.ai.privacyNotice')}</NoticeText>
+        </div>
+      ) : null}
+      {saved === 'web_search' ? (
+        <div className="mt-3">
+          <NoticeText>{t('settings.ai.webSearchNotice')}</NoticeText>
         </div>
       ) : null}
     </Card>

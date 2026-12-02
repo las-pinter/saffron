@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { i18n } from '@/i18n'
-import { formatPoints } from './format'
+import { formatDate, formatPoints } from './format'
 import { alertLine, thresholdText, type AlertView, type RuleView } from './alerts'
 
 const DRIFT: AlertView = {
@@ -31,6 +31,25 @@ describe('alertLine', () => {
     expect(
       alertLine({ ...DRIFT, kind: 'news_impact', detail: 'Nokia wins an order', value: '5' }, t),
     ).toBe('Nokia wins an order — impact 5/5')
+  })
+
+  it('shows a stale price with its day in the interface words', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(
+      alertLine(
+        {
+          ...DRIFT,
+          kind: 'stale_price',
+          instrument_id: 3,
+          instrument_name: 'Nokia',
+          detail: '2026-11-27',
+          value: '3',
+          threshold: null,
+        },
+        t,
+      ),
+    ).toBe(`The price of Nokia (${formatDate('2026-11-27')}) is 3 business days old`)
   })
 })
 

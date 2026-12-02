@@ -5,6 +5,7 @@ import type { AlertView } from '@/lib/alerts'
 import { PORTFOLIO, amount, book } from '@/test/bookFixtures'
 import { fakeApi, type Routes } from '@/test/fakeApi'
 import { renderApp } from '@/test/renderApp'
+import { clearUnread } from './unread'
 
 const ALERTS = '/portfolios/7/alerts'
 
@@ -48,6 +49,7 @@ function routes(extra: Routes = {}): Routes {
 }
 
 beforeEach(() => {
+  clearUnread()
   window.localStorage.clear()
 })
 
@@ -101,6 +103,21 @@ describe('AlertBell', () => {
     expect(amount(calls, `${ALERTS}/read`, 'POST')).toHaveLength(1)
     expect(await screen.findByLabelText('Alerts, 0 unread')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Mark all read' })).toBeNull()
+  })
+
+  it('shows a failed read without the loading line', async () => {
+    const failure = {
+      status: 500,
+      body: { error: 'internal', message: 'the alerts are unavailable' },
+    }
+    fakeApi(routes({ [`GET ${ALERTS}/unread`]: failure, [`GET ${ALERTS}`]: failure }))
+    renderApp('/holdings')
+
+    const summary = await screen.findByLabelText('Alerts, 0 unread')
+    ;(summary.closest('details') as HTMLDetailsElement).open = true
+
+    expect(await screen.findByText('the alerts are unavailable')).toBeInTheDocument()
+    expect(screen.queryByText('Loading alerts…')).toBeNull()
   })
 
   it('runs the alert pass on command', async () => {
