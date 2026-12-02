@@ -120,6 +120,38 @@ describe('AlertBell', () => {
     expect(screen.queryByText('Loading alerts…')).toBeNull()
   })
 
+  it('ignores a slow read that started before a change', async () => {
+    const release: Array<() => void> = []
+    const slow = (reply: { body: unknown }) =>
+      new Promise<{ body: unknown }>((resolve) => release.push(() => resolve(reply)))
+    let unreadReads = 0
+    let listReads = 0
+    fakeApi(
+      routes({
+        [`GET ${ALERTS}/unread`]: () => {
+          unreadReads += 1
+          return unreadReads === 1 ? slow({ body: { count: 1 } }) : { body: { count: 0 } }
+        },
+        [`GET ${ALERTS}`]: () => {
+          listReads += 1
+          return listReads === 1 ? slow({ body: [ALERT] }) : { body: [] }
+        },
+        [`POST ${ALERTS}/run`]: { status: 204 },
+      }),
+    )
+    renderApp('/holdings')
+    const summary = await screen.findByLabelText('Alerts, 0 unread')
+    ;(summary.closest('details') as HTMLDetailsElement).open = true
+
+    // The check answers at once with the quiet state; the older read is late.
+    await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
+    expect(await screen.findByText('No alerts yet.')).toBeInTheDocument()
+    release.forEach((resolve) => resolve())
+
+    expect(await screen.findByLabelText('Alerts, 0 unread')).toBeInTheDocument()
+    expect(screen.queryByText(LINE)).toBeNull()
+  })
+
   it('runs the alert pass on command', async () => {
     const calls = fakeApi(routes({ [`POST ${ALERTS}/run`]: { status: 204 } }))
     renderApp('/holdings')

@@ -6,6 +6,7 @@ import { ErrorText } from '@/components/Feedback'
 import { api } from '@/lib/api'
 import { alertLine, firedAt, type AlertView } from '@/lib/alerts'
 import { useErrorMessage } from '@/lib/errors'
+import { useLatestRead } from '@/lib/latestRead'
 import { publishUnread, subscribeChange, useUnreadCount } from './unread'
 
 /** How many alerts the attention band lists. */
@@ -21,22 +22,26 @@ export function AttentionList({ portfolioId }: { portfolioId: number }) {
   const [alerts, setAlerts] = useState<AlertView[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const count = useUnreadCount(portfolioId)
+  // The newest read owns the panel: a slow older answer is dropped, so a
+  // mark-read cannot be undone by the read that started before it.
+  const read = useLatestRead()
 
   useEffect(() => {
     let live = true
     const load = () => {
+      const mine = read.start()
       setError(null)
       Promise.all([
         api.get<{ count: number }>(`/portfolios/${portfolioId}/alerts/unread`),
         api.get<AlertView[]>(`/portfolios/${portfolioId}/alerts?unread=true&limit=${SHOWN}`),
       ])
         .then(([unread, list]) => {
-          if (!live) return
+          if (!live || !read.isLatest(mine)) return
           publishUnread(portfolioId, unread.count)
           setAlerts(list)
         })
         .catch((failure: unknown) => {
-          if (live) setError(messageOf(failure))
+          if (live && read.isLatest(mine)) setError(messageOf(failure))
         })
     }
     // A mark-read in the bell announces a change; the band reloads its list.
@@ -44,9 +49,10 @@ export function AttentionList({ portfolioId }: { portfolioId: number }) {
     load()
     return () => {
       live = false
+      read.start()
       off()
     }
-  }, [portfolioId, messageOf])
+  }, [portfolioId, messageOf, read])
 
   if (error !== null) {
     return (

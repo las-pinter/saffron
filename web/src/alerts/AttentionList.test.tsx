@@ -132,6 +132,42 @@ describe('AttentionList', () => {
     ).toBeInTheDocument()
   })
 
+  it('ignores a slow read that started before a change', async () => {
+    const release: Array<() => void> = []
+    let unreadCalls = 0
+    let listCalls = 0
+    draw({
+      [`GET ${ALERTS}/unread`]: () => {
+        unreadCalls += 1
+        if (unreadCalls === 1) {
+          return new Promise((resolve) => release.push(() => resolve({ body: { count: 1 } })))
+        }
+        return { body: { count: 0 } }
+      },
+      [`GET ${ALERTS}`]: () => {
+        listCalls += 1
+        if (listCalls === 1) {
+          return new Promise((resolve) => release.push(() => resolve({ body: [ALERT] })))
+        }
+        return { body: [] }
+      },
+    })
+
+    // The mark-read reload answers at once and empties the band.
+    act(() => publishChange(7))
+    await screen.findByRole('region', { name: 'Nothing needs your attention' })
+
+    // The older read answers late; it must not bring the alert back.
+    act(() => {
+      for (const resolve of release) resolve()
+    })
+
+    expect(
+      await screen.findByRole('region', { name: 'Nothing needs your attention' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Nokia is 60 EUR, above 55 EUR')).toBeNull()
+  })
+
   it('clears a failed read when a change reloads it', async () => {
     let down = true
     const failure = {

@@ -5,8 +5,10 @@ import type { AiStatus } from '@/lib/api'
 export interface AiStatusValue {
   /** The installation's AI status, or null until it is read (or when it cannot be). */
   status: AiStatus | null
-  /** Keeps the shared copy in step after a change this page made. */
+  /** Keeps the shared copy in step with a value a section already holds. */
   setStatus: (next: AiStatus) => void
+  /** Re-reads the status after a change this page made, such as a saved endpoint. */
+  refresh: () => Promise<void>
   /** Whether the read failed, so a section shows the failure rather than loading forever. */
   failed: boolean
 }
@@ -14,5 +16,6 @@ export interface AiStatusValue {
 export const AiStatusContext = createContext<AiStatusValue>({
   status: null,
   setStatus: () => {},
+  refresh: async () => {},
   failed: false,
 })

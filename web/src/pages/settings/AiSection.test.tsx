@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeApi } from '@/test/fakeApi'
@@ -27,6 +27,11 @@ async function section() {
   return within(await screen.findByRole('region', { name: 'AI assistant' }))
 }
 
+/** The month-spend line for one spent figure against the default cap. */
+function spend(spent: string) {
+  return `This month: ${formatMoney(spent, 'EUR')} of ${formatMoney('10', 'EUR')}.`
+}
+
 describe('AiSection', () => {
   it('shows the provider, the month spend, and the configured model', async () => {
     fakeApi(api(aiView(), status({ spent_eur: '2.5' })))
@@ -39,6 +44,56 @@ describe('AiSection', () => {
     ).toBeInTheDocument()
     expect(panel.getByLabelText('Provider')).toHaveValue('anthropic')
     expect(panel.getByLabelText('Anthropic model')).toHaveValue('claude-sonnet-5-5')
+  })
+
+  it('reads the AI status again after a save', async () => {
+    let reads = 0
+    const calls = fakeApi(
+      api(aiView(), status({ spent_eur: '2.5' }), {
+        'GET /ai/status': () => {
+          reads += 1
+          return { body: status({ spent_eur: reads === 1 ? '2.5' : '7.5' }) }
+        },
+        'PATCH /settings': { body: settings(aiView({ cap_eur: '5' })) },
+      }),
+    )
+    const panel = await section()
+
+    expect(await panel.findByText(spend('2.5'))).toBeInTheDocument()
+    await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
+
+    expect(await panel.findByText('AI settings saved.')).toBeInTheDocument()
+    expect(await panel.findByText(spend('7.5'))).toBeInTheDocument()
+    expect(calls.filter((call) => call.path === '/ai/status')).toHaveLength(2)
+  })
+
+  it('keeps the newest status when the first read answers late', async () => {
+    const release: Array<() => void> = []
+    let reads = 0
+    fakeApi(
+      api(aiView(), status({ spent_eur: '2.5' }), {
+        'GET /ai/status': () => {
+          reads += 1
+          if (reads === 1) {
+            return new Promise((resolve) =>
+              release.push(() => resolve({ body: status({ spent_eur: '2.5' }) })),
+            )
+          }
+          return { body: status({ spent_eur: '7.5' }) }
+        },
+        'PATCH /settings': { body: settings(aiView({ cap_eur: '5' })) },
+      }),
+    )
+    const panel = await section()
+
+    // The save's own read answers first with the newer figure.
+    await userEvent.click(await panel.findByRole('button', { name: 'Save AI settings' }))
+    expect(await panel.findByText(spend('7.5'))).toBeInTheDocument()
+
+    // The page's first read answers after it; the older figure must not return.
+    release.forEach((resolve) => resolve())
+    await waitFor(() => expect(panel.queryByText(spend('2.5'))).toBeNull())
+    expect(panel.getByText(spend('7.5'))).toBeInTheDocument()
   })
 
   it('saves the provider and the budget', async () => {
@@ -93,9 +148,14 @@ describe('AiSection', () => {
     )
   })
 
-  it('removes a stored key', async () => {
+  it('removes a stored key and reads the status again', async () => {
+    let reads = 0
     const calls = fakeApi(
-      api(aiView({ anthropic_key_set: true }), status(), {
+      api(aiView({ anthropic_key_set: true }), status({ spent_eur: '2.5' }), {
+        'GET /ai/status': () => {
+          reads += 1
+          return { body: status({ spent_eur: reads === 1 ? '2.5' : '7.5' }) }
+        },
         'PATCH /settings': { body: settings(aiView()) },
       }),
     )
@@ -106,6 +166,7 @@ describe('AiSection', () => {
     )
 
     expect(await panel.findByText('AI settings saved.')).toBeInTheDocument()
+    expect(await panel.findByText(spend('7.5'))).toBeInTheDocument()
     expect(
       calls.filter((call) => call.path === '/settings' && call.method === 'PATCH')[0]?.body,
     ).toEqual({ ai_anthropic_key: '' })

@@ -14,7 +14,7 @@ export function AiSection() {
   const { t } = useTranslation()
   const messageOf = useErrorMessage()
   const [settings, setSettings] = useState<SettingsView | null>(null)
-  const { status, setStatus } = useAiStatus()
+  const { status, refresh } = useAiStatus()
   const [provider, setProvider] = useState('anthropic')
   const [anthropicModel, setAnthropicModel] = useState('')
   const [anthropicBase, setAnthropicBase] = useState('')
@@ -65,6 +65,8 @@ export function AiSection() {
       const body = which === 'anthropic' ? { ai_anthropic_key: '' } : { ai_openai_key: '' }
       const updated = await api.patch<SettingsView>('/settings', body)
       setSettings(updated)
+      // A removed key changes what the shared status says, as a save does.
+      await refresh()
       // A key typed but not saved must not ride along with the next save.
       setAnthropicKey('')
       setOpenaiKey('')
@@ -100,7 +102,9 @@ export function AiSection() {
       setOpenaiModel(updated.ai.openai_model)
       setCap(updated.ai.cap_eur)
       setPrices(updated.ai.prices)
-      if (status) setStatus({ ...status, cap_eur: updated.ai.cap_eur })
+      // The stored endpoint may now be usable (or not), so the shared status is
+      // read again rather than patched from the settings reply.
+      await refresh()
       setAnthropicKey('')
       setOpenaiKey('')
       setNotice(true)

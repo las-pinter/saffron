@@ -8,6 +8,7 @@ import { api } from '@/lib/api'
 import { alertLine, firedAt, PORTFOLIO_KINDS, type AlertView } from '@/lib/alerts'
 import type { Portfolio } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
+import { useLatestRead } from '@/lib/latestRead'
 import { usePortfolio } from '@/portfolio/context'
 import { publishChange, publishUnread, useUnreadCount } from './unread'
 import { RuleList } from './RuleList'
@@ -47,6 +48,9 @@ function BellPanel({ portfolio }: { portfolio: Portfolio }) {
   const [busy, setBusy] = useState(false)
   const base = `/portfolios/${portfolio.id}`
   const count = useUnreadCount(portfolio.id)
+  // The newest read owns the panel, so a slow older answer cannot undo a
+  // mark-read that started after it.
+  const read = useLatestRead()
 
   const show = useCallback(
     (data: BellData) => {
@@ -57,22 +61,26 @@ function BellPanel({ portfolio }: { portfolio: Portfolio }) {
   )
 
   const refresh = useCallback(async () => {
-    show(await readBell(base))
-  }, [base, show])
+    const mine = read.start()
+    const data = await readBell(base)
+    if (read.isLatest(mine)) show(data)
+  }, [base, read, show])
 
   useEffect(() => {
     let live = true
+    const mine = read.start()
     readBell(base)
       .then((data) => {
-        if (live) show(data)
+        if (live && read.isLatest(mine)) show(data)
       })
       .catch((failure: unknown) => {
-        if (live) setError(messageOf(failure))
+        if (live && read.isLatest(mine)) setError(messageOf(failure))
       })
     return () => {
       live = false
+      read.start()
     }
-  }, [base, messageOf, show])
+  }, [base, messageOf, read, show])
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
