@@ -3,8 +3,13 @@
 @import 'shadcn/tailwind.css';
 
 /*
+ * The `dark:` utilities follow the chosen theme rather than the OS preference.
+ */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/*
  * Saffron night theme. Values and roles are defined in docs/design/DESIGN.md.
- * Raw tokens live on :root so a light theme can redefine them later.
+ * Raw tokens live on :root; saffron dusk redefines them under `data-theme`.
  * Tailwind utilities: Saffron tokens use the `sf-` prefix (bg-sf-surface, text-sf-gain);
  * the unprefixed shadcn names (background, primary, accent, ...) map onto the same
  * palette so shadcn/ui components render in the Saffron look. shadcn's `accent` means a
@@ -39,6 +44,7 @@
   --sf-warn-soft: #42260e;
   --sf-crocus: #c3aef5;
   --sf-crocus-soft: #2b1f3d;
+  --sf-on-crimson: #1a0f0a;
 
   --radius: 0.625rem;
   --background: var(--sf-bg);
@@ -64,6 +70,43 @@
   --chart-3: var(--sf-gain);
   --chart-4: var(--sf-crimson);
   --chart-5: var(--sf-text-muted);
+}
+
+/*
+ * Saffron dusk: the warm, dimmed light theme. Same roles as saffron night; the
+ * parchment ground and the deeper saffron keep text at 4.5:1 or better without
+ * the glare of a white page.
+ */
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --sf-bg: #f1e8da;
+  --sf-surface: #faf4ea;
+  --sf-surface-sunken: #eae0cf;
+  --sf-border: #d4c3ab;
+  --sf-divider: #e1d4c1;
+  --sf-text: #2a190e;
+  --sf-text-secondary: #45301f;
+  --sf-text-muted: #6b5240;
+  --sf-text-faint: #8a745c;
+  --sf-accent: #8a520f;
+  --sf-accent-strong: #b06a12;
+  --sf-accent-soft: #f2dfc0;
+  --sf-accent-on-soft: #6b3f0b;
+  --sf-on-accent: #fdf6ea;
+  --sf-crimson: #b33a1c;
+  --sf-ai-surface: #f7e6c9;
+  --sf-ai-track: #e4c79e;
+  --sf-ai-text: #3a2410;
+  --sf-ai-text-muted: #6e4a2a;
+  --sf-gain: #1f6b45;
+  --sf-gain-soft: #ddf0e3;
+  --sf-loss: #a32638;
+  --sf-loss-soft: #f8e0e4;
+  --sf-warn-soft: #f6e4c4;
+  --sf-crocus: #6b4fa8;
+  --sf-crocus-soft: #e9e0f7;
+  --sf-on-crimson: #fdf6ea;
 }
 
 @theme inline {
@@ -93,6 +136,7 @@
   --color-sf-warn-soft: var(--sf-warn-soft);
   --color-sf-crocus: var(--sf-crocus);
   --color-sf-crocus-soft: var(--sf-crocus-soft);
+  --color-sf-on-crimson: var(--sf-on-crimson);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);

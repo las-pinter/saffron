@@ -27,6 +27,9 @@
   },
   "account": {
     "settings": "Settings",
+    "lightTheme": "Light theme",
+    "on": "On",
+    "off": "Off",
     "signOut": "Sign out"
   },
   "login": {

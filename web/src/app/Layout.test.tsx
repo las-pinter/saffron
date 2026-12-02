@@ -5,10 +5,14 @@ import { fakeApi } from '@/test/fakeApi'
 import { LAS, signedIn } from '@/test/fixtures'
 import { aiView } from '@/test/aiFixtures'
 import { renderApp } from '@/test/renderApp'
+import { clearTheme } from '@/theme/theme'
 import { aiStatus } from '@/test/aiFixtures'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  clearTheme()
+  window.localStorage.clear()
+  delete document.documentElement.dataset.theme
 })
 
 async function mainNavigation() {
@@ -74,6 +78,29 @@ describe('Layout', () => {
     await userEvent.click(await screen.findByText('Laszlo'))
 
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
+  })
+
+  it('toggles the light theme from the account menu', async () => {
+    fakeApi({ 'GET /auth/state': signedIn(LAS) })
+    renderApp('/')
+
+    await userEvent.click(await screen.findByText('Laszlo'))
+    const toggle = screen.getByRole('switch', { name: 'Light theme' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(toggle).toHaveTextContent('Off')
+
+    await userEvent.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(toggle).toHaveTextContent('On')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(window.localStorage.getItem('saffron.theme')).toBe('light')
+
+    // A second click returns to the default, saffron night.
+    await userEvent.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(document.documentElement.dataset.theme).toBe('dark')
   })
 
   it('sends a signed-out visitor to the sign-in screen', async () => {

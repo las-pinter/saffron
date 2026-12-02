@@ -7,6 +7,7 @@ import { AlertBell } from '@/alerts/AlertBell'
 import { Logo } from '@/components/Logo'
 import { PortfolioProvider } from '@/portfolio/PortfolioProvider'
 import { PortfolioSwitcher } from '@/portfolio/PortfolioSwitcher'
+import { useTheme } from '@/theme/theme'
 
 const NAV_ITEMS = [
   { to: '/', key: 'nav.overview', icon: House },
@@ -44,10 +45,11 @@ function NavLinks({ place }: { place: 'header' | 'tabs' }) {
   ))
 }
 
-/** The account menu holds the signed-in name, Settings, and Sign out. */
+/** The account menu holds the signed-in name, Settings, the theme, and Sign out. */
 function AccountMenu() {
   const { t } = useTranslation()
   const { user, signOut } = useAuth()
+  const { theme, setTheme } = useTheme()
   const menu = useRef<HTMLDetailsElement>(null)
 
   if (!user) return null
@@ -77,6 +79,18 @@ function AccountMenu() {
         >
           {t('account.settings')}
         </NavLink>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={theme === 'light'}
+          className="flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-foreground hover:bg-sf-accent-soft"
+          onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+        >
+          <span>{t('account.lightTheme')}</span>
+          <span aria-hidden="true" className="text-xs text-sf-text-muted">
+            {theme === 'light' ? t('account.on') : t('account.off')}
+          </span>
+        </button>
         <button
           type="button"
           className="min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm text-foreground hover:bg-sf-accent-soft"

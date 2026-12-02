@@ -119,7 +119,7 @@ function BellPanel({ portfolio }: { portfolio: Portfolio }) {
       >
         <Bell size={19} aria-hidden="true" />
         {count > 0 ? (
-          <span className="rounded-full bg-sf-crimson px-1.5 text-xs font-semibold text-foreground">
+          <span className="rounded-full bg-sf-crimson px-1.5 text-xs font-semibold text-sf-on-crimson">
             {count}
           </span>
         ) : null}
