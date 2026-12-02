@@ -1,0 +1,221 @@
+//! The AI settings: the view an administrator reads, and the changes a patch
+//! stores. Every field is checked before anything is written, so a refused
+//! field leaves the saved settings exactly as they were.
+
+use rust_decimal::Decimal;
+use saffron_db::settings;
+use serde::{Deserialize, Serialize};
+use std::str::FromStr;
+
+use crate::{
+    error::{ApiError, ApiResult},
+    settings::{SettingsPatch, change_entry, store},
+    state::AppState,
+    users::record_audit,
+};
+
+use super as ai;
+
+/// The LLM provider configuration; keys are never returned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiView {
+    /// The chosen provider: `anthropic` or `openai`.
+    pub provider: String,
+    /// The Anthropic model id.
+    pub anthropic_model: String,
+    /// The Anthropic endpoint root, for a proxy or a private gateway.
+    pub anthropic_base: String,
+    /// Whether an Anthropic key is stored.
+    pub anthropic_key_set: bool,
+    /// The OpenAI-compatible endpoint root.
+    pub openai_base: String,
+    /// The OpenAI-compatible model id.
+    pub openai_model: String,
+    /// Whether an OpenAI-compatible key is stored.
+    pub openai_key_set: bool,
+    /// The monthly budget in EUR.
+    pub cap_eur: String,
+    /// Price overrides as JSON.
+    pub prices: String,
+}
+
+/// The AI settings as they stand.
+pub(crate) async fn view(state: &AppState) -> ApiResult<AiView> {
+    Ok(AiView {
+        provider: ai::text_or(state, ai::PROVIDER, ai::DEFAULT_PROVIDER).await?,
+        anthropic_model: ai::text_or(state, ai::ANTHROPIC_MODEL, ai::DEFAULT_ANTHROPIC_MODEL)
+            .await?,
+        anthropic_key_set: settings::get(&state.pool, ai::ANTHROPIC_KEY)
+            .await?
+            .is_some(),
+        anthropic_base: ai::text_or(state, ai::ANTHROPIC_BASE_SETTING, ai::ANTHROPIC_BASE).await?,
+        openai_base: ai::text_or(state, ai::OPENAI_BASE, ai::DEFAULT_OPENAI_BASE).await?,
+        openai_model: ai::text_or(state, ai::OPENAI_MODEL, "").await?,
+        openai_key_set: settings::get(&state.pool, ai::OPENAI_KEY).await?.is_some(),
+        cap_eur: ai::text_or(state, ai::CAP_EUR, ai::DEFAULT_CAP_EUR).await?,
+        prices: ai::text_or(state, ai::PRICES, "").await?,
+    })
+}
+
+/// What a patch does to a sealed key field.
+#[derive(Debug)]
+pub(crate) enum KeyChange {
+    /// The field was absent; the stored key stays.
+    Keep,
+    /// The field was empty; the stored key goes.
+    Clear,
+    /// The field carried a key; it is sealed and stored.
+    Store(String),
+}
+
+/// One patch's AI changes, validated.
+#[derive(Debug)]
+pub(crate) struct Changes {
+    pub provider: Option<String>,
+    pub anthropic_model: Option<String>,
+    pub anthropic_base: Option<String>,
+    pub anthropic_key: KeyChange,
+    pub openai_base: Option<String>,
+    pub openai_model: Option<String>,
+    pub openai_key: KeyChange,
+    pub cap: Option<Decimal>,
+    pub prices: Option<String>,
+}
+
+/// Checks every AI field of `patch`; nothing is stored here.
+pub(crate) fn prepare(state: &AppState, patch: &SettingsPatch) -> ApiResult<Changes> {
+    Ok(Changes {
+        provider: patch
+            .ai_provider
+            .as_deref()
+            .map(|text| check_provider(text.trim()))
+            .transpose()?,
+        anthropic_model: patch
+            .ai_anthropic_model
+            .as_deref()
+            .map(|text| text.trim().to_owned()),
+        anthropic_base: patch
+            .ai_anthropic_base
+            .as_deref()
+            .map(|text| ai::endpoint::stored(text.trim()))
+            .transpose()?,
+        anthropic_key: seal_field(
+            state,
+            patch.ai_anthropic_key.as_deref(),
+            ai::ANTHROPIC_KEY_PURPOSE,
+        )?,
+        openai_base: patch
+            .ai_openai_base
+            .as_deref()
+            .map(|text| ai::endpoint::stored(text.trim()))
+            .transpose()?,
+        openai_model: patch
+            .ai_openai_model
+            .as_deref()
+            .map(|text| text.trim().to_owned()),
+        openai_key: seal_field(
+            state,
+            patch.ai_openai_key.as_deref(),
+            ai::OPENAI_KEY_PURPOSE,
+        )?,
+        cap: patch
+            .ai_cap_eur
+            .as_deref()
+            .map(|text| check_cap(text.trim()))
+            .transpose()?,
+        prices: patch
+            .ai_prices
+            .as_deref()
+            .map(|text| check_prices(text.trim()))
+            .transpose()?,
+    })
+}
+
+/// Stores the validated AI changes and audits each one.
+pub(crate) async fn apply(state: &AppState, user_id: i64, changes: &Changes) -> ApiResult<()> {
+    if let Some(provider) = &changes.provider {
+        store(state, ai::PROVIDER, provider, user_id, "provider").await?;
+    }
+    if let Some(model) = &changes.anthropic_model {
+        store(state, ai::ANTHROPIC_MODEL, model, user_id, "model").await?;
+    }
+    if let Some(base) = &changes.anthropic_base {
+        store(state, ai::ANTHROPIC_BASE_SETTING, base, user_id, "base").await?;
+    }
+    if let Some(base) = &changes.openai_base {
+        store(state, ai::OPENAI_BASE, base, user_id, "base").await?;
+    }
+    if let Some(model) = &changes.openai_model {
+        store(state, ai::OPENAI_MODEL, model, user_id, "model").await?;
+    }
+    if let Some(cap) = changes.cap {
+        store(state, ai::CAP_EUR, &cap.to_string(), user_id, "cap_eur").await?;
+    }
+    if let Some(prices) = &changes.prices {
+        store(state, ai::PRICES, prices, user_id, "prices").await?;
+    }
+    for (key, change) in [
+        (ai::ANTHROPIC_KEY, &changes.anthropic_key),
+        (ai::OPENAI_KEY, &changes.openai_key),
+    ] {
+        let set = match change {
+            KeyChange::Keep => continue,
+            KeyChange::Clear => {
+                settings::remove(&state.pool, key).await?;
+                false
+            }
+            KeyChange::Store(sealed) => {
+                settings::set(&state.pool, key, sealed).await?;
+                true
+            }
+        };
+        let detail = serde_json::json!({ "key_set": set }).to_string();
+        record_audit(state, change_entry(user_id, key, &detail)).await;
+    }
+    Ok(())
+}
+
+/// Seals a key field: absent keeps the stored key, empty clears it.
+fn seal_field(state: &AppState, text: Option<&str>, purpose: &str) -> ApiResult<KeyChange> {
+    match text {
+        Some(text) if text.trim().is_empty() => Ok(KeyChange::Clear),
+        Some(text) => Ok(KeyChange::Store(
+            state
+                .secrets
+                .seal(text.trim().as_bytes(), purpose)
+                .map_err(ApiError::internal)?,
+        )),
+        None => Ok(KeyChange::Keep),
+    }
+}
+
+/// A provider name Saffron knows.
+fn check_provider(text: &str) -> ApiResult<String> {
+    if ai::known_provider(text) {
+        return Ok(text.to_owned());
+    }
+    Err(ApiError::bad_request(
+        "invalid_provider",
+        "the AI provider is `anthropic` or `openai`",
+    ))
+}
+
+/// A monthly cap: a non-negative decimal in EUR.
+fn check_cap(text: &str) -> ApiResult<Decimal> {
+    Decimal::from_str(text)
+        .ok()
+        .filter(|cap| !cap.is_sign_negative())
+        .ok_or_else(|| {
+            ApiError::bad_request(
+                "invalid_cap",
+                "the monthly AI cap is a non-negative amount in EUR",
+            )
+        })
+}
+
+/// The price overrides as the pricing module reads them.
+fn check_prices(text: &str) -> ApiResult<String> {
+    saffron_ai::pricing::overrides(text)
+        .map_err(|error| ApiError::bad_request("invalid_prices", error.to_string()))?;
+    Ok(text.to_owned())
+}

@@ -1,6 +1,6 @@
 /** The AI desk's API, as the tests read it: a digest, two calls, and the spend. */
 
-import type { AiStatus } from '@/lib/api'
+import type { AiStatus, SettingsView } from '@/lib/api'
 import type { AiCall, CalibrationBand, Digest } from '@/lib/ai'
 import type { Routes } from '@/test/fakeApi'
 
@@ -63,6 +63,50 @@ export const CALIBRATION: CalibrationBand[] = [
   { confidence: 'medium', scored: 4, correct: 2, hit_percent: '50' },
   { confidence: 'low', scored: 0, correct: 0, hit_percent: null },
 ]
+
+/** A settings view with the AI part a test names. */
+export function aiView(overrides: Partial<SettingsView['ai']> = {}): SettingsView['ai'] {
+  return {
+    provider: 'anthropic',
+    anthropic_base: 'https://api.anthropic.com',
+    anthropic_model: 'claude-sonnet-5-5',
+    anthropic_key_set: false,
+    openai_base: 'https://api.openai.com/v1',
+    openai_model: '',
+    openai_key_set: false,
+    cap_eur: '10',
+    prices: '',
+    ...overrides,
+  }
+}
+
+/** A settings view around `ai`. */
+export function settingsView(ai: Partial<SettingsView['ai']> = {}): SettingsView {
+  return {
+    ft_fallback: false,
+    digest_on: false,
+    discovery_on: false,
+    ntfy: { url: '', topic: '', token_set: false, ready: false },
+    news: { nasdaq: true, google: true },
+    ai: aiView(ai),
+  }
+}
+
+/** An AI status with the fields a test names. */
+export function aiStatus(overrides: Partial<AiStatus> = {}): AiStatus {
+  return {
+    configured: true,
+    provider: 'anthropic',
+    model: 'claude-sonnet-5-5',
+    cap_eur: '10',
+    spent_eur: '0',
+    privacy: false,
+    web_search: false,
+    web_search_available: true,
+    endpoint_error: null,
+    ...overrides,
+  }
+}
 
 export const STATUS: AiStatus = {
   configured: true,

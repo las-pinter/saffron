@@ -278,7 +278,9 @@ pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResp
         Kind::Anthropic => anthropic_body(config, request),
         Kind::OpenAiCompatible => openai_body(config, request),
     };
-    let mut call = http.post(endpoint(&config.base, path)).json(&body);
+    let url = endpoint(&config.base, path)
+        .ok_or_else(|| AiError::Unavailable("the endpoint is not an http address".to_owned()))?;
+    let mut call = http.post(url).json(&body);
     call = match config.kind {
         Kind::Anthropic => {
             let key = config.key.as_deref().ok_or(AiError::NotConfigured)?;
@@ -308,14 +310,14 @@ pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResp
     Err(failure(status, request.web_search, &text))
 }
 
-/// The base URL with the API path appended.
-fn endpoint(base: &Url, path: &[&str]) -> Url {
+/// The base URL with the API path appended; a base that cannot take a path is
+/// refused rather than panicking.
+fn endpoint(base: &Url, path: &[&str]) -> Option<Url> {
     let mut url = base.clone();
-    url.path_segments_mut()
-        .expect("an http URL has path segments")
-        .pop_if_empty()
-        .extend(path);
-    url
+    let mut segments = url.path_segments_mut().ok()?;
+    segments.pop_if_empty().extend(path);
+    drop(segments);
+    Some(url)
 }
 
 /// The error a failed status stands for, with the provider's own message. A
@@ -361,6 +363,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_failed_status_carries_the_providers_message() {
+        assert!(matches!(
+            failure(StatusCode::TOO_MANY_REQUESTS, false, ""),
+            AiError::RateLimited
+        ));
+        assert!(matches!(
+            failure(StatusCode::UNAUTHORIZED, false, ""),
+            AiError::Refused(_)
+        ));
+        // A body far longer than the cap proves the cut, not the body itself.
+        let body = format!(r#"{{"error":{{"message":"{}"}}}}"#, "x".repeat(1000));
+        let AiError::Unavailable(message) =
+            failure(StatusCode::INTERNAL_SERVER_ERROR, false, &body)
+        else {
+            panic!("a server failure is unavailable");
+        };
+        assert_eq!(message.matches('x').count(), 200, "the text is cut to 200");
+    }
+
+    #[test]
+    fn a_base_that_cannot_take_a_path_is_not_a_panic() {
+        // A cannot-be-a-base URL has nowhere to put the API path.
+        let mail = Url::parse("mailto:someone@example.com").expect("url");
+
+        assert!(endpoint(&mail, OPENAI_PATH).is_none());
+    }
+
+    #[test]
     fn a_rejected_search_tool_reads_as_a_refused_search() {
         let refused = failure(
             StatusCode::BAD_REQUEST,
@@ -403,7 +433,7 @@ mod tests {
         let base = Url::parse("https://api.openai.com/v1").expect("url");
 
         assert_eq!(
-            endpoint(&base, OPENAI_PATH).as_str(),
+            endpoint(&base, OPENAI_PATH).expect("a path").as_str(),
             "https://api.openai.com/v1/chat/completions"
         );
     }

@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeApi } from '@/test/fakeApi'
 import { BOB, LAS, signedIn } from '@/test/fixtures'
 import { fakeAttestation, restoreBrowser, stubBrowser } from '@/test/browser'
+import { aiView } from '@/test/aiFixtures'
 import { renderApp } from '@/test/renderApp'
+import { aiStatus } from '@/test/aiFixtures'
 
 afterEach(() => {
   restoreBrowser()
@@ -15,16 +17,7 @@ function settings(user = LAS) {
     'GET /auth/state': signedIn(user),
     'GET /auth/passkeys': { body: [] },
     'GET /users': { body: [LAS, BOB] },
-    'GET /ai/status': {
-      body: {
-        configured: true,
-        provider: 'anthropic',
-        model: 'claude-sonnet-5-5',
-        cap_eur: '10',
-        spent_eur: '0',
-        privacy: false,
-      },
-    },
+    'GET /ai/status': { body: aiStatus() },
     'GET /settings': {
       body: {
         ft_fallback: false,
@@ -32,16 +25,7 @@ function settings(user = LAS) {
         discovery_on: false,
         ntfy: { url: '', topic: '', token_set: false, ready: false },
         news: { nasdaq: true, google: true },
-        ai: {
-          provider: 'anthropic',
-          anthropic_model: 'claude-sonnet-5-5',
-          anthropic_key_set: false,
-          openai_base: 'https://api.openai.com/v1',
-          openai_model: '',
-          openai_key_set: false,
-          cap_eur: '10',
-          prices: '',
-        },
+        ai: aiView(),
       },
     },
   }

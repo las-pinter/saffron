@@ -4,15 +4,17 @@ import { Card } from '@/components/Card'
 import { ErrorText, NoticeText } from '@/components/Feedback'
 import { Field, SelectField } from '@/components/Field'
 import { Button } from '@/components/ui/button'
-import { api, type AiStatus, type SettingsView } from '@/lib/api'
+import { api, type SettingsView } from '@/lib/api'
+import { formatMoney } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
+import { useAiStatus } from './useAiStatus'
 
 /** The model provider and the monthly budget. */
 export function AiSection() {
   const { t } = useTranslation()
   const messageOf = useErrorMessage()
   const [settings, setSettings] = useState<SettingsView | null>(null)
-  const [status, setStatus] = useState<AiStatus | null>(null)
+  const { status, setStatus } = useAiStatus()
   const [provider, setProvider] = useState('anthropic')
   const [anthropicModel, setAnthropicModel] = useState('')
   const [anthropicBase, setAnthropicBase] = useState('')
@@ -30,13 +32,11 @@ export function AiSection() {
     let live = true
     // The form loads the settings alone: a status the server cannot build (an
     // endpoint it refuses) must never hide the field that repairs it.
-    const loaded = api.get<SettingsView>('/settings')
-    const counted = api.get<AiStatus>('/ai/status').catch(() => null)
-    Promise.all([loaded, counted])
-      .then(([loadedSettings, loadedStatus]) => {
+    api
+      .get<SettingsView>('/settings')
+      .then((loadedSettings) => {
         if (!live) return
         setSettings(loadedSettings)
-        setStatus(loadedStatus)
         setProvider(loadedSettings.ai.provider)
         setAnthropicModel(loadedSettings.ai.anthropic_model)
         setAnthropicBase(loadedSettings.ai.anthropic_base)
@@ -57,6 +57,23 @@ export function AiSection() {
     setBusy(true)
     setError(null)
     setNotice(false)
+  }
+
+  async function removeKey(which: 'anthropic' | 'openai') {
+    reset()
+    try {
+      const body = which === 'anthropic' ? { ai_anthropic_key: '' } : { ai_openai_key: '' }
+      const updated = await api.patch<SettingsView>('/settings', body)
+      setSettings(updated)
+      // A key typed but not saved must not ride along with the next save.
+      setAnthropicKey('')
+      setOpenaiKey('')
+      setNotice(true)
+    } catch (failure) {
+      setError(messageOf(failure))
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function save(event: FormEvent) {
@@ -83,7 +100,7 @@ export function AiSection() {
       setOpenaiModel(updated.ai.openai_model)
       setCap(updated.ai.cap_eur)
       setPrices(updated.ai.prices)
-      setStatus((current) => (current ? { ...current, cap_eur: updated.ai.cap_eur } : current))
+      if (status) setStatus({ ...status, cap_eur: updated.ai.cap_eur })
       setAnthropicKey('')
       setOpenaiKey('')
       setNotice(true)
@@ -105,7 +122,10 @@ export function AiSection() {
         <div className="space-y-4">
           {status ? (
             <p className="text-sm text-sf-text-secondary">
-              {t('settings.ai.spent', { spent: status.spent_eur, cap: status.cap_eur })}
+              {t('settings.ai.spent', {
+                spent: formatMoney(status.spent_eur, 'EUR'),
+                cap: formatMoney(status.cap_eur, 'EUR'),
+              })}
             </p>
           ) : null}
           {status?.endpoint_error ? (
@@ -154,6 +174,16 @@ export function AiSection() {
                 autoComplete="new-password"
                 onChange={(event) => setAnthropicKey(event.target.value)}
               />
+              {settings.ai.anthropic_key_set ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => removeKey('anthropic')}
+                >
+                  {t('settings.ai.removeKeyAnthropic')}
+                </Button>
+              ) : null}
               <Field
                 label={t('settings.ai.openaiBase')}
                 value={openaiBase}
@@ -182,6 +212,16 @@ export function AiSection() {
                 autoComplete="new-password"
                 onChange={(event) => setOpenaiKey(event.target.value)}
               />
+              {settings.ai.openai_key_set ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => removeKey('openai')}
+                >
+                  {t('settings.ai.removeKeyOpenai')}
+                </Button>
+              ) : null}
               <Field
                 label={t('settings.ai.cap')}
                 value={cap}

@@ -1,0 +1,18 @@
+import { createContext } from 'react'
+import type { AiStatus } from '@/lib/api'
+
+/** The settings page's one copy of `/ai/status`. */
+export interface AiStatusValue {
+  /** The installation's AI status, or null until it is read (or when it cannot be). */
+  status: AiStatus | null
+  /** Keeps the shared copy in step after a change this page made. */
+  setStatus: (next: AiStatus) => void
+  /** Whether the read failed, so a section shows the failure rather than loading forever. */
+  failed: boolean
+}
+
+export const AiStatusContext = createContext<AiStatusValue>({
+  status: null,
+  setStatus: () => {},
+  failed: false,
+})

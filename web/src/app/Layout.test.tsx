@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeApi } from '@/test/fakeApi'
 import { LAS, signedIn } from '@/test/fixtures'
+import { aiView } from '@/test/aiFixtures'
 import { renderApp } from '@/test/renderApp'
+import { aiStatus } from '@/test/aiFixtures'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -86,32 +88,14 @@ describe('Layout', () => {
       'GET /auth/state': signedIn(LAS),
       'GET /auth/passkeys': { status: 401, body: { error: 'unauthenticated' } },
       'GET /users': { body: [LAS] },
-      'GET /ai/status': {
-        body: {
-          configured: true,
-          provider: 'anthropic',
-          model: 'claude-sonnet-5-5',
-          cap_eur: '10',
-          spent_eur: '0',
-          privacy: false,
-        },
-      },
+      'GET /ai/status': { body: aiStatus() },
       'GET /settings': {
         body: {
           ft_fallback: false,
           digest_on: false,
           discovery_on: false,
           news: { nasdaq: true, google: true },
-          ai: {
-            provider: 'anthropic',
-            anthropic_model: 'claude-sonnet-5-5',
-            anthropic_key_set: false,
-            openai_base: 'https://api.openai.com/v1',
-            openai_model: '',
-            openai_key_set: false,
-            cap_eur: '10',
-            prices: '',
-          },
+          ai: aiView(),
           ntfy: { url: '', topic: '', token_set: false, ready: false },
         },
       },

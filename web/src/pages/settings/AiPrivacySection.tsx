@@ -1,36 +1,22 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Card } from '@/components/Card'
 import { ErrorText, NoticeText } from '@/components/Feedback'
 import { CheckField } from '@/components/Field'
-import { api, type AiStatus } from '@/lib/api'
+import { api } from '@/lib/api'
 import { setWebSearch } from '@/lib/ai'
 import { useErrorMessage } from '@/lib/errors'
+import { useAiStatus } from './useAiStatus'
 
 /** The signed-in user's own AI privacy mode. */
 export function AiPrivacySection() {
   const { t } = useTranslation()
   const messageOf = useErrorMessage()
-  const [status, setStatus] = useState<AiStatus | null>(null)
+  const { status, setStatus, failed } = useAiStatus()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [savedSearch, setSavedSearch] = useState(false)
-
-  useEffect(() => {
-    let live = true
-    api
-      .get<AiStatus>('/ai/status')
-      .then((value) => {
-        if (live) setStatus(value)
-      })
-      .catch((failure: unknown) => {
-        if (live) setError(messageOf(failure))
-      })
-    return () => {
-      live = false
-    }
-  }, [messageOf])
 
   async function toggle(on: boolean) {
     setBusy(true)
@@ -38,7 +24,7 @@ export function AiPrivacySection() {
     setSaved(false)
     try {
       const answer = await api.patch<{ enabled: boolean }>('/ai/privacy', { enabled: on })
-      setStatus((current) => (current ? { ...current, privacy: answer.enabled } : current))
+      if (status) setStatus({ ...status, privacy: answer.enabled })
       setSaved(true)
     } catch (failure) {
       setError(messageOf(failure))
@@ -53,7 +39,7 @@ export function AiPrivacySection() {
     setSavedSearch(false)
     try {
       const answer = await setWebSearch(on)
-      setStatus((current) => (current ? { ...current, web_search: answer.enabled } : current))
+      if (status) setStatus({ ...status, web_search: answer.enabled })
       setSavedSearch(true)
     } catch (failure) {
       setError(messageOf(failure))
@@ -64,7 +50,8 @@ export function AiPrivacySection() {
 
   return (
     <Card title={t('settings.ai.privacyTitle')} description={t('settings.ai.privacyDescription')}>
-      {status === null && !error ? (
+      {status === null && failed ? <ErrorText>{t('settings.ai.statusFailed')}</ErrorText> : null}
+      {status === null && !failed && !error ? (
         <p role="status" className="text-sm text-sf-text-muted">
           {t('common.loading')}
         </p>

@@ -3,53 +3,13 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeApi } from '@/test/fakeApi'
 import { LAS, signedIn } from '@/test/fixtures'
+import { formatMoney } from '@/lib/book'
 import { renderApp } from '@/test/renderApp'
-import type { AiStatus, SettingsView } from '@/lib/api'
+import { aiStatus as status, aiView, settingsView as settings } from '@/test/aiFixtures'
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
-
-function aiView(overrides: Partial<SettingsView['ai']> = {}): SettingsView['ai'] {
-  return {
-    provider: 'anthropic',
-    anthropic_base: 'https://api.anthropic.com',
-    anthropic_model: 'claude-sonnet-5-5',
-    anthropic_key_set: false,
-    openai_base: 'https://api.openai.com/v1',
-    openai_model: '',
-    openai_key_set: false,
-    cap_eur: '10',
-    prices: '',
-    ...overrides,
-  }
-}
-
-function settings(view = aiView()): SettingsView {
-  return {
-    ft_fallback: false,
-    digest_on: false,
-    discovery_on: false,
-    ntfy: { url: '', topic: '', token_set: false, ready: false },
-    news: { nasdaq: true, google: true },
-    ai: view,
-  }
-}
-
-function status(overrides: Partial<AiStatus> = {}): AiStatus {
-  return {
-    configured: true,
-    provider: 'anthropic',
-    model: 'claude-sonnet-5-5',
-    cap_eur: '10',
-    spent_eur: '0',
-    privacy: false,
-    web_search: false,
-    web_search_available: true,
-    endpoint_error: null,
-    ...overrides,
-  }
-}
 
 function api(view = aiView(), current = status(), extra = {}) {
   return {
@@ -72,7 +32,11 @@ describe('AiSection', () => {
     fakeApi(api(aiView(), status({ spent_eur: '2.5' })))
     const panel = await section()
 
-    expect(await panel.findByText('This month: 2.5 of 10 EUR.')).toBeInTheDocument()
+    expect(
+      await panel.findByText(
+        `This month: ${formatMoney('2.5', 'EUR')} of ${formatMoney('10', 'EUR')}.`,
+      ),
+    ).toBeInTheDocument()
     expect(panel.getByLabelText('Provider')).toHaveValue('anthropic')
     expect(panel.getByLabelText('Anthropic model')).toHaveValue('claude-sonnet-5-5')
   })
@@ -127,6 +91,34 @@ describe('AiSection', () => {
     expect(await panel.findByLabelText('Anthropic endpoint')).toHaveValue(
       'https://api.anthropic.com',
     )
+  })
+
+  it('removes a stored key', async () => {
+    const calls = fakeApi(
+      api(aiView({ anthropic_key_set: true }), status(), {
+        'PATCH /settings': { body: settings(aiView()) },
+      }),
+    )
+    const panel = await section()
+
+    await userEvent.click(
+      await panel.findByRole('button', { name: 'Remove the saved Anthropic key' }),
+    )
+
+    expect(await panel.findByText('AI settings saved.')).toBeInTheDocument()
+    expect(
+      calls.filter((call) => call.path === '/settings' && call.method === 'PATCH')[0]?.body,
+    ).toEqual({ ai_anthropic_key: '' })
+  })
+
+  it('names each remove-key action after its provider', async () => {
+    fakeApi(api(aiView({ anthropic_key_set: true, openai_key_set: true })))
+    const panel = await section()
+
+    expect(
+      await panel.findByRole('button', { name: 'Remove the saved Anthropic key' }),
+    ).toBeInTheDocument()
+    expect(panel.getByRole('button', { name: 'Remove the saved OpenAI key' })).toBeInTheDocument()
   })
 
   it('sends a key only when one is typed', async () => {
