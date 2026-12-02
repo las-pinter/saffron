@@ -6,6 +6,7 @@
 //! mode on, which keeps EUR amounts out of that user's prompts.
 
 mod call;
+pub mod endpoint;
 
 pub use call::{Call, complete, note_unreadable};
 pub use saffron_ai::prompt::HoldingLine;
@@ -88,10 +89,11 @@ pub async fn config(state: &AppState) -> ApiResult<Option<Config>> {
             };
             Config {
                 kind,
-                base: Url::parse(&text_or(state, ANTHROPIC_BASE_SETTING, ANTHROPIC_BASE).await?)
-                    .map_err(|error| {
-                        ApiError::internal(format!("the Anthropic endpoint is unusable: {error}"))
-                    })?,
+                // Checked on every read: a base stored by an older build must
+                // not keep sending the key over plain http.
+                base: endpoint::url(
+                    &text_or(state, ANTHROPIC_BASE_SETTING, ANTHROPIC_BASE).await?,
+                )?,
                 model: text_or(state, ANTHROPIC_MODEL, DEFAULT_ANTHROPIC_MODEL).await?,
                 key: Some(key),
             }
@@ -103,7 +105,7 @@ pub async fn config(state: &AppState) -> ApiResult<Option<Config>> {
             }
             Config {
                 kind,
-                base: endpoint(state).await?,
+                base: openai_endpoint(state).await?,
                 model,
                 key: open_key(state, OPENAI_KEY, OPENAI_KEY_PURPOSE).await?,
             }
@@ -141,11 +143,13 @@ pub async fn privacy(state: &AppState, user_id: i64) -> ApiResult<bool> {
         == Some("on"))
 }
 
-/// Whether `config` offers the web-search tool: its wire format must have one,
-/// and its model must be a family that accepts the current tool type.
+/// Whether `config` offers the web-search tool. Only the wire format decides:
+/// Anthropic takes the tool and answers whether the chosen model accepts it, so
+/// a new model or a proxy alias needs no code change here. A model that refuses
+/// it answers `search_unavailable` when a question asks for a search.
 #[must_use]
 pub fn search_capable(config: &Config) -> bool {
-    config.kind.supports_web_search() && saffron_ai::provider::web_search_capable(&config.model)
+    config.kind.supports_web_search()
 }
 
 /// Whether `user_id` allows the provider's web search in the ask box.
@@ -253,6 +257,10 @@ pub struct StatusView {
     pub web_search: bool,
     /// Whether the configured provider offers web search at all.
     pub web_search_available: bool,
+    /// Why the stored endpoint cannot be used, when it cannot: `insecure_url`
+    /// or `invalid_url`. Reported here rather than as a refusal, because the
+    /// settings form that repairs the endpoint reads this view.
+    pub endpoint_error: Option<String>,
 }
 
 /// `GET /api/ai/status`
@@ -261,7 +269,15 @@ pub async fn status(
     CurrentUser(session): CurrentUser,
 ) -> ApiResult<Json<StatusView>> {
     let now = state.clock.now();
-    let configured = config(&state).await?;
+    let mut endpoint_error = None;
+    let configured = match config(&state).await {
+        Ok(config) => config,
+        Err(error) if is_endpoint_error(&error) => {
+            endpoint_error = Some(error.code().to_owned());
+            None
+        }
+        Err(error) => return Err(error),
+    };
     let provider = text_or(&state, PROVIDER, DEFAULT_PROVIDER).await?;
     let model = match &configured {
         Some(config) => config.model.clone(),
@@ -279,7 +295,14 @@ pub async fn status(
         privacy: privacy(&state, session.user.id).await?,
         web_search: web_search(&state, session.user.id).await?,
         web_search_available: configured.as_ref().is_some_and(search_capable),
+        endpoint_error,
     }))
+}
+
+/// Whether `error` is the stored endpoint refusing to be used. The ask box and
+/// the jobs keep it an error; the status view reports it so it can be repaired.
+fn is_endpoint_error(error: &ApiError) -> bool {
+    matches!(error.code(), "insecure_url" | "invalid_url")
 }
 
 /// Body of `PATCH /api/ai/privacy`, and its answer.
@@ -443,10 +466,8 @@ async fn open_key(state: &AppState, key: &str, purpose: &str) -> ApiResult<Optio
 }
 
 /// The stored OpenAI-compatible endpoint root, or the default.
-async fn endpoint(state: &AppState) -> ApiResult<Url> {
-    let text = text_or(state, OPENAI_BASE, DEFAULT_OPENAI_BASE).await?;
-    Url::parse(&text)
-        .map_err(|error| ApiError::internal(format!("stored AI URL is unusable: {error}")))
+async fn openai_endpoint(state: &AppState) -> ApiResult<Url> {
+    endpoint::url(&text_or(state, OPENAI_BASE, DEFAULT_OPENAI_BASE).await?)
 }
 
 /// Whether `key` names a provider.

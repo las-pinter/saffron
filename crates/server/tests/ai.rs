@@ -129,6 +129,70 @@ async fn get(app: &TestApp, cookie: &str, path: &str) -> Value {
 }
 
 #[tokio::test]
+async fn a_stored_endpoint_that_is_not_https_is_refused_on_read() {
+    let app = TestApp::new().await;
+    let cookie = app.setup_admin().await;
+    let (base, seen) = provider().await;
+    configure(&app, &cookie, &base, json!({})).await;
+    // An older build stored a remote plain-http endpoint; the key must not keep
+    // crossing the network, so the read refuses it even though the write once
+    // accepted it.
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES ('ai.openai_base', 'http://api.example.com')
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    )
+    .execute(&app.state.pool)
+    .await
+    .expect("the stored endpoint");
+
+    // The status view still answers, so the form that repairs the setting can
+    // be opened; it says why the provider cannot be used.
+    let status = get(&app, &cookie, "/api/ai/status").await;
+    assert_eq!(status["configured"], json!(false));
+    assert_eq!(status["endpoint_error"], json!("insecure_url"));
+    // A call is refused outright rather than sent to a plain-http endpoint.
+    let owner = owner(&app).await;
+    assert_eq!(
+        call(&app, owner, None).await.expect_err("refused"),
+        (StatusCode::BAD_REQUEST, "insecure_url".to_owned())
+    );
+    assert!(
+        seen.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty(),
+        "nothing is sent to a refused endpoint"
+    );
+}
+
+#[tokio::test]
+async fn a_stored_anthropic_endpoint_that_is_not_https_is_refused_on_read() {
+    let app = TestApp::new().await;
+    let cookie = app.setup_admin().await;
+    let reply = app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&cookie)
+        .json(json!({
+            "ai_provider": "anthropic",
+            "ai_anthropic_model": "claude-sonnet-5-5",
+            "ai_anthropic_key": "sk-test-key",
+        }))
+        .send()
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES ('ai.anthropic_base', 'http://api.example.com')
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    )
+    .execute(&app.state.pool)
+    .await
+    .expect("the stored endpoint");
+
+    let status = get(&app, &cookie, "/api/ai/status").await;
+    assert_eq!(status["configured"], json!(false));
+    assert_eq!(status["endpoint_error"], json!("insecure_url"));
+}
+
+#[tokio::test]
 async fn a_call_records_its_tokens_and_cost() {
     let app = TestApp::new().await;
     let cookie = app.setup_admin().await;

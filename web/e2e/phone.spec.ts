@@ -150,6 +150,7 @@ test('the populated AI desk does not scroll sideways at 390 px', async ({ page }
         privacy: false,
         web_search: false,
         web_search_available: true,
+        endpoint_error: null,
       },
     },
   })

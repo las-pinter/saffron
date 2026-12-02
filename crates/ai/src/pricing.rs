@@ -13,6 +13,17 @@ use serde::Deserialize;
 /// What one provider-run web search costs, in EUR: about USD 10 per 1000 searches.
 pub const SEARCH_FEE_EUR: &str = "0.01";
 
+/// The search fee as a decimal. The constant is a literal above, so a value it
+/// cannot parse is a build mistake, not a runtime condition.
+///
+/// # Panics
+///
+/// Never in release: the constant is a valid decimal, and a test pins it.
+#[must_use]
+pub fn search_fee() -> Decimal {
+    Decimal::from_str(SEARCH_FEE_EUR).expect("the search fee is a decimal")
+}
+
 /// A model's price in EUR per million tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Price {
@@ -110,6 +121,11 @@ fn decimal(text: &str) -> Decimal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_search_fee_is_a_decimal() {
+        assert_eq!(search_fee(), Decimal::new(1, 2));
+    }
 
     #[test]
     fn a_known_model_costs_its_tokens() {

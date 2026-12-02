@@ -73,6 +73,7 @@ export const STATUS: AiStatus = {
   privacy: false,
   web_search: false,
   web_search_available: true,
+  endpoint_error: null,
 }
 
 export const POSITIONS = {

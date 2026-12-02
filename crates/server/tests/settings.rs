@@ -160,6 +160,16 @@ async fn a_broken_ai_field_is_refused_without_touching_the_rest() {
         (json!({ "ai_cap_eur": "-1" }), "invalid_cap"),
         (json!({ "ai_prices": "nonsense" }), "invalid_prices"),
         (json!({ "ai_openai_base": "ftp://x" }), "invalid_url"),
+        // The key travels in a header, so a remote endpoint needs https.
+        (
+            json!({ "ai_anthropic_base": "http://api.example.com" }),
+            "insecure_url",
+        ),
+        // The address is stored and audited, so it must not carry a password.
+        (
+            json!({ "ai_anthropic_base": "https://user:secret@api.example.com" }),
+            "invalid_url",
+        ),
     ] {
         let reply = market
             .app

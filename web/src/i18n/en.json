@@ -191,7 +191,8 @@
       "webSearch": "Allow web search in the ask box",
       "webSearchHint": "Off by default. Each question opts in once more, and the pages used are listed with the answer.",
       "webSearchUnavailable": "The configured model offers no web search.",
-      "webSearchNotice": "Web search preference updated."
+      "webSearchNotice": "Web search preference updated.",
+      "endpointRefused": "The stored AI endpoint cannot be used: it needs https unless it is local, and it must not carry a user name or password. Correct it below."
     }
   },
   "portfolio": {

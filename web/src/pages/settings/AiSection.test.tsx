@@ -46,6 +46,7 @@ function status(overrides: Partial<AiStatus> = {}): AiStatus {
     privacy: false,
     web_search: false,
     web_search_available: true,
+    endpoint_error: null,
     ...overrides,
   }
 }
@@ -104,6 +105,28 @@ describe('AiSection', () => {
       ai_cap_eur: '5',
       ai_prices: '',
     })
+  })
+
+  it('keeps the form open when the stored endpoint is refused', async () => {
+    fakeApi(api(aiView(), status({ endpoint_error: 'insecure_url' })))
+    const panel = await section()
+
+    expect(
+      await panel.findByText(
+        'The stored AI endpoint cannot be used: it needs https unless it is local, and it must not carry a user name or password. Correct it below.',
+      ),
+    ).toBeInTheDocument()
+    expect(panel.getByLabelText('Anthropic endpoint')).toHaveValue('https://api.anthropic.com')
+    expect(panel.getByRole('button', { name: 'Save AI settings' })).toBeEnabled()
+  })
+
+  it('keeps the form when the status cannot be read', async () => {
+    fakeApi(api(aiView(), status(), { 'GET /ai/status': { status: 500 } }))
+    const panel = await section()
+
+    expect(await panel.findByLabelText('Anthropic endpoint')).toHaveValue(
+      'https://api.anthropic.com',
+    )
   })
 
   it('sends a key only when one is typed', async () => {

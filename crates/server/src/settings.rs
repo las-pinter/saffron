@@ -385,19 +385,7 @@ fn check_provider(text: &str) -> ApiResult<String> {
 
 /// An http(s) URL with a host, or the empty string to use the default.
 fn check_ai_url(text: &str) -> ApiResult<String> {
-    if text.is_empty() {
-        return Ok(String::new());
-    }
-    let parsed = Url::parse(text).map_err(|_| {
-        ApiError::bad_request("invalid_url", "the AI endpoint is not an http(s) URL")
-    })?;
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
-        return Err(ApiError::bad_request(
-            "invalid_url",
-            "the AI endpoint is an http or https address with a host",
-        ));
-    }
-    Ok(parsed.to_string().trim_end_matches('/').to_owned())
+    ai::endpoint::stored(text)
 }
 
 /// A monthly cap: a non-negative decimal in EUR.

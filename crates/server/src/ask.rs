@@ -165,12 +165,10 @@ pub async fn ask(
     finish(&state, session.user.id, portfolio, &used, reply).await
 }
 
-/// Adds the pages `found` to `sources`, each once.
+/// Adds the pages `found` to `sources`, each once, in order.
 fn gather(sources: &mut Vec<String>, found: &[String]) {
     for url in found {
-        if !sources.iter().any(|known| known == url) {
-            sources.push(url.clone());
-        }
+        saffron_ai::push_once(sources, url);
     }
 }
 

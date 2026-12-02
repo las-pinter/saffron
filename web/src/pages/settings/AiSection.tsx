@@ -28,7 +28,11 @@ export function AiSection() {
 
   useEffect(() => {
     let live = true
-    Promise.all([api.get<SettingsView>('/settings'), api.get<AiStatus>('/ai/status')])
+    // The form loads the settings alone: a status the server cannot build (an
+    // endpoint it refuses) must never hide the field that repairs it.
+    const loaded = api.get<SettingsView>('/settings')
+    const counted = api.get<AiStatus>('/ai/status').catch(() => null)
+    Promise.all([loaded, counted])
       .then(([loadedSettings, loadedStatus]) => {
         if (!live) return
         setSettings(loadedSettings)
@@ -97,11 +101,17 @@ export function AiSection() {
           {t('common.loading')}
         </p>
       ) : null}
-      {settings && status ? (
+      {settings ? (
         <div className="space-y-4">
-          <p className="text-sm text-sf-text-secondary">
-            {t('settings.ai.spent', { spent: status.spent_eur, cap: status.cap_eur })}
-          </p>
+          {status ? (
+            <p className="text-sm text-sf-text-secondary">
+              {t('settings.ai.spent', { spent: status.spent_eur, cap: status.cap_eur })}
+            </p>
+          ) : null}
+          {status?.endpoint_error ? (
+            <ErrorText>{t('settings.ai.endpointRefused')}</ErrorText>
+          ) : null}
+
           <form onSubmit={save} aria-label={t('settings.ai.title')} className="space-y-4">
             <SelectField
               label={t('settings.ai.provider')}

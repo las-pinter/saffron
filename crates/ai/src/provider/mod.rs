@@ -188,22 +188,6 @@ pub struct ChatResponse {
     pub searches: u64,
 }
 
-/// Whether `model` accepts the current web-search tool. The provider offers the
-/// tool from these families on; an older model rejects the request outright.
-#[must_use]
-pub fn web_search_capable(model: &str) -> bool {
-    const FAMILIES: &[&str] = &[
-        "claude-fable-5",
-        "claude-opus-5",
-        "claude-opus-4-8",
-        "claude-opus-4-7",
-        "claude-opus-4-6",
-        "claude-sonnet-5",
-        "claude-sonnet-4-6",
-    ];
-    FAMILIES.iter().any(|family| model.starts_with(family))
-}
-
 /// What a reply cost, when the provider reported it beside a failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Usage {
@@ -242,6 +226,10 @@ pub enum AiError {
     /// The reply was not the shape the API documents.
     #[error("the AI provider answered something unreadable: {0}")]
     Invalid(String),
+    /// The provider took the call but refused its web-search tool, because the
+    /// model does not offer one. The request is not retried without the tool.
+    #[error("the AI provider offers no web search for this model: {0}")]
+    SearchRefused(String),
 }
 
 impl AiError {
@@ -317,7 +305,7 @@ pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResp
             Kind::OpenAiCompatible => parse_openai(&text),
         };
     }
-    Err(failure(status, &text))
+    Err(failure(status, request.web_search, &text))
 }
 
 /// The base URL with the API path appended.
@@ -330,15 +318,26 @@ fn endpoint(base: &Url, path: &[&str]) -> Url {
     url
 }
 
-/// The error a failed status stands for, with the provider's own message.
-fn failure(status: StatusCode, body: &str) -> AiError {
+/// The error a failed status stands for, with the provider's own message. A
+/// rejected request that offered the search tool is a refused search, not a
+/// general failure: the model or the endpoint has no tool of that name.
+fn failure(status: StatusCode, asked_search: bool, body: &str) -> AiError {
     if status == StatusCode::TOO_MANY_REQUESTS {
         return AiError::RateLimited;
     }
     if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
         return AiError::Refused("the provider rejected the API key".to_owned());
     }
-    AiError::Unavailable(format!("the provider answered {status}: {}", message(body)))
+    let message = message(body);
+    // The provider names the rejected tool type in its message; anything else
+    // that failed on a searched request is an ordinary failure.
+    if asked_search
+        && status == StatusCode::BAD_REQUEST
+        && message.to_lowercase().contains("web_search")
+    {
+        return AiError::SearchRefused(message);
+    }
+    AiError::Unavailable(format!("the provider answered {status}: {message}"))
 }
 
 /// The provider's error message, or the start of the body when it carries none.
@@ -360,6 +359,44 @@ fn message(body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rejected_search_tool_reads_as_a_refused_search() {
+        let refused = failure(
+            StatusCode::BAD_REQUEST,
+            true,
+            r#"{"error":{"message":"tools.1.web_search_20260209: unsupported tool type"}}"#,
+        );
+        assert!(matches!(refused, AiError::SearchRefused(_)), "{refused:?}");
+
+        // The same refusal without a search offered is an ordinary failure, and
+        // a search offered that fails for another reason stays one too.
+        let plain = failure(
+            StatusCode::BAD_REQUEST,
+            false,
+            r#"{"error":{"message":"tools.1: unsupported tool type"}}"#,
+        );
+        assert!(matches!(plain, AiError::Unavailable(_)), "{plain:?}");
+        let unrelated = failure(
+            StatusCode::BAD_REQUEST,
+            true,
+            r#"{"error":{"message":"max_tokens is too large"}}"#,
+        );
+        assert!(
+            matches!(unrelated, AiError::Unavailable(_)),
+            "{unrelated:?}"
+        );
+        // Another tool failing is not the search tool failing.
+        let other_tool = failure(
+            StatusCode::BAD_REQUEST,
+            true,
+            r#"{"error":{"message":"tools.0: tool_use ids must be unique"}}"#,
+        );
+        assert!(
+            matches!(other_tool, AiError::Unavailable(_)),
+            "{other_tool:?}"
+        );
+    }
 
     #[test]
     fn a_half_url_gets_the_api_path() {
