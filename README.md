@@ -147,6 +147,21 @@ All optional, as environment variables (see `compose.yaml`):
 | `SAFFRON_TIMEZONE`        | `Europe/Helsinki`                              | The installation's IANA time zone: the daily fund price refresh falls due here after 20:00, and a hand-entered price counts towards this zone's calendar day.                                                               |
 | `SAFFRON_BACKUP_DIR`      | `backups` inside the data directory            | Where the nightly copies are written.                                                                                                                                                                                       |
 
+### Alerts
+
+A portfolio's rules watch one condition each — a price above or below, a
+holding's daily move, the portfolio's drawdown, an asset class's drift, a
+holding's concentration, a stale price, or a news item's impact — and a rule
+raises at most one alert per 24 hours. The daily pass runs after 22:00 in
+`SAFFRON_TIMEZONE`; a day the server was down through is caught up at the first
+tick of the day after it, so a restart does not lose a day's alerts. An
+evaluation can also be asked for by hand, without touching the day's mark:
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/alerts/run \
+  -H 'Origin: http://localhost:8640' -b cookies.txt
+```
+
 ### Alert pushes (ntfy)
 
 Alerts always land in the in-app inbox. An administrator can also send them to a
@@ -170,8 +185,11 @@ the alert stays in the inbox.
 
 Saffron fetches company announcements from Nasdaq CNS every hour and general
 news from Google News every two hours, for the stocks and ETFs the active
-portfolios hold. Both are on by default; an administrator turns either off
-under Settings → Installation, and the API takes the same switches:
+portfolios hold. One Nasdaq run asks from the day of the last successful run —
+that day again, because it may have been read only in part — and pages through
+a busy market's notices, so up to a week of missed days is caught up. Both are
+on by default; an administrator turns either off under Settings → Installation,
+and the API takes the same switches:
 
 ```sh
 curl -X PATCH http://localhost:8640/api/settings \
@@ -192,9 +210,12 @@ twenty per day. The model returns a short summary, a sentiment, an impact from
 1 to 5 on the position, and a confidence; the reading is stored once per item
 and portfolio. An impact at or above the rule's threshold (a whole number from
 1 to 5) raises one alert through the usual inbox and push path. A portfolio
-without the rule is not analysed, so the feature costs nothing until it is
-turned on. A run can also be triggered by hand; it reads up to twenty unread
-items without touching the day's mark:
+carries one news-impact rule; a second is refused with 409 `rule_exists`. The
+prompt carries the position value and weight in the portfolio owner's privacy
+setting, whoever asks for the run. A portfolio without the rule is not
+analysed, so the feature costs nothing until it is turned on. A run can also be
+triggered by hand; it reads up to twenty unread items without touching the
+day's mark:
 
 ```sh
 curl -X POST http://localhost:8640/api/portfolios/1/news/impact/run \
@@ -313,7 +334,9 @@ Off by default. An administrator picks a provider that offers search (Anthropic;
 an OpenAI-compatible endpoint has none), each user switches it on under Settings,
 and every question in the ask box opts in once more. The pages an answer used are
 listed with it as links, and one search adds EUR 0.01 to the call log beside its
-tokens, inside the monthly cap. The scheduled digest never searches.
+tokens, inside the monthly cap. The scheduled digest never searches. A model that
+refuses the search tool answers 400 `search_unavailable`, so a newer model or an
+alias on a proxy needs no setting change.
 
 ### MCP for AI agents
 
@@ -360,6 +383,14 @@ the monthly cap is spent, every AI call is refused with `ai_cap_reached`
 until the next month or a higher cap. A user may turn on privacy mode
 (`PATCH /api/ai/privacy`), which keeps every EUR amount out of that user's
 AI prompts and leaves only weights.
+
+`ai_anthropic_base` and `ai_openai_base` replace the endpoint roots, so a proxy
+or a local gateway can stand in. A remote endpoint must use https: a plain-http
+address is refused as `insecure_url` unless it is a local or private host
+(localhost, a bare service name, `.lan`, `.home.arpa`, `.local`, `.internal`, or
+a loopback, private, link-local, or Tailscale address). `GET /api/ai/status`
+still answers, naming the reason in `endpoint_error`, so the settings form can
+be opened to repair it; the ask box and the jobs refuse the call meanwhile.
 
 ### Backups
 
