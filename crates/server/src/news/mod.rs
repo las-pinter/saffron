@@ -40,6 +40,8 @@ pub const GOOGLE_ENABLED: &str = "news.google_enabled";
 pub const NASDAQ_AT: &str = "news.nasdaq_at";
 /// When Google News was last fetched.
 pub const GOOGLE_AT: &str = "news.google_at";
+/// The local day Nasdaq was last read successfully, so a gap is caught up.
+pub const NASDAQ_ON: &str = "news.nasdaq_on";
 /// The local day the prune last ran.
 pub const PRUNED_ON: &str = "news.pruned_on";
 /// How many items the read endpoint returns without a limit.
@@ -100,6 +102,9 @@ pub struct Outcome {
     pub stored: usize,
     /// Whether every request of the run succeeded.
     pub ok: bool,
+    /// Whether a market's window ran deeper than the pages a run asks for, so
+    /// its oldest notices were skipped.
+    pub truncated: bool,
 }
 
 /// Runs one ingestion tick: each source that is enabled and due, then the prune.
@@ -118,15 +123,23 @@ pub async fn tick(state: &AppState) -> ApiResult<Fetched> {
     if nasdaq_due {
         let outcome = nasdaq::fetch(state, &held, now).await?;
         fetched.nasdaq = outcome.stored;
-        report(state, "news.nasdaq", &outcome).await?;
+        report(state, "news.nasdaq", &outcome).await;
         // The mark is written either way, so a broken feed is retried after the
-        // interval, not on every tick.
+        // interval, not on every tick; the day is written by a run that reached
+        // every market, because the next run catches up from it.
         settings::set(&state.pool, NASDAQ_AT, &time::to_text(now)).await?;
+        if outcome.ok {
+            let day = now
+                .to_zoned_datetime(state.timezone.clone())
+                .date()
+                .to_string();
+            settings::set(&state.pool, NASDAQ_ON, &day).await?;
+        }
     }
     if google_due {
         let outcome = google::fetch(state, &held).await?;
         fetched.google = outcome.stored;
-        report(state, "news.google", &outcome).await?;
+        report(state, "news.google", &outcome).await;
         settings::set(&state.pool, GOOGLE_AT, &time::to_text(now)).await?;
     }
     fetched.pruned = prune(state, now).await?;
@@ -155,14 +168,19 @@ async fn due(
 }
 
 /// Logs a failed source and audits the run.
-async fn report(state: &AppState, action: &str, outcome: &Outcome) -> ApiResult<()> {
+async fn report(state: &AppState, action: &str, outcome: &Outcome) {
     if !outcome.ok {
         tracing::warn!(
             action,
             "a news source failed; it runs again after its interval"
         );
     }
-    let detail = serde_json::json!({ "stored": outcome.stored, "ok": outcome.ok }).to_string();
+    let detail = serde_json::json!({
+        "stored": outcome.stored,
+        "ok": outcome.ok,
+        "truncated": outcome.truncated,
+    })
+    .to_string();
     record_audit(
         state,
         audit::Entry {
@@ -173,7 +191,6 @@ async fn report(state: &AppState, action: &str, outcome: &Outcome) -> ApiResult<
         },
     )
     .await;
-    Ok(())
 }
 
 /// Prunes news older than [`KEEP_DAYS`], once per local day.

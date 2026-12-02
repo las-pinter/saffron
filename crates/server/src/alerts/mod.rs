@@ -332,6 +332,14 @@ pub async fn rules(
     ))
 }
 
+/// The refusal of a second news-impact rule on one portfolio.
+fn rule_exists() -> ApiError {
+    ApiError::conflict(
+        "rule_exists",
+        "this portfolio already has a news-impact rule; edit it instead",
+    )
+}
+
 /// `POST /api/portfolios/{portfolio_id}/alerts/rules`
 pub async fn create_rule(
     State(state): State<AppState>,
@@ -363,6 +371,8 @@ pub async fn create_rule(
             "no instrument has that id",
         ));
     }
+    // The editor and the readings expect one news-impact rule per portfolio;
+    // the unique index refuses a second.
     let now = saffron_db::time::to_text(state.clock.now());
     let stored = alerts::create_rule(
         &state.pool,
@@ -373,7 +383,14 @@ pub async fn create_rule(
         request.push,
         &now,
     )
-    .await?;
+    .await
+    .map_err(|error| {
+        if saffron_db::is_unique_violation(&error) {
+            rule_exists()
+        } else {
+            ApiError::from(error)
+        }
+    })?;
     let detail = serde_json::json!({
         "kind": request.kind.as_str(),
         "instrument_id": request.instrument_id,

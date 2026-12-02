@@ -121,10 +121,10 @@ pub async fn run_portfolio(
         return Ok(Run::default());
     }
     let lines = crate::positions::holding_lines(state, portfolio).await?;
-    let privacy = match user_id {
-        Some(user_id) => ai::privacy(state, user_id).await?,
-        None => false,
-    };
+    // The amounts in the prompt are the portfolio owner's, and the reading is
+    // stored for everyone who can read the portfolio, so the owner's privacy
+    // setting shapes it whoever asked for the run.
+    let privacy = ai::privacy(state, portfolio.owner_id).await?;
     let context = Context {
         state,
         portfolio,

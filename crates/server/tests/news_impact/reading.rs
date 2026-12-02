@@ -195,6 +195,39 @@ async fn privacy_mode_keeps_the_euro_amount_out_of_the_prompt() {
 }
 
 #[tokio::test]
+async fn a_scheduled_run_follows_the_owners_privacy() {
+    let f = fixture().await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+    let privacy = f
+        .app
+        .call(axum::http::Method::PATCH, "/api/ai/privacy")
+        .cookie(&f.cookie)
+        .json(json!({ "enabled": true }))
+        .send()
+        .await;
+    assert_eq!(privacy.status, StatusCode::OK, "{:?}", privacy.json());
+    let portfolio = saffron_db::portfolios::get(&f.app.state.pool, f.portfolio)
+        .await
+        .expect("the portfolio")
+        .expect("it exists");
+
+    // The daily job has no user to keep a setting for; the portfolio owner's
+    // setting is the one that decides.
+    impact::run_portfolio(&f.app.state, &portfolio, None)
+        .await
+        .expect("the run");
+
+    let seen = f
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(seen.len(), 1);
+    assert!(!seen[0].contains("EUR"), "{}", seen[0]);
+}
+
+#[tokio::test]
 async fn a_failing_answer_is_asked_again_after_a_day_and_then_left_alone() {
     let f = fixture().await;
     *f.reply.lock().unwrap_or_else(PoisonError::into_inner) =

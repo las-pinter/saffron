@@ -48,6 +48,7 @@ pub async fn fetch(state: &AppState, held: &[HeldInstrument]) -> ApiResult<Outco
     let mut outcome = Outcome {
         stored: 0,
         ok: true,
+        truncated: false,
     };
     for (index, instrument) in held.iter().enumerate() {
         if index > 0 {
@@ -150,8 +151,13 @@ async fn fetch_one(
 }
 
 /// The feed query for a name: an exact phrase, which keeps brand stories out.
+/// A quote inside the name would close the phrase early, so it becomes a space.
 fn query_text(name: &str) -> String {
-    format!("\"{}\"", name.trim())
+    let name = name.trim().replace('"', " ");
+    format!(
+        "\"{}\"",
+        name.split_whitespace().collect::<Vec<_>>().join(" ")
+    )
 }
 
 /// Whether `title` is one of Google's quote pages rather than a story.
@@ -276,16 +282,25 @@ fn parse(xml: &str) -> Result<Vec<RawItem>, quick_xml::Error> {
 }
 
 impl RawItem {
-    /// The fields with the surrounding whitespace cut off.
+    /// The fields with the surrounding whitespace cut off; an optional field
+    /// left empty is absent rather than stored as an empty string.
     fn trimmed(mut self) -> Self {
         self.title = self.title.trim().to_owned();
         self.link = self.link.trim().to_owned();
-        self.guid = self.guid.map(|value| value.trim().to_owned());
-        self.published = self.published.map(|value| value.trim().to_owned());
-        self.source = self.source.map(|value| value.trim().to_owned());
-        self.description = self.description.map(|value| value.trim().to_owned());
+        self.guid = trimmed_optional(self.guid);
+        self.published = trimmed_optional(self.published);
+        self.source = trimmed_optional(self.source);
+        self.description = trimmed_optional(self.description);
         self
     }
+}
+
+/// `value` without its surrounding whitespace, or `None` when nothing is left.
+fn trimmed_optional(value: Option<String>) -> Option<String> {
+    value.and_then(|value| {
+        let value = value.trim();
+        (!value.is_empty()).then(|| value.to_owned())
+    })
 }
 
 /// Puts the character behind a reference into the item's field.
@@ -307,9 +322,8 @@ fn resolve(item: &mut RawItem, field: &str, reference: &quick_xml::events::Bytes
 
 /// Puts one text fragment into the item's field.
 fn assign(item: &mut RawItem, field: &str, text: &str) {
-    if text.trim().is_empty() {
-        return;
-    }
+    // Whitespace between two references is part of the words around them, so it
+    // is kept; the field is trimmed once the item is complete.
     match field {
         "title" => item.title.push_str(text),
         "link" => item.link.push_str(text),
@@ -389,6 +403,37 @@ mod tests {
     #[test]
     fn the_query_asks_for_the_exact_name() {
         assert_eq!(query_text("Nokia Oyj"), "\"Nokia Oyj\"");
+        // A quote in the name would close the phrase early.
+        assert_eq!(query_text("Nokia \"Oyj\""), "\"Nokia Oyj\"");
+    }
+
+    #[test]
+    fn a_space_between_two_references_survives() {
+        let xml = r"<rss><channel>
+<item><title>A&amp; &#34;B&#34;</title>
+<link>https://example.test/a</link><guid>g6</guid>
+<pubDate>Wed, 25 Nov 2026 09:00:00 GMT</pubDate>
+<description>deal</description></item>
+</channel></rss>";
+        let items = parse(xml).expect("parse");
+
+        assert_eq!(items[0].title, "A& \"B\"");
+    }
+
+    #[test]
+    fn an_empty_optional_field_is_absent() {
+        let xml = r"<rss><channel>
+<item><title>Nokia wins a deal</title>
+<link>https://example.test/a</link><guid>  </guid>
+<pubDate>Wed, 25 Nov 2026 09:00:00 GMT</pubDate>
+<source></source><description> </description></item>
+</channel></rss>";
+        let items = parse(xml).expect("parse");
+
+        let item = &items[0];
+        assert_eq!(item.guid, None);
+        assert_eq!(item.source, None);
+        assert_eq!(item.description, None);
     }
 
     #[test]

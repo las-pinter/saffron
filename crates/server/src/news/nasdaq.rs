@@ -27,6 +27,13 @@ pub const SOURCE: &str = "nasdaq";
 /// Most notices one market request asks for.
 const LIMIT: i64 = 200;
 
+/// How many pages one market asks for at most; a week of notices never reaches
+/// this, so a run that does stops rather than paging forever.
+const MAX_PAGES: usize = 10;
+
+/// How many days of missed notices one run asks for at most.
+const CATCH_UP_DAYS: i64 = 7;
+
 /// The CNS market name for an exchange; only the names confirmed to answer stay.
 fn market(exchange: &str) -> Option<&'static str> {
     match exchange.to_ascii_lowercase().as_str() {
@@ -63,10 +70,14 @@ pub async fn fetch(
     let mut outcome = Outcome {
         stored: 0,
         ok: true,
+        truncated: false,
     };
     for (market, instruments) in by_market {
         match fetch_market(state, market, &instruments, now).await {
-            Ok(count) => outcome.stored += count,
+            Ok((count, truncated)) => {
+                outcome.stored += count;
+                outcome.truncated |= truncated;
+            }
             // One market's failure must not stop the others; the tick audits it.
             Err(error) => {
                 outcome.ok = false;
@@ -82,23 +93,70 @@ async fn fetch_market(
     market: &str,
     instruments: &[&HeldInstrument],
     now: Timestamp,
-) -> ApiResult<usize> {
+) -> ApiResult<(usize, bool)> {
     let today = now.to_zoned_datetime(state.timezone.clone()).date();
-    let from = today.yesterday().unwrap_or(today);
-    let items = query(state, market, &from.to_string(), &today.to_string()).await?;
+    let from = since(state, today).await?;
     let seen_at = time::to_text(now);
     let mut stored = 0;
-    for entry in &items {
-        if store_entry(state, entry, market, instruments, &seen_at).await? {
-            stored += 1;
+    for page in 0..MAX_PAGES {
+        let start = i64::try_from(page).unwrap_or(0) * LIMIT;
+        let items = query(state, market, &from.to_string(), &today.to_string(), start).await?;
+        for entry in &items {
+            if store_entry(state, entry, market, instruments, &seen_at).await? {
+                stored += 1;
+            }
+        }
+        // The reply is newest first, so a short page means the window is read out.
+        if i64::try_from(items.len()).unwrap_or(i64::MAX) < LIMIT {
+            return Ok((stored, false));
         }
     }
-    Ok(stored)
+    // Giving up here keeps the day from freezing: the run that follows starts
+    // from the day this one writes, even though the oldest notices were lost.
+    tracing::warn!(
+        market,
+        pages = MAX_PAGES,
+        "the Nasdaq window is deeper than its pages; the older notices are skipped"
+    );
+    Ok((stored, true))
 }
 
-/// The notices of `market` between two `YYYY-MM-DD` days.
-async fn query(state: &AppState, market: &str, from: &str, to: &str) -> ApiResult<Vec<Value>> {
+/// The first day a run asks for: yesterday, or the day of the last run that
+/// reached every market, so a gap of a few days is caught up in one request.
+async fn since(state: &AppState, today: jiff::civil::Date) -> ApiResult<jiff::civil::Date> {
+    let yesterday = today.yesterday().unwrap_or(today);
+    let Some(day) = saffron_db::settings::get(&state.pool, super::NASDAQ_ON).await? else {
+        return Ok(yesterday);
+    };
+    let Ok(last) = day.parse::<jiff::civil::Date>() else {
+        return Ok(yesterday);
+    };
+    Ok(catch_up(today, last))
+}
+
+/// The first day a catch-up asks for.
+///
+/// The last successful run's whole day is asked for again, because that run may
+/// have reached only part of it; the dedupe drops what was already stored. A
+/// long outage must not ask for months of notices in one query.
+fn catch_up(today: jiff::civil::Date, last: jiff::civil::Date) -> jiff::civil::Date {
+    let yesterday = today.yesterday().unwrap_or(today);
+    let earliest = today
+        .checked_sub(jiff::Span::new().days(CATCH_UP_DAYS))
+        .unwrap_or(today);
+    last.min(yesterday).max(earliest)
+}
+
+/// The notices of `market` between two `YYYY-MM-DD` days, from `start` on.
+async fn query(
+    state: &AppState,
+    market: &str,
+    from: &str,
+    to: &str,
+    start: i64,
+) -> ApiResult<Vec<Value>> {
     let limit = LIMIT.to_string();
+    let start = start.to_string();
     let http = super::http()?;
     let response = http
         .get(state.news.nasdaq.clone())
@@ -109,7 +167,7 @@ async fn query(state: &AppState, market: &str, from: &str, to: &str) -> ApiResul
             ("timeZone", "UTC"),
             ("dateMask", "yyyy-MM-dd HH:mm:ss"),
             ("limit", &limit),
-            ("start", "0"),
+            ("start", &start),
             ("dir", "DESC"),
             ("market", market),
             ("fromDate", from),
@@ -212,4 +270,35 @@ async fn store_entry(
 fn timestamp(text: &str) -> Option<Timestamp> {
     let civil: jiff::civil::DateTime = text.parse().ok()?;
     jiff::tz::TimeZone::UTC.to_timestamp(civil).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_confirmed_market_names_are_used() {
+        assert_eq!(market("Helsinki"), Some("NASDAQ OMX Helsinki Oy"));
+        assert_eq!(market("copenhagen"), Some("NASDAQ OMX Copenhagen A/S"));
+        assert_eq!(market("Stockholm"), None);
+        assert_eq!(market(""), None);
+    }
+
+    #[test]
+    fn the_catch_up_starts_at_the_last_runs_own_day() {
+        let today = "2026-11-25".parse().expect("a date");
+        // The last run may have read its day only in part, so that day is asked
+        // for again; the dedupe drops what was already stored.
+        let last = "2026-11-24".parse().expect("a date");
+        assert_eq!(catch_up(today, last).to_string(), "2026-11-24");
+        // A gap asks from the last day itself, not the day after it.
+        let last = "2026-11-20".parse().expect("a date");
+        assert_eq!(catch_up(today, last).to_string(), "2026-11-20");
+        // A run today means yesterday is still the newest day to ask for.
+        let last = "2026-11-25".parse().expect("a date");
+        assert_eq!(catch_up(today, last).to_string(), "2026-11-24");
+        // A long outage stops at the cap.
+        let last = "2026-10-01".parse().expect("a date");
+        assert_eq!(catch_up(today, last).to_string(), "2026-11-18");
+    }
 }
