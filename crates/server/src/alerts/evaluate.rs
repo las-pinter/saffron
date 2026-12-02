@@ -310,15 +310,23 @@ async fn store(
     candidates: Vec<Candidate>,
     now: jiff::Timestamp,
 ) -> ApiResult<Vec<Alert>> {
-    let _pass = state.alert_runs.lock().await;
     let fired_at = time::to_text(now);
     let since = time::to_text(now - SignedDuration::from_hours(COOLDOWN_HOURS));
-    let mut saved = Vec::new();
-    for candidate in candidates {
-        let alert = &candidate.alert;
-        let Some(id) = alerts::record(&state.pool, alert, &fired_at, &since).await? else {
-            continue;
-        };
+    let mut stored = Vec::new();
+    {
+        let _pass = state.alert_runs.lock().await;
+        for candidate in candidates {
+            let alert = candidate.alert;
+            let Some(id) = alerts::record(&state.pool, &alert, &fired_at, &since).await? else {
+                continue;
+            };
+            stored.push((id, candidate.kind, alert));
+        }
+    }
+    // The names are read after the lock is released: they do not need it, and a
+    // read has no place under it.
+    let mut saved = Vec::with_capacity(stored.len());
+    for (id, kind, alert) in stored {
         let instrument = match alert.instrument_id {
             Some(id) => instruments::get(&state.pool, id).await?,
             None => None,
@@ -326,7 +334,7 @@ async fn store(
         saved.push(Alert {
             id,
             rule_id: alert.rule_id,
-            kind: candidate.kind.as_str().to_owned(),
+            kind: kind.as_str().to_owned(),
             portfolio_id: alert.portfolio_id,
             instrument_id: alert.instrument_id,
             detail: alert.detail.clone(),
