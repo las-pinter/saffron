@@ -5,7 +5,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use jiff::civil::Date;
 use rust_decimal::Decimal;
-use saffron_core::{book as engine, instrument::Isin};
+use saffron_core::{
+    book::{self as engine, AccountKind},
+    instrument::Isin,
+};
 use saffron_db::{
     accounts::{self, Account},
     decimal, instruments,
@@ -64,6 +67,8 @@ pub(super) struct Row {
     pub(super) account: String,
     /// Whether the account is closed; it then takes no new row.
     pub(super) closed: bool,
+    /// Whether the account is an equity savings account, which takes only cash.
+    pub(super) equity_savings: bool,
     pub(super) transaction: engine::Transaction,
     pub(super) note: Option<String>,
     pub(super) key: DuplicateKey,
@@ -226,6 +231,7 @@ async fn parse_row(
     let account = resolver.account(field(Some(indices.account)))?;
     let (account_id, account_name) = (account.id, account.name.clone());
     let closed = account.closed_at.is_some();
+    let equity_savings = account.kind == AccountKind::EquitySavings;
     let account_currency = account.currency.clone();
     let kind_text = field(Some(indices.kind));
     let kind = engine::Kind::parse(kind_text)
@@ -259,6 +265,7 @@ async fn parse_row(
         line,
         account: account_name,
         closed,
+        equity_savings,
         transaction,
         note,
         key,

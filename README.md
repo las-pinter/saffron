@@ -69,9 +69,11 @@ tailscale serve --bg localhost:8640
 tailscale serve status   # the https://<host>.<tailnet>.ts.net address
 ```
 
-Then set that address in `compose.yaml`, replacing the `environment: {}` line:
+Then set that address in `compose.yaml`; the service block reads:
 
 ```yaml
+services:
+  saffron:
     environment:
       SAFFRON_PUBLIC_URL: "https://<host>.<tailnet>.ts.net"
       SAFFRON_TRUSTED_PROXIES: "172.16.0.0/12"
@@ -223,6 +225,24 @@ day's mark:
 curl -X POST http://localhost:8640/api/portfolios/1/news/impact/run \
   -H 'Origin: http://localhost:8640' -b cookies.txt
 ```
+
+### Finnish tax estimate
+
+`GET /api/portfolios/{id}/tax?year=YYYY` works out one year's capital income
+from the book, following the Finnish rules: each sale's gain under the actual
+cost or the deemed acquisition cost (20% of the sale price under ten years,
+40% from ten years), whichever deducts more; a Finnish listed company's
+dividend at 85% taxable with 25.5% withheld; a fund or ETF distribution as
+capital income
+in full; an equity savings account taxed only through a withdrawal's or a
+close's profit share; capital losses carried to the five following years; and
+the 1,000 euro small-disposal tests. The 30/34 bands apply at 30,000 euro;
+`other_capital_income` places the 34% band without joining the figures. Every
+event is converted to EUR at its own day's ECB rate. The answer covers this
+portfolio only, and its `notices` list what the estimate could not include.
+An equity savings account needs a price for a withdrawal's or a close's fair
+value; a missing one is refused with 409 `tax_needs_price`, and a missing
+currency rate with 409 `fx_missing`.
 
 ### AI calls and track record
 

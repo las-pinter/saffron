@@ -908,3 +908,38 @@ async fn viewers_export_but_cannot_import() {
         .await;
     assert_eq!(allowed.status, StatusCode::OK, "{:?}", allowed.json());
 }
+
+#[tokio::test]
+async fn an_imported_transfer_into_an_equity_savings_account_is_refused() {
+    let f = fixture().await;
+    book_steps::account(
+        &f.app,
+        &f.cookie,
+        &f.portfolio,
+        json!({ "name": "Savings", "kind": "equity_savings" }),
+    )
+    .await;
+    let csv = csv_text(&[
+        header(),
+        row([
+            "Savings",
+            "transfer_in",
+            "2026-01-02",
+            "Nokia",
+            "10",
+            "100",
+            "",
+            "",
+            "EUR",
+            "",
+            "",
+        ]),
+    ]);
+    let preview = preview(&f, &csv).await;
+    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.json());
+    assert_eq!(preview.json()["invalid"], json!(1));
+    assert_eq!(preview.json()["importable"], json!(0));
+    let reply = import(&f, &csv).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{:?}", reply.json());
+    assert_eq!(reply.json()["error"], json!("import_invalid"));
+}

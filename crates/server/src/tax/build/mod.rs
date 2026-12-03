@@ -1,0 +1,244 @@
+//! Builds the tax estimate's input from the stored book: the sales in euro,
+//! the classified dividends, and the equity savings account events.
+
+mod dividends;
+mod market;
+mod notices;
+mod ost;
+
+use std::collections::{BTreeMap, HashMap};
+
+use jiff::civil::Date;
+use rust_decimal::Decimal;
+use saffron_core::{
+    book::{self, AccountKind},
+    instrument::InstrumentKind,
+    tax,
+};
+use saffron_db::{accounts, instruments, transactions};
+
+use self::{
+    market::{Quotes, Rates, missing_rate},
+    ost::Valuation,
+};
+use crate::{
+    book::{engine_accounts, engine_transactions},
+    error::{ApiError, ApiResult},
+    state::AppState,
+};
+
+/// The currency the Finnish tax is computed in.
+pub(super) const TAX_CURRENCY: &str = "EUR";
+
+/// The year whose rules the engine applies.
+pub(super) const RULES_YEAR: i32 = 2026;
+
+/// The estimate's input, in euro.
+pub(super) struct Input {
+    /// The sales, each converted at its own day's rate.
+    pub sales: Vec<book::Disposal>,
+    /// The dividends and distributions.
+    pub dividends: Vec<tax::Dividend>,
+    /// The equity savings account events.
+    pub ost: Vec<tax::OstEvent>,
+    /// What the estimate could not include, or read as an assumption.
+    pub notices: Vec<String>,
+}
+
+/// Everything the estimate reads, loaded once off the async worker.
+pub(super) struct Loaded {
+    pub(super) stored: Vec<transactions::Transaction>,
+    pub(super) accounts: Vec<accounts::Account>,
+    pub(super) summaries: BTreeMap<i64, instruments::Summary>,
+    pub(super) isins: HashMap<i64, Option<String>>,
+    pub(super) core_accounts: Vec<book::Account>,
+    pub(super) core_transactions: Vec<book::Transaction>,
+    pub(super) quotes: Quotes,
+    pub(super) rates: Rates,
+}
+
+/// Reads the portfolio's book and the market data the estimate needs.
+pub(super) async fn load(
+    state: &AppState,
+    stored: Vec<transactions::Transaction>,
+    accounts: Vec<accounts::Account>,
+    today: Date,
+) -> ApiResult<Loaded> {
+    let summaries: BTreeMap<i64, instruments::Summary> = instruments::summaries(&state.pool)
+        .await?
+        .into_iter()
+        .map(|summary| (summary.id, summary))
+        .collect();
+    let isins = instruments::isins(&state.pool).await?;
+    let core_accounts = engine_accounts(&accounts);
+    let core_transactions = engine_transactions(&stored);
+    let held: Vec<i64> = stored
+        .iter()
+        .filter(|row| {
+            accounts.iter().any(|account| {
+                account.id == row.account_id && account.kind == AccountKind::EquitySavings
+            })
+        })
+        .filter_map(|row| row.instrument_id)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let quotes = market::quotes_of(state, &held, today).await?;
+    let rates = market::rates_of(state, &stored, &accounts, today).await?;
+    Ok(Loaded {
+        stored,
+        accounts,
+        summaries,
+        isins,
+        core_accounts,
+        core_transactions,
+        quotes,
+        rates,
+    })
+}
+
+/// Builds the input from the loaded data, for `year`'s income.
+pub(super) fn assemble(
+    loaded: &Loaded,
+    year: i32,
+    timezone: &jiff::tz::TimeZone,
+) -> ApiResult<Input> {
+    let year_of_rules = i16::try_from(year)
+        .map_err(|_| ApiError::bad_request("invalid_year", "the year is out of range"))?;
+    let cut = Date::new(year_of_rules, 12, 31)
+        .map_err(|error| ApiError::internal(format!("the tax year is not a date: {error}")))?;
+    let stored: Vec<&transactions::Transaction> =
+        loaded.stored.iter().filter(|row| row.date <= cut).collect();
+    let rows: Vec<book::Transaction> = loaded
+        .core_transactions
+        .iter()
+        .filter(|row| row.date <= cut)
+        .cloned()
+        .collect();
+    let (_, disposals) = book::read_with_disposals(&loaded.core_accounts, &rows)
+        .map_err(|error| ApiError::internal(format!("the stored book is not valid: {error}")))?;
+    let base = TAX_CURRENCY;
+    let by_account: BTreeMap<i64, &accounts::Account> = loaded
+        .accounts
+        .iter()
+        .map(|account| (account.id, account))
+        .collect();
+    let kinds: BTreeMap<i64, InstrumentKind> = loaded
+        .summaries
+        .iter()
+        .map(|(id, summary)| (*id, summary.kind))
+        .collect();
+    let (sales, skipped_sales) =
+        converted_disposals(&disposals, &by_account, &kinds, &loaded.rates, base, year)?;
+    let (dividends, skipped_dividends) = dividends::dividends_of(
+        &stored,
+        &by_account,
+        &loaded.summaries,
+        &kinds,
+        &loaded.isins,
+        &loaded.rates,
+        base,
+        year,
+    )?;
+    let notices = notices::notices_of(
+        loaded,
+        &stored,
+        year,
+        skipped_sales + skipped_dividends,
+        &dividends,
+    );
+    let valuation = Valuation {
+        accounts: &loaded.core_accounts,
+        transactions: &rows,
+        quotes: &loaded.quotes,
+        rates: &loaded.rates,
+    };
+    let ost = ost::events(
+        &valuation,
+        &loaded.accounts,
+        &loaded.stored,
+        cut,
+        timezone,
+        base,
+    )?;
+    Ok(Input {
+        sales,
+        dividends,
+        ost,
+        notices,
+    })
+}
+
+/// The sales in euro, each converted at its own day's rate; a sale inside an
+/// equity savings account, or on an instrument outside stocks, funds, and
+/// ETFs, is not part of the estimate.
+fn converted_disposals(
+    disposals: &[book::Disposal],
+    by_account: &BTreeMap<i64, &accounts::Account>,
+    kinds: &BTreeMap<i64, InstrumentKind>,
+    rates: &Rates,
+    base: &str,
+    year: i32,
+) -> ApiResult<(Vec<book::Disposal>, usize)> {
+    let mut sales = Vec::new();
+    let mut skipped = 0;
+    for disposal in disposals {
+        let account = by_account.get(&disposal.account_id).ok_or_else(|| {
+            ApiError::internal("a sale names an account the portfolio does not have")
+        })?;
+        if account.kind == AccountKind::EquitySavings {
+            continue;
+        }
+        if !is_taxed_kind(kinds.get(&disposal.instrument_id).copied()) {
+            if i32::from(disposal.date.year()) == year {
+                skipped += 1;
+            }
+            continue;
+        }
+        let rate = rates
+            .rate(disposal.date, &account.currency, base)
+            .ok_or_else(|| missing_rate(base, &account.currency, disposal.date))?;
+        let mut lots = Vec::new();
+        for lot in &disposal.lots {
+            let lot_rate = rates
+                .rate(lot.acquired, &account.currency, base)
+                .ok_or_else(|| missing_rate(base, &account.currency, lot.acquired))?;
+            lots.push(book::DisposalLot {
+                unit_cost: lot.unit_cost * lot_rate,
+                ..lot.clone()
+            });
+        }
+        sales.push(book::Disposal {
+            gross: disposal.gross * rate,
+            fee: disposal.fee * rate,
+            lots,
+            ..disposal.clone()
+        });
+    }
+    Ok((sales, skipped))
+}
+
+/// Whether the estimate covers the instrument kind.
+pub(super) fn is_taxed_kind(kind: Option<InstrumentKind>) -> bool {
+    matches!(
+        kind,
+        Some(InstrumentKind::Stock | InstrumentKind::Etf | InstrumentKind::Fund)
+    )
+}
+
+/// The row's rate to its account's currency, as the book reads it: one when the
+/// currencies match, otherwise the stored positive rate.
+pub(super) fn row_rate(
+    account_currency: &str,
+    row: &transactions::Transaction,
+) -> ApiResult<Decimal> {
+    if account_currency == row.currency {
+        return Ok(Decimal::ONE);
+    }
+    match row.fx_rate {
+        Some(rate) if rate > Decimal::ZERO => Ok(rate),
+        _ => Err(ApiError::internal(
+            "a transaction in another currency has no valid fx_rate",
+        )),
+    }
+}

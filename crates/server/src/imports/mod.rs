@@ -149,6 +149,22 @@ fn preview_row(row: &Row, seen: &mut HashSet<DuplicateKey>) -> PreviewRow {
             transaction: view(),
         };
     }
+    if row.equity_savings
+        && matches!(
+            row.transaction.kind,
+            engine::Kind::TransferIn | engine::Kind::TransferOut
+        )
+    {
+        return PreviewRow {
+            row: row.line,
+            status: "error".to_owned(),
+            errors: vec![format!(
+                "account `{}` takes only cash, never units",
+                row.account
+            )],
+            transaction: view(),
+        };
+    }
     PreviewRow {
         row: row.line,
         status: "ok".to_owned(),
@@ -189,11 +205,18 @@ pub async fn run(
             duplicates += 1;
         }
     }
-    if let Some(row) = to_import.iter().find(|row| row.closed) {
+    if let Some(row) = to_import.iter().find(|row| {
+        row.closed
+            || (row.equity_savings
+                && matches!(
+                    row.transaction.kind,
+                    engine::Kind::TransferIn | engine::Kind::TransferOut
+                ))
+    }) {
         return Err(ApiError::bad_request(
             "import_invalid",
             format!(
-                "data row {}: account `{}` is closed; nothing was imported",
+                "data row {}: account `{}` cannot take that row; nothing was imported",
                 row.line, row.account
             ),
         ));

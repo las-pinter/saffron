@@ -464,3 +464,21 @@ fn a_fee_reduces_every_kind_of_cash() {
         "100-2 + 10-1 - (50+1.5) + (8-0.5)"
     );
 }
+
+#[test]
+fn a_stored_transfer_row_in_an_equity_savings_account_still_reads() {
+    let accounts = [Account {
+        id: 7,
+        kind: AccountKind::EquitySavings,
+        currency: EUR.to_owned(),
+    }];
+    let transactions = [Transaction {
+        quantity: Some(dec("10")),
+        price: Some(dec("100")),
+        ..eur(1, 7, Some(STOCK), Kind::TransferIn, "2026-01-02")
+    }];
+
+    let book = read(&accounts, &transactions).expect("an old row must not break the book");
+
+    assert_eq!(cents(account(&book, 7).cash), dec("0"));
+}

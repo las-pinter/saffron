@@ -183,9 +183,15 @@ async fn set_closed(
 ) -> ApiResult<Json<AccountView>> {
     let portfolio_id = access.0.portfolio.id;
     let _writing = state.book_writes.lock().await;
-    accounts::get(&state.pool, portfolio_id, id)
+    let account = accounts::get(&state.pool, portfolio_id, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
+    if !closed && account.kind == AccountKind::EquitySavings && account.closed_at.is_some() {
+        return Err(ApiError::conflict(
+            "equity_savings_closed",
+            "an equity savings account cannot be reopened after it closes",
+        ));
+    }
     let changed = if closed {
         accounts::close(&state.pool, portfolio_id, id, state.clock.now()).await?
     } else {

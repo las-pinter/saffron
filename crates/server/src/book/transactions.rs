@@ -276,6 +276,14 @@ async fn parse_request(
     refuse_closed(account)?;
     let kind = engine::Kind::parse(request.kind.trim())
         .ok_or_else(|| ApiError::bad_request("invalid_kind", "unknown transaction kind"))?;
+    if account.kind == engine::AccountKind::EquitySavings
+        && matches!(kind, engine::Kind::TransferIn | engine::Kind::TransferOut)
+    {
+        return Err(ApiError::bad_request(
+            "invalid_transaction",
+            "an equity savings account takes only cash, never units",
+        ));
+    }
     if let Some(instrument_id) = request.instrument_id
         && instruments::get(&state.pool, instrument_id)
             .await?

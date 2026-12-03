@@ -67,6 +67,7 @@ pub fn one_portfolio(state: AppState) -> Router<AppState> {
         )
         .route("/holdings", get(book::holdings::show))
         .route("/performance", get(performance::show))
+        .route("/tax", get(crate::tax::show))
         .route("/positions", get(crate::positions::show))
         .route("/targets", get(targets::show).put(targets::replace))
         .merge(crate::ask::routes())
