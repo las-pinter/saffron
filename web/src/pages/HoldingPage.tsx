@@ -111,6 +111,7 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
                 points={history}
                 averageCost={averageCost}
                 buys={buyDays}
+                currency={price?.currency ?? instrument.currency}
                 label={t('holding.priceLabel', {
                   name: instrument.name,
                   from: formatDate(first),

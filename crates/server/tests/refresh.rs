@@ -4,11 +4,23 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::instrument_steps::{Market, add, market};
+use common::instrument_steps::{Market, add, market, member_cookie};
 use jiff::{SignedDuration, civil::date};
 use saffron_db::prices::{self, Price};
 use saffron_server::refresh;
 use serde_json::json;
+
+/// `POST /api/prices/refresh` with the administrator's cookie.
+async fn manual_refresh(market: &Market) -> serde_json::Value {
+    let reply = market
+        .app
+        .post("/api/prices/refresh")
+        .cookie(&market.admin)
+        .send()
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    reply.json()
+}
 
 async fn set_ft_fallback(market: &Market, on: bool) -> (StatusCode, serde_json::Value) {
     let reply = market
@@ -42,6 +54,46 @@ async fn latest(market: &Market, id: i64) -> serde_json::Value {
         .await
         .json()["latest_price"]
         .clone()
+}
+
+#[tokio::test]
+async fn a_manual_refresh_asks_for_every_listing_again() {
+    let market = market().await;
+    market.app.create_user(&market.admin, "member").await;
+    let id = add(&market, json!({ "symbol": "NOKIA.HE" })).await.json()["id"]
+        .as_i64()
+        .expect("instrument id");
+
+    let first = manual_refresh(&market).await;
+    assert!(first["quotes"].as_u64().expect("quotes") >= 1, "{first:?}");
+    assert!(
+        latest(&market, id).await["close"].is_string(),
+        "the first press stores a quote"
+    );
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE action = 'prices.refresh' AND user_id IS NOT NULL",
+    )
+    .fetch_one(&market.app.state.pool)
+    .await
+    .expect("the audit log");
+    assert_eq!(audited, 1, "the manual refresh is attributed to its user");
+
+    // The scheduled tick would skip the listing inside QUOTE_INTERVAL; the
+    // manual refresh asks anyway.
+    let before = market.yahoo.spark_requests();
+    let second = manual_refresh(&market).await;
+    assert!(
+        market.yahoo.spark_requests() > before,
+        "{second:?} did not ask the provider again"
+    );
+
+    let denied = market
+        .app
+        .post("/api/prices/refresh")
+        .cookie(&member_cookie(&market).await)
+        .send()
+        .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN, "{:?}", denied.json());
 }
 
 #[tokio::test]

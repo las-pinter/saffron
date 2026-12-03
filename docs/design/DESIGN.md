@@ -173,7 +173,9 @@ The active item uses `accent-soft` background with `accent-on-soft` text.
   marker at the target share, and "actual / target" text.
 - **Chart:** portfolio line in `accent` over a fading `accent-strong` area;
   benchmark as a dashed `text-muted` line; deposits as a stepped `divider` area.
-  Every chart has a text alternative (`role="img"` with `aria-label`).
+  Every chart labels its value axis and dates. The plot is a focusable `group`
+  with a `role="status"` readout: hover or tap selects a point, and the arrow
+  keys, Home, and End move it, so the values need no pointer.
 - **Range selector:** 1M, 3M, YTD, 1Y, All, as toggle buttons with
   `aria-pressed`.
 - **Filter chips:** pill buttons; the active chip uses `accent` with `on-accent`

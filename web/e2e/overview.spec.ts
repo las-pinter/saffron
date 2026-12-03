@@ -272,6 +272,6 @@ test('every overview figure equals the API value', async ({ page }) => {
   await expect(stats.getByText(formatMoney(row.value, 'EUR'))).toBeVisible()
   await expect(stats.getByText(formatShare(row.weight_percent))).toBeVisible()
   await expect(stats.getByText(formatMoney(row.unrealised ?? '0', 'EUR'))).toBeVisible()
-  await expect(page.getByRole('img', { name: /Nokia price/ })).toBeVisible()
+  await expect(page.getByRole('group', { name: /Nokia price/ })).toBeVisible()
   await expectNoSeriousViolations(page)
 })

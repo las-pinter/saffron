@@ -19,10 +19,10 @@ use axum::{
     routing::{delete, get, post},
 };
 use saffron_db::{audit, discovery as store, instruments, settings, time};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
-    auth::extract::CurrentUser,
+    auth::extract::{AdminUser, CurrentUser},
     error::{ApiError, ApiResult},
     portfolios::guard::PortfolioAccess,
     request::{JsonBody, PathParam},
@@ -52,6 +52,28 @@ pub fn routes() -> Router<AppState> {
 /// The routes about the installation-wide universe, at the API root.
 pub fn universe_routes() -> Router<AppState> {
     universe::routes()
+}
+
+/// The route that runs the scan on demand, at the API root.
+pub fn scan_routes() -> Router<AppState> {
+    Router::new().route("/discover/scan", post(scan_now))
+}
+
+/// What a manual scan stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScannedView {
+    /// The instruments whose figures were stored.
+    pub scanned: usize,
+}
+
+/// `POST /api/discover/scan`: scans now instead of waiting for the daily job.
+async fn scan_now(
+    State(state): State<AppState>,
+    AdminUser(admin): AdminUser,
+) -> ApiResult<Json<ScannedView>> {
+    Ok(Json(ScannedView {
+        scanned: scan::run(&state, Some(admin.user.id)).await?,
+    }))
 }
 
 /// `GET /api/portfolios/{portfolio_id}/discover`

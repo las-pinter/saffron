@@ -67,6 +67,28 @@ export function formatDate(day: string): string {
   )
 }
 
+/** Whether a decimal text is above, below, or at zero. */
+export function directionOf(value: string | null): 'up' | 'down' | 'flat' {
+  if (value === null) return 'flat'
+  const number = Number(value)
+  if (!Number.isFinite(number) || number === 0) return 'flat'
+  return number > 0 ? 'up' : 'down'
+}
+
+/** A plotted index value, one decimal. */
+export function formatIndex(value: number): string {
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)
+}
+
+/** An axis tick, with the decimals its step needs and no trailing zeros. */
+export function formatAxisTick(value: number, step: number): string {
+  const decimals =
+    Number.isFinite(step) && step > 0 ? Math.max(0, -Math.floor(Math.log10(step))) : 0
+  return new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: Math.min(6, decimals),
+  }).format(value)
+}
+
 /** An instant as the browser's calendar day, so a UTC timestamp is not a day early. */
 export function formatInstantDay(iso: string): string {
   const date = new Date(iso)

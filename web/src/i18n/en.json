@@ -354,6 +354,11 @@
     "versusBenchmark": "vs benchmark",
     "chartLabel": "Portfolio {{twr}} against the benchmark {{benchmark}}, {{from}} to {{to}}",
     "indexed": "Portfolio and benchmark, indexed to 100 at the first valued day of the range.",
+    "indexLabel": "index {{index}}",
+    "refreshPrices": "Refresh prices",
+    "refreshing": "Refreshing…",
+    "refreshed": "Prices refreshed: {{quotes}} quotes and {{rates}} exchange rates.",
+    "refreshedPartial": "Prices refreshed, but {{failed}} could not be fetched.",
     "portfolio": "Portfolio",
     "benchmark": "Benchmark",
     "holdings": {
@@ -703,7 +708,11 @@
     }
   },
   "discover": {
-    "notScanned": "The scan has not run yet. It runs once a day at 08:00.",
+    "notScanned": "The scan has not run yet. It runs once a day at 08:00; an administrator can also run it now.",
+    "scanNow": "Scan now",
+    "scanning": "Scanning…",
+    "scannedNow_one": "Scanned {{count}} instrument.",
+    "scannedNow_other": "Scanned {{count}} instruments.",
     "reviewed": "AI review written {{day}}.",
     "noReview": "No AI review yet. It runs after the scan when the review is switched on.",
     "candidates": {

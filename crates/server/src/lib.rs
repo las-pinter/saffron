@@ -112,6 +112,8 @@ fn api(state: AppState) -> Router {
             put(instruments::classify),
         )
         .merge(discovery::universe_routes())
+        .merge(discovery::scan_routes())
+        .merge(refresh::routes())
         .merge(mcp::token_routes())
         .route("/settings", get(settings::show).patch(settings::update))
         .route("/settings/ntfy/test", post(settings::ntfy_test))

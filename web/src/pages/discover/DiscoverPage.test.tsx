@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Discover, DiscoverCandidate } from '@/lib/discover'
 import { fakeApi, type Routes } from '@/test/fakeApi'
-import { LAS, signedIn } from '@/test/fixtures'
+import { BOB, LAS, signedIn } from '@/test/fixtures'
 import { renderApp } from '@/test/renderApp'
 
 afterEach(() => {
@@ -239,5 +239,41 @@ describe('the discover page', () => {
 
     expect(await screen.findByText('Removed from the watchlist.')).toBeInTheDocument()
     expect(screen.getByText('No candidate matches this filter.')).toBeInTheDocument()
+  })
+
+  it('runs the daily scan on demand and re-reads the page', async () => {
+    const calls = fakeApi({ ...routes(), 'POST /discover/scan': { body: { scanned: 3 } } })
+    renderApp('/discover')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Scan now' }))
+
+    expect(await screen.findByText('Scanned 3 instruments.')).toBeInTheDocument()
+    expect(calls.some((call) => call.method === 'POST' && call.path === '/discover/scan')).toBe(
+      true,
+    )
+    expect(calls.filter((call) => call.path === '/portfolios/7/discover').length).toBeGreaterThan(1)
+  })
+
+  it('shows a failed scan', async () => {
+    fakeApi({
+      ...routes(),
+      'POST /discover/scan': {
+        status: 500,
+        body: { error: 'internal', message: 'the scan is unavailable' },
+      },
+    })
+    renderApp('/discover')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Scan now' }))
+
+    expect(await screen.findByText('the scan is unavailable')).toBeInTheDocument()
+  })
+
+  it('does not offer the scan to a member', async () => {
+    fakeApi({ ...routes(), 'GET /auth/state': signedIn(BOB) })
+    renderApp('/discover')
+
+    await screen.findByText(/3 candidates/)
+    expect(screen.queryByRole('button', { name: 'Scan now' })).toBeNull()
   })
 })

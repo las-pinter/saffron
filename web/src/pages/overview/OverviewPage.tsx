@@ -1,238 +1,21 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { useAuth } from '@/auth/context'
 import { Card } from '@/components/Card'
-import { ErrorText } from '@/components/Feedback'
-import { accountName, formatMoney, type Account, type Portfolio } from '@/lib/book'
-import { formatDate, formatPercent, formatPoints, formatShare } from '@/lib/format'
-import {
-  percentagePointGap,
-  type Performance,
-  type Positions,
-  type Range,
-  type Share,
-} from '@/lib/performance'
+import { ErrorText, NoticeText } from '@/components/Feedback'
+import { Button } from '@/components/ui/button'
+import type { Portfolio } from '@/lib/book'
+import { useErrorMessage } from '@/lib/errors'
+import { formatDate, formatShare } from '@/lib/format'
+import type { Performance, Positions, Range, Share } from '@/lib/performance'
+import { refreshPrices } from '@/lib/refresh'
 import { NoPortfolioCard } from '@/portfolio/NoPortfolioCard'
 import { AttentionList } from '@/alerts/AttentionList'
 import { usePortfolio } from '@/portfolio/context'
-import { LineChart } from './LineChart'
+import { Holdings } from './Holdings'
+import { NetWorth } from './NetWorth'
 import { RangePicker } from '@/components/RangePicker'
 import { useOverview } from './useOverview'
-
-/** Whether a decimal text is above, below, or at zero. */
-function direction(value: string | null): 'up' | 'down' | 'flat' {
-  if (value === null) return 'flat'
-  const number = Number(value)
-  if (!Number.isFinite(number) || number === 0) return 'flat'
-  return number > 0 ? 'up' : 'down'
-}
-
-function NetWorth({ performance, positions }: { performance: Performance; positions: Positions }) {
-  const { t } = useTranslation()
-  const way = direction(performance.day_change_value)
-  const trend =
-    way === 'up' ? 'text-sf-gain' : way === 'down' ? 'text-sf-loss' : 'text-sf-text-muted'
-  const gap = percentagePointGap(performance.twr_percent, performance.benchmark_percent)
-
-  return (
-    <Card title={t('overview.netWorth')}>
-      <div className="flex flex-wrap items-start justify-between gap-6">
-        <div>
-          <p className="font-heading text-4xl font-semibold tracking-tight sm:text-5xl">
-            {formatMoney(positions.total, positions.base_currency)}
-          </p>
-          {performance.day_change_value === null ? null : (
-            <p className={`mt-2 text-sm font-semibold ${trend}`}>
-              {way === 'up' ? '▲ ' : way === 'down' ? '▼ ' : ''}
-              {performance.day_change_percent === null
-                ? t('overview.todayValue', {
-                    change: formatMoney(performance.day_change_value, positions.base_currency),
-                  })
-                : t('overview.today', {
-                    change: formatMoney(performance.day_change_value, positions.base_currency),
-                    percent: formatPercent(performance.day_change_percent),
-                  })}
-            </p>
-          )}
-        </div>
-        <dl className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-3">
-          <div>
-            <dt className="text-xs text-sf-text-muted">{t('overview.twr')}</dt>
-            <dd className="mt-0.5 text-lg font-semibold">
-              {formatPercent(performance.twr_percent)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-sf-text-muted">{t('overview.xirr')}</dt>
-            <dd className="mt-0.5 text-lg font-semibold">
-              {formatPercent(performance.xirr_percent)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-sf-text-muted">{t('overview.versusBenchmark')}</dt>
-            <dd
-              className={`mt-0.5 text-lg font-semibold ${
-                direction(gap) === 'up'
-                  ? 'text-sf-gain'
-                  : direction(gap) === 'down'
-                    ? 'text-sf-loss'
-                    : ''
-              }`}
-            >
-              {gap === null
-                ? '—'
-                : `${direction(gap) === 'down' ? '▼ ' : direction(gap) === 'up' ? '▲ ' : ''}${formatPoints(gap)}`}
-            </dd>
-          </div>
-        </dl>
-      </div>
-      <div className="mt-6">
-        <LineChart
-          label={t('overview.chartLabel', {
-            from: formatDate(performance.from),
-            to: formatDate(performance.to),
-            twr: formatPercent(performance.twr_percent),
-            benchmark: formatPercent(performance.benchmark_percent),
-          })}
-          series={[
-            {
-              label: t('overview.portfolio'),
-              points: performance.points.map((point) => ({
-                date: point.date,
-                value: Number(point.value),
-              })),
-              area: true,
-            },
-            ...(performance.benchmark === null
-              ? []
-              : [
-                  {
-                    label: t('overview.benchmark'),
-                    points: performance.benchmark.points.map((point) => ({
-                      date: point.date,
-                      value: Number(point.value),
-                    })),
-                    dashed: true,
-                  },
-                ]),
-          ]}
-        />
-        <ul className="mt-2 flex flex-wrap items-center gap-4 text-xs text-sf-text-muted">
-          <li className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-0.5 w-6 bg-sf-accent-strong" />
-            {t('overview.portfolio')}
-          </li>
-          {performance.benchmark === null ? null : (
-            <li className="flex items-center gap-1.5">
-              <span
-                aria-hidden="true"
-                className="w-6 border-t-2 border-dashed border-sf-text-muted"
-              />
-              {t('overview.benchmark')}
-            </li>
-          )}
-        </ul>
-        <p className="mt-2 text-xs text-sf-text-muted">{t('overview.indexed')}</p>
-      </div>
-    </Card>
-  )
-}
-
-function Holdings({ positions, accounts }: { positions: Positions; accounts: Account[] | null }) {
-  const { t } = useTranslation()
-
-  return (
-    <Card title={t('overview.holdings.title')} description={t('overview.holdings.description')}>
-      {positions.positions.length === 0 ? (
-        <p className="text-sm text-sf-text-muted">
-          {Number(positions.total) === 0
-            ? t('overview.holdings.empty')
-            : t('overview.holdings.emptySecurities')}
-        </p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="text-left text-xs text-sf-text-muted">
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  {t('overview.holdings.instrument')}
-                </th>
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  {t('overview.holdings.account')}
-                </th>
-                <th scope="col" className="py-2 pr-3 text-right font-medium">
-                  {t('overview.holdings.value')}
-                </th>
-                <th scope="col" className="py-2 pr-3 text-right font-medium">
-                  {t('overview.holdings.today')}
-                </th>
-                <th scope="col" className="py-2 text-right font-medium">
-                  {t('overview.holdings.weight')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {positions.positions.map((row) => (
-                <tr
-                  key={`${row.account_id}:${row.instrument_id}`}
-                  className="border-t border-sf-divider"
-                >
-                  <th scope="row" className="max-w-56 py-2 pr-3 text-left font-medium break-words">
-                    <Link to={`/holdings/${row.instrument_id}`} className="no-underline">
-                      {row.instrument_name}
-                    </Link>
-                  </th>
-                  <td className="max-w-40 py-2 pr-3 break-words text-sf-text-secondary">
-                    {accountName(accounts, row.account_id)}
-                  </td>
-                  <td className="py-2 pr-3 text-right font-semibold whitespace-nowrap">
-                    {formatMoney(row.value, positions.base_currency)}
-                    {row.latest_price?.stale ? (
-                      <span className="ml-1 text-xs font-normal text-sf-text-muted">
-                        {t('holdings.positions.stale')}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="py-2 pr-3 text-right whitespace-nowrap">
-                    {row.day_change_value === null ? (
-                      '—'
-                    ) : (
-                      <span
-                        className={
-                          direction(row.day_change_value) === 'up'
-                            ? 'text-sf-gain'
-                            : direction(row.day_change_value) === 'down'
-                              ? 'text-sf-loss'
-                              : ''
-                        }
-                      >
-                        {direction(row.day_change_value) === 'up'
-                          ? '▲ '
-                          : direction(row.day_change_value) === 'down'
-                            ? '▼ '
-                            : ''}
-                        {formatMoney(row.day_change_value, positions.base_currency)}
-                        {row.day_change_percent === null
-                          ? null
-                          : ` ${formatPercent(row.day_change_percent)}`}
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-2 text-right whitespace-nowrap">
-                    {formatShare(row.weight_percent)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <Link to="/holdings" className="mt-4 inline-block text-sm font-medium">
-        {t('overview.holdings.manage')}
-      </Link>
-    </Card>
-  )
-}
 
 function ShareBar({ share }: { share: Share }) {
   const { t } = useTranslation()
@@ -325,8 +108,41 @@ interface ViewProps {
 /** One portfolio's page; keyed by portfolio id so a switch starts clean. */
 function OverviewView({ portfolio }: ViewProps) {
   const { t } = useTranslation()
-  const [range, setRange] = useState<Range>('YTD')
+  const { user } = useAuth()
+  const messageOf = useErrorMessage()
+  const [range, setRangeState] = useState<Range>('YTD')
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null)
+  // A refresh outlives a range change, so remember the range chosen last and
+  // re-read that one when the refresh finishes.
+  const rangeRef = useRef(range)
+  function setRange(next: Range) {
+    rangeRef.current = next
+    setRangeState(next)
+  }
   const overview = useOverview(portfolio.id, range)
+
+  async function refresh() {
+    setRefreshing(true)
+    setRefreshError(null)
+    setRefreshNotice(null)
+    try {
+      const done = await refreshPrices()
+      const reloaded = await overview.reload(rangeRef.current)
+      if (reloaded) {
+        setRefreshNotice(
+          done.failed === 0
+            ? t('overview.refreshed', { quotes: done.quotes, rates: done.fx })
+            : t('overview.refreshedPartial', { failed: done.failed }),
+        )
+      }
+    } catch (failure) {
+      setRefreshError(messageOf(failure))
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -342,8 +158,22 @@ function OverviewView({ portfolio }: ViewProps) {
             })}
           </p>
         </header>
-        <RangePicker value={range} onChange={setRange} />
+        <div className="flex flex-wrap items-center gap-2">
+          {user?.is_admin ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={refreshing}
+              onClick={() => void refresh()}
+            >
+              {refreshing ? t('overview.refreshing') : t('overview.refreshPrices')}
+            </Button>
+          ) : null}
+          <RangePicker value={range} onChange={setRange} />
+        </div>
       </div>
+      {refreshError === null ? null : <ErrorText>{refreshError}</ErrorText>}
+      {refreshNotice === null ? null : <NoticeText>{refreshNotice}</NoticeText>}
       {overview.error ? <ErrorText>{overview.error}</ErrorText> : null}
       {overview.error === null && (overview.performance === null || overview.positions === null) ? (
         <p role="status" className="text-sm text-sf-text-muted">

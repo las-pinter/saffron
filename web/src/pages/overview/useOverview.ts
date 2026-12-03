@@ -11,6 +11,8 @@ export interface OverviewData {
   positions: Positions | null
   accounts: Account[] | null
   error: string | null
+  /** Re-reads the page; `nextRange` overrides the range from the last render. */
+  reload: (nextRange?: Range) => Promise<boolean>
 }
 
 interface Read {
@@ -29,6 +31,7 @@ async function readOverview(portfolioId: number, range: Range): Promise<Read> {
   return { performance, positions, accounts }
 }
 
+/** Everything the page shows, read for one portfolio; `reload` picks up a change. */
 export function useOverview(portfolioId: number | null, range: Range): OverviewData {
   const messageOf = useErrorMessage()
   const [performance, setPerformance] = useState<Performance | null>(null)
@@ -45,21 +48,26 @@ export function useOverview(portfolioId: number | null, range: Range): OverviewD
     setError(null)
   }, [])
 
-  useEffect(() => {
-    if (portfolioId === null) return
-    let live = true
-    const generation = ++latest.current
-    readOverview(portfolioId, range)
-      .then((read) => {
-        if (live && latest.current === generation) apply(read)
-      })
-      .catch((failure: unknown) => {
-        if (live && latest.current === generation) setError(messageOf(failure))
-      })
-    return () => {
-      live = false
-    }
-  }, [portfolioId, range, apply, messageOf])
+  const reload = useCallback(
+    (nextRange?: Range) => {
+      if (portfolioId === null) return Promise.resolve(false)
+      const generation = ++latest.current
+      return readOverview(portfolioId, nextRange ?? range)
+        .then((read) => {
+          if (latest.current === generation) apply(read)
+          return true
+        })
+        .catch((failure: unknown) => {
+          if (latest.current === generation) setError(messageOf(failure))
+          return false
+        })
+    },
+    [portfolioId, range, apply, messageOf],
+  )
 
-  return { performance, positions, accounts, error }
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+  return { performance, positions, accounts, error, reload }
 }
