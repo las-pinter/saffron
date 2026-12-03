@@ -9,6 +9,7 @@ export interface TaxSale {
   instrument: string | null
   date: string
   gross: string
+  fee: string
   actual_cost: string
   deemed_cost: string
   gain: string
@@ -37,6 +38,10 @@ export interface TaxOst {
 
 export interface TaxYear {
   year: number
+  /** The first year whose rules the estimate applies. */
+  rules_year: number
+  /** The last year the estimate accepts. */
+  last_year: number
   currency: string
   other_capital_income: string
   sales: TaxSale[]

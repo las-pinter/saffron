@@ -22,7 +22,7 @@ test('the tax page shows the year estimate with its rules', async ({ page }) => 
   await expect(summary.getByText(money('585.30'))).toBeVisible()
   await expect(summary.getByText(money('330.30'))).toBeVisible()
 
-  const sales = page.getByRole('region', { name: 'Sales' })
+  const sales = page.getByRole('region', { name: 'Sales', exact: true })
   await expect(sales.getByText('NOKIA.HE')).toBeVisible()
   // The plain sale counts its whole gain, so both figures show it.
   await expect(sales.getByText(money('1101.00'))).toHaveCount(2)
@@ -31,7 +31,10 @@ test('the tax page shows the year estimate with its rules', async ({ page }) => 
   await expect(sales.getByText(money('0.00'))).toBeVisible()
   await expect(sales.getByRole('cell', { name: 'actual cost' })).toBeVisible()
 
-  const dividends = page.getByRole('region', { name: 'Dividends and distributions' })
+  const ost = page.getByRole('region', { name: 'Equity savings account', exact: true })
+  await expect(ost.getByRole('cell', { name: 'Withdrawal' })).toBeVisible()
+
+  const dividends = page.getByRole('region', { name: 'Dividends and distributions', exact: true })
   await expect(dividends.getByRole('cell', { name: 'Finnish listed' })).toBeVisible()
 
   await expect(page.getByText('The figures cover this portfolio only.')).toBeVisible()
@@ -52,5 +55,6 @@ test('the tax page sends capital income from outside the book', async ({ page })
   await page.goto('/tax')
 
   await page.getByLabel('Other capital income').fill('5000')
+  await page.getByLabel('Other capital income').press('Enter')
   await expect.poll(() => queries.at(-1)).toBe(`?year=${TAX.year}&other_capital_income=5000`)
 })

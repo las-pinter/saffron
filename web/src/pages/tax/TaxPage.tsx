@@ -10,9 +10,11 @@ import { NoPortfolioCard } from '@/portfolio/NoPortfolioCard'
 import { usePortfolio } from '@/portfolio/context'
 import { DividendsTable, OstTable, SalesTable } from './tables'
 
-/** The years whose rules the estimate applies. */
-const FIRST_YEAR = 2026
-const LAST_YEAR = 2100
+/** An amount the API accepts as other capital income. */
+const MONEY = /^\d+([.,]\d{1,2})?$/
+
+/** The bounds the page assumes until an estimate names them. */
+const DEFAULT_BOUNDS = { first: 2026, last: 2100 }
 
 function Figure({ label, value, currency }: { label: string; value: string; currency: string }) {
   return (
@@ -62,62 +64,24 @@ function Summary({ data }: { data: TaxYear }) {
   )
 }
 
-/** One year of one portfolio, keyed by the year and the other-income input. */
-function YearView({
-  portfolio,
-  year,
-  other,
-}: {
-  portfolio: Portfolio
-  year: number
-  other: string | undefined
-}) {
+/** One year's report: the summary, the tables, and what it could not include. */
+function Report({ data }: { data: TaxYear }) {
   const { t } = useTranslation()
-  const messageOf = useErrorMessage()
-  const read = useLatestRead()
-  const [data, setData] = useState<TaxYear | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    const token = read.start()
-    getTax(portfolio.id, year, other)
-      .then((view) => {
-        if (read.isLatest(token)) setData(view)
-      })
-      .catch((failure: unknown) => {
-        if (read.isLatest(token)) setError(messageOf(failure))
-      })
-      .finally(() => {
-        if (read.isLatest(token)) setLoading(false)
-      })
-  }, [portfolio.id, year, other, read, messageOf])
-
   return (
     <>
-      {loading ? (
-        <p role="status" className="text-sm text-sf-text-muted">
-          {t('common.loading')}
-        </p>
-      ) : null}
-      {error ? <ErrorText>{error}</ErrorText> : null}
-      {data ? (
-        <>
-          <Summary data={data} />
-          <SalesTable data={data} />
-          <DividendsTable data={data} />
-          <OstTable data={data} />
-          {data.notices.length === 0 ? null : (
-            <Card title={t('tax.notices')}>
-              <ul className="list-disc space-y-2 pl-5 text-sm text-sf-text-muted">
-                {data.notices.map((notice) => (
-                  <li key={notice}>{notice}</li>
-                ))}
-              </ul>
-            </Card>
-          )}
-        </>
-      ) : null}
+      <Summary data={data} />
+      <SalesTable data={data} />
+      <DividendsTable data={data} />
+      <OstTable data={data} />
+      {data.notices.length === 0 ? null : (
+        <Card title={t('tax.notices')}>
+          <ul className="list-disc space-y-2 pl-5 text-sm text-sf-text-muted">
+            {data.notices.map((notice) => (
+              <li key={notice}>{notice}</li>
+            ))}
+          </ul>
+        </Card>
+      )}
     </>
   )
 }
@@ -125,8 +89,41 @@ function YearView({
 /** One portfolio's tax estimate, with the year the owner asks for. */
 function TaxView({ portfolio }: { portfolio: Portfolio }) {
   const { t } = useTranslation()
-  const [year, setYear] = useState(() => Math.max(FIRST_YEAR, new Date().getFullYear()))
+  const messageOf = useErrorMessage()
+  const read = useLatestRead()
+  const [year, setYear] = useState(() => Math.max(DEFAULT_BOUNDS.first, new Date().getFullYear()))
+  const [bounds, setBounds] = useState(DEFAULT_BOUNDS)
+  const [draft, setDraft] = useState('')
   const [other, setOther] = useState('')
+  const [loaded, setLoaded] = useState<{
+    key: string
+    data: TaxYear | null
+    error: string | null
+  } | null>(null)
+
+  const key = `${year}|${other}`
+  const draftInvalid = draft.trim() !== '' && !MONEY.test(draft.trim())
+  useEffect(() => {
+    const token = read.start()
+    getTax(portfolio.id, year, other === '' ? undefined : other)
+      .then((view) => {
+        if (read.isLatest(token)) {
+          setLoaded({ key, data: view, error: null })
+          setBounds({ first: view.rules_year, last: view.last_year })
+        }
+      })
+      .catch((failure: unknown) => {
+        if (read.isLatest(token)) setLoaded({ key, data: null, error: messageOf(failure) })
+      })
+  }, [portfolio.id, year, other, key, read, messageOf])
+
+  const data = loaded?.key === key ? loaded.data : null
+  const error = loaded?.key === key ? loaded.error : null
+  const applyOther = () => {
+    // The API takes a dot decimal; a comma is what a Finnish keyboard offers.
+    const text = draft.trim().replace(',', '.')
+    if (text === '' || MONEY.test(text)) setOther(text)
+  }
 
   return (
     <>
@@ -137,7 +134,7 @@ function TaxView({ portfolio }: { portfolio: Portfolio }) {
               type="button"
               className="rounded-md border border-sf-border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
               onClick={() => setYear((current) => current - 1)}
-              disabled={year <= FIRST_YEAR}
+              disabled={year <= bounds.first}
             >
               {t('tax.yearPrev')}
             </button>
@@ -145,7 +142,7 @@ function TaxView({ portfolio }: { portfolio: Portfolio }) {
               type="button"
               className="rounded-md border border-sf-border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
               onClick={() => setYear((current) => current + 1)}
-              disabled={year >= LAST_YEAR}
+              disabled={year >= bounds.last}
             >
               {t('tax.yearNext')}
             </button>
@@ -156,24 +153,33 @@ function TaxView({ portfolio }: { portfolio: Portfolio }) {
               id="tax-other-income"
               type="text"
               inputMode="decimal"
-              value={other}
+              value={draft}
               placeholder="0"
+              aria-invalid={draftInvalid}
               aria-describedby="tax-other-income-hint"
-              onChange={(event) => setOther(event.target.value)}
+              onChange={(event) => setDraft(event.target.value)}
+              onBlur={applyOther}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  applyOther()
+                }
+              }}
               className="w-40 rounded-md border border-sf-border bg-transparent px-3 py-1.5 text-sm text-foreground"
             />
-            <span id="tax-other-income-hint" className="max-w-60">
-              {t('tax.otherIncomeHint')}
+            <span id="tax-other-income-hint" role="status" className="max-w-60">
+              {draftInvalid ? t('tax.otherIncomeInvalid') : t('tax.otherIncomeHint')}
             </span>
           </div>
         </div>
       </Card>
-      <YearView
-        key={`${year}-${other}`}
-        portfolio={portfolio}
-        year={year}
-        other={other.trim() === '' ? undefined : other.trim()}
-      />
+      {error === null ? null : <ErrorText>{error}</ErrorText>}
+      {data === null && error === null ? (
+        <p role="status" className="text-sm text-sf-text-muted">
+          {t('common.loading')}
+        </p>
+      ) : null}
+      {data ? <Report data={data} /> : null}
     </>
   )
 }

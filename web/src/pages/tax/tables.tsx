@@ -1,8 +1,23 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Card } from '@/components/Card'
 import { formatMoney } from '@/lib/book'
 import { formatDate } from '@/lib/format'
 import type { TaxYear } from '@/lib/tax'
+
+/** A table wider than its card, focusable so a keyboard can scroll it. */
+function ScrollBox({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+      className="overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sf-accent"
+    >
+      {children}
+    </div>
+  )
+}
 
 /** The design's direction mark, so colour is never the only signal. */
 function Direction({ value }: { value: string }) {
@@ -19,7 +34,7 @@ export function SalesTable({ data }: { data: TaxYear }) {
       {data.sales.length === 0 ? (
         <p className="text-sm text-sf-text-muted">{t('tax.empty')}</p>
       ) : (
-        <div className="overflow-x-auto">
+        <ScrollBox label={t('tax.scrollable', { name: t('tax.sales') })}>
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="text-left text-xs text-sf-text-muted">
@@ -31,6 +46,9 @@ export function SalesTable({ data }: { data: TaxYear }) {
                 </th>
                 <th scope="col" className="py-2 pr-4 text-right font-medium">
                   {t('tax.columns.gross')}
+                </th>
+                <th scope="col" className="py-2 pr-4 text-right font-medium">
+                  {t('tax.columns.fee')}
                 </th>
                 <th scope="col" className="py-2 pr-4 text-right font-medium">
                   {t('tax.columns.cost')}
@@ -60,6 +78,9 @@ export function SalesTable({ data }: { data: TaxYear }) {
                     {formatMoney(sale.gross, data.currency)}
                   </td>
                   <td className="py-2 pr-4 text-right tabular-nums">
+                    {formatMoney(sale.fee, data.currency)}
+                  </td>
+                  <td className="py-2 pr-4 text-right tabular-nums">
                     {formatMoney(sale.actual_cost, data.currency)}
                   </td>
                   <td className="py-2 pr-4 text-right tabular-nums">
@@ -81,7 +102,6 @@ export function SalesTable({ data }: { data: TaxYear }) {
                     className={`py-2 pr-4 text-right tabular-nums text-sf-text-muted ${
                       Number(sale.applied) === Number(sale.gain) ? '' : 'line-through'
                     }`}
-                    title={t('tax.appliedHint')}
                   >
                     {formatMoney(sale.applied, data.currency)}
                   </td>
@@ -92,7 +112,10 @@ export function SalesTable({ data }: { data: TaxYear }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
+      )}
+      {data.sales.length === 0 ? null : (
+        <p className="mt-3 text-xs text-sf-text-muted">{t('tax.appliedHint')}</p>
       )}
     </Card>
   )
@@ -106,7 +129,7 @@ export function DividendsTable({ data }: { data: TaxYear }) {
       {data.dividends.length === 0 ? (
         <p className="text-sm text-sf-text-muted">{t('tax.empty')}</p>
       ) : (
-        <div className="overflow-x-auto">
+        <ScrollBox label={t('tax.scrollable', { name: t('tax.dividends') })}>
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="text-left text-xs text-sf-text-muted">
@@ -147,7 +170,7 @@ export function DividendsTable({ data }: { data: TaxYear }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
       )}
     </Card>
   )
@@ -160,7 +183,7 @@ export function OstTable({ data }: { data: TaxYear }) {
   if (events.length === 0) return null
   return (
     <Card title={t('tax.ost')} description={t('tax.ostRule')}>
-      <div className="overflow-x-auto">
+      <ScrollBox label={t('tax.scrollable', { name: t('tax.ost') })}>
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="text-left text-xs text-sf-text-muted">
@@ -212,7 +235,7 @@ export function OstTable({ data }: { data: TaxYear }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </Card>
   )
 }

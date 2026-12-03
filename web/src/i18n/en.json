@@ -648,6 +648,7 @@
     "yearNext": "Next year",
     "otherIncome": "Other capital income",
     "otherIncomeHint": "Interest, rent, or other capital income outside this book; leave empty when there is none.",
+    "otherIncomeInvalid": "Enter a non-negative amount, for example 1500 or 1500.50.",
     "summary": "Summary",
     "summaryDescription": "30% on the first 30,000 euro of capital income, 34% above it.",
     "due": "To pay or refund",
@@ -666,6 +667,7 @@
     "ostRule": "Only the profit share of a withdrawal or a close is taxable.",
     "notices": "What the estimate could not include",
     "appliedHint": "What the year counts after the 1,000 euro small-disposal tests",
+    "scrollable": "{{name}}, scrollable",
     "empty": "Nothing in the book for this year.",
     "columns": {
       "date": "Date",
@@ -681,7 +683,8 @@
       "source": "Source",
       "kind": "Event",
       "amount": "Amount",
-      "value": "Fair value"
+      "value": "Fair value",
+      "fee": "Fee"
     },
     "rules": {
       "actual": "actual cost",

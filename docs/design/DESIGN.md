@@ -20,7 +20,7 @@ browser; they need no build step and no runtime.
 
 | Page | File | Shows |
 |------|------|-------|
-| Overview | [`mockups/overview.html`](mockups/overview.html) | Net worth and chart vs benchmark, items that need attention, holdings table, allocation vs target, AI digest preview, tax card (post-v1), news |
+| Overview | [`mockups/overview.html`](mockups/overview.html) | Net worth and chart vs benchmark, items that need attention, holdings table, allocation vs target, AI digest preview, tax card, news |
 | Holding detail | [`mockups/holding.html`](mockups/holding.html) | Price chart with buy markers, purchase lots (FIFO), position stats, AI view card, earlier AI calls with outcomes, news with impact, alert rules |
 | AI desk | [`mockups/ai-desk.html`](mockups/ai-desk.html) | Daily digest, open AI calls, track record and confidence calibration, AI spend vs monthly cap, question box, connected MCP agents |
 | Discover | [`mockups/discover.html`](mockups/discover.html) | Daily scan of the investable universe, universe filter chips, ranked candidates, detail panel with portfolio-fit preview |
