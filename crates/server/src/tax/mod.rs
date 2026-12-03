@@ -7,6 +7,8 @@
 
 mod build;
 
+use std::collections::BTreeMap;
+
 use axum::{Json, extract::State};
 use rust_decimal::Decimal;
 use saffron_core::tax::{self, DividendSource, OstKind};
@@ -73,6 +75,8 @@ pub struct SaleView {
     pub transaction_id: i64,
     /// The security sold.
     pub instrument_id: i64,
+    /// The security's symbol, when the installation knows one.
+    pub instrument: Option<String>,
     /// The day of the sale.
     pub date: String,
     /// What the sale was worth before its fee.
@@ -187,6 +191,11 @@ async fn report_view(
     let stored = transactions::list(&state.pool, portfolio.id).await?;
     let accounts = accounts::list(&state.pool, portfolio.id).await?;
     let loaded = build::load(state, stored, accounts, today).await?;
+    let names: BTreeMap<i64, String> = loaded
+        .summaries
+        .iter()
+        .filter_map(|(id, summary)| summary.symbol.as_ref().map(|symbol| (*id, symbol.clone())))
+        .collect();
     let timezone = state.timezone.clone();
     // The book walks and the marking are CPU work; keep them off the async worker.
     let (input, report) = tokio::task::spawn_blocking(move || {
@@ -203,11 +212,16 @@ async fn report_view(
     })
     .await
     .map_err(|error| ApiError::internal(format!("the estimate did not finish: {error}")))??;
-    Ok(view(&report, build::TAX_CURRENCY, &input.notices))
+    Ok(view(&report, build::TAX_CURRENCY, &input.notices, &names))
 }
 
 /// The report as the API shows it.
-fn view(report: &tax::Report, currency: &str, notices: &[String]) -> TaxView {
+fn view(
+    report: &tax::Report,
+    currency: &str,
+    notices: &[String],
+    names: &BTreeMap<i64, String>,
+) -> TaxView {
     TaxView {
         year: report.year,
         currency: currency.to_owned(),
@@ -218,6 +232,7 @@ fn view(report: &tax::Report, currency: &str, notices: &[String]) -> TaxView {
             .map(|sale| SaleView {
                 transaction_id: sale.transaction_id,
                 instrument_id: sale.instrument_id,
+                instrument: names.get(&sale.instrument_id).cloned(),
                 date: sale.date.to_string(),
                 gross: decimal::to_text(sale.gross),
                 actual_cost: decimal::to_text(sale.actual_cost),

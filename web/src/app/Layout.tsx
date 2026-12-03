@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { NavLink, Outlet } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { Compass, House, Sparkles, Wallet } from 'lucide-react'
+import { Compass, House, ReceiptText, Sparkles, Wallet } from 'lucide-react'
 import { useAuth } from '@/auth/context'
 import { AlertBell } from '@/alerts/AlertBell'
 import { Logo } from '@/components/Logo'
@@ -12,6 +12,7 @@ import { useTheme } from '@/theme/theme'
 const NAV_ITEMS = [
   { to: '/', key: 'nav.overview', icon: House },
   { to: '/holdings', key: 'nav.holdings', icon: Wallet },
+  { to: '/tax', key: 'nav.tax', icon: ReceiptText },
   { to: '/discover', key: 'nav.discover', icon: Compass },
   { to: '/ai', key: 'nav.aiDesk', icon: Sparkles },
 ] as const
@@ -146,7 +147,7 @@ function Shell() {
         aria-label={t('nav.phone')}
         className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-sf-surface px-2 pb-[env(safe-area-inset-bottom)] sm:hidden"
       >
-        <div className="grid grid-cols-4 gap-1 py-1">
+        <div className="grid grid-cols-5 gap-1 py-1">
           <NavLinks place="tabs" />
         </div>
       </nav>

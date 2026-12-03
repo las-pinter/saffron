@@ -146,12 +146,12 @@ Rules:
   (28 px for hero cards).
 - Wide tables scroll horizontally inside their card; the page never scrolls
   sideways.
-- Phone: single column, 20 px side padding, bottom tab bar with four tabs
-  (Overview, Holdings, Discover, AI desk); touch targets at least 44 px.
+- Phone: single column, 20 px side padding, bottom tab bar with five tabs
+  (Overview, Holdings, Tax, Discover, AI desk); touch targets at least 44 px.
 
 ## Navigation
 
-Top bar: logo, then Overview, Holdings, Discover, AI desk (Taxes is post-v1); search
+Top bar: logo, then Overview, Holdings, Tax, Discover, AI desk; search
 (ticker, ISIN, or fund name), alerts bell with unread count, account menu.
 The active item uses `accent-soft` background with `accent-on-soft` text.
 

@@ -49,7 +49,7 @@ describe('Layout', () => {
     const router = renderApp('/')
 
     const tabs = within(await screen.findByRole('navigation', { name: 'Sections' }))
-    expect(tabs.getAllByRole('link')).toHaveLength(4)
+    expect(tabs.getAllByRole('link')).toHaveLength(5)
     await userEvent.click(tabs.getByRole('link', { name: 'AI desk' }))
 
     expect(router.state.location.pathname).toBe('/ai')

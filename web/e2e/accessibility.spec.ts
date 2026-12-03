@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test'
 import { expectNoSeriousViolations, signedIn, stubApi } from './support'
+import { PORTFOLIO, TAX } from './taxFixtures'
 
 const SIGNED_IN_PAGES = [
   { path: '/', heading: 'Overview' },
   { path: '/holdings', heading: 'Holdings' },
+  { path: '/tax', heading: 'Tax estimate' },
   { path: '/discover', heading: 'Create a portfolio' },
   { path: '/ai', heading: 'Create a portfolio' },
   { path: '/settings', heading: 'Settings' },
@@ -17,7 +19,17 @@ for (const theme of ['dark', 'light'] as const) {
       if (theme === 'light') {
         await page.addInitScript(() => window.localStorage.setItem('saffron.theme', 'light'))
       }
-      await stubApi(page, signedIn())
+      // The tax page needs a book to show its tables, so axe sees the populated page.
+      await stubApi(
+        page,
+        path === '/tax'
+          ? {
+              ...signedIn(),
+              '/portfolios': { body: [PORTFOLIO] },
+              '/portfolios/9/tax': { body: TAX },
+            }
+          : signedIn(),
+      )
       await page.goto(path)
       await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
       await expect(page.getByRole('heading', { name: heading }).first()).toBeVisible()

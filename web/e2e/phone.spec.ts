@@ -5,7 +5,7 @@ import { ALPHA_IN_UNIVERSE, discoverStubs, universeStubs } from './discoverFixtu
 // 390 × 844 is the phone the design guide names.
 test.use({ viewport: { width: 390, height: 844 } })
 
-const SIGNED_IN_PAGES = ['/', '/holdings', '/discover', '/ai', '/settings'] as const
+const SIGNED_IN_PAGES = ['/', '/holdings', '/tax', '/discover', '/ai', '/settings'] as const
 
 for (const path of SIGNED_IN_PAGES) {
   test(`${path} does not scroll sideways at 390 px`, async ({ page }) => {

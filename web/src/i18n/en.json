@@ -23,7 +23,8 @@
     "overview": "Overview",
     "holdings": "Holdings",
     "discover": "Discover",
-    "aiDesk": "AI desk"
+    "aiDesk": "AI desk",
+    "tax": "Tax"
   },
   "account": {
     "settings": "Settings",
@@ -636,6 +637,66 @@
       "revoked": "{{name}} is revoked; its agent can no longer call Saffron.",
       "none": "No token yet. Create one and point your MCP client at /mcp.",
       "copyFailed": "The browser refused the clipboard; select the token and copy it by hand."
+    }
+  },
+  "tax": {
+    "title": "Tax estimate",
+    "subtitle": "Capital income from {{name}}'s book, in {{currency}}",
+    "subtitleEmpty": "The year's capital income from a portfolio's book",
+    "year": "Year {{year}}",
+    "yearPrev": "Previous year",
+    "yearNext": "Next year",
+    "otherIncome": "Other capital income",
+    "otherIncomeHint": "Interest, rent, or other capital income outside this book; leave empty when there is none.",
+    "summary": "Summary",
+    "summaryDescription": "30% on the first 30,000 euro of capital income, 34% above it.",
+    "due": "To pay or refund",
+    "tax": "Tax",
+    "withheld": "Withheld",
+    "taxable": "Taxable capital income",
+    "gains": "Gains",
+    "carryIn": "Losses carried in",
+    "used": "Losses used",
+    "carryOut": "Losses carried forward",
+    "sales": "Sales",
+    "salesRule": "Each sale takes the actual cost or the deemed acquisition cost, 20% of the sale price under ten years and 40% from ten, whichever deducts more.",
+    "dividends": "Dividends and distributions",
+    "dividendsRule": "A Finnish listed dividend is 85% taxable with 25.5% withheld; a fund or ETF distribution is taxable in full.",
+    "ost": "Equity savings account",
+    "ostRule": "Only the profit share of a withdrawal or a close is taxable.",
+    "notices": "What the estimate could not include",
+    "appliedHint": "What the year counts after the 1,000 euro small-disposal tests",
+    "empty": "Nothing in the book for this year.",
+    "columns": {
+      "date": "Date",
+      "instrument": "Instrument",
+      "gross": "Sale price",
+      "cost": "Actual cost",
+      "deemed": "Deemed cost",
+      "gain": "Gain",
+      "rule": "Rule",
+      "applied": "Counted",
+      "taxable": "Taxable",
+      "withheld": "Withheld",
+      "source": "Source",
+      "kind": "Event",
+      "amount": "Amount",
+      "value": "Fair value"
+    },
+    "rules": {
+      "actual": "actual cost",
+      "deemed": "deemed cost",
+      "mixed": "mixed"
+    },
+    "sources": {
+      "finnish_listed": "Finnish listed",
+      "foreign_listed": "Foreign listed",
+      "fund": "Fund"
+    },
+    "kinds": {
+      "deposit": "Deposit",
+      "withdrawal": "Withdrawal",
+      "close": "Close"
     }
   },
   "discover": {

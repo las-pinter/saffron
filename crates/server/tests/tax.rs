@@ -78,6 +78,7 @@ async fn a_sale_reports_the_actual_cost_when_it_is_larger() {
     assert_eq!(sale["deemed_cost"], json!("480"));
     assert_eq!(sale["gain"], json!("1101"));
     assert_eq!(sale["rule"], json!("actual"));
+    assert_eq!(sale["instrument"], json!("ACME"));
     assert_eq!(view["taxable_income"], json!("1101"));
     assert_eq!(view["tax"], json!("330.3"));
     assert_eq!(view["due"], json!("330.3"));
