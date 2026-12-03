@@ -4,6 +4,39 @@ Notable changes per release, newest first. Versions follow semantic
 versioning; every release is a tag on `main` and a published container image on
 GitHub Container Registry.
 
+## 1.1.0 — 2026-12-04
+
+The features added since the first release, collected into a release.
+
+### Added
+
+- Charts label their value axis and date range. A pointer, tap, or keyboard
+  readout names the plotted values; the overview shows the money value
+  alongside its index, and a holding's price chart shows the close and the
+  average cost.
+- Administrators can run the market-price refresh and the discovery scan on
+  demand instead of waiting for their scheduled windows. The AI digest keeps
+  its manual run.
+- A Finnish capital-income estimate for a chosen year, with the rule behind
+  every figure, the year bounds, the account limits, and notices for what the
+  app cannot enforce.
+- Write-scoped MCP tokens that record transactions and enter manual prices,
+  with every call audited.
+- A warm light theme, chosen from the account menu and remembered per browser.
+
+### Changed
+
+- The README is rewritten as an install and management guide.
+- The tax page accepts income from outside the book and is reachable from the
+  keyboard.
+
+### Fixed
+
+- An import row names why it was refused.
+- A stale web read no longer overwrites a newer one after the AI status is
+  saved.
+- The AI calls send the current Messages API version.
+
 ## 1.0.0 — 2026-12-01
 
 The first release: a self-hosted portfolio monitor for one household.
