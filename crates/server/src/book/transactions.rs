@@ -2,14 +2,13 @@
 //! before it is stored, so the stored rows always form a valid book.
 
 use axum::{Json, extract::State, http::StatusCode};
-use jiff::civil::Date;
 use rust_decimal::Decimal;
 use saffron_core::book as engine;
 use saffron_db::{
     accounts::{self, Account},
-    decimal, instruments,
+    decimal,
     portfolios::Access,
-    transactions::{self, NewTransaction, Transaction},
+    transactions::{self, Transaction},
     users::User,
 };
 use serde::{Deserialize, Serialize};
@@ -23,11 +22,15 @@ use crate::{
     users::record_audit,
 };
 
+mod check;
+mod validate;
+
+use self::{
+    check::check_book,
+    validate::{CANDIDATE, Parsed, new_transaction, parse_request},
+};
 use super::{engine_accounts, engine_transactions};
 
-/// The id the engine sees for a transaction that is not stored yet. It sorts after
-/// every stored row, as the new row will once inserted.
-const CANDIDATE: i64 = i64::MAX;
 /// Longest note, in characters.
 pub const MAX_NOTE_CHARS: usize = 1000;
 
@@ -260,93 +263,6 @@ pub async fn update_in(
     Ok(view)
 }
 
-/// A transaction request that passed the field checks, as the engine reads it.
-struct Parsed {
-    transaction: engine::Transaction,
-    note: Option<String>,
-}
-
-/// Validates `request` against `account` into a candidate with `id`.
-async fn parse_request(
-    state: &AppState,
-    account: &Account,
-    request: &CreateRequest,
-    id: i64,
-) -> ApiResult<Parsed> {
-    refuse_closed(account)?;
-    let kind = engine::Kind::parse(request.kind.trim())
-        .ok_or_else(|| ApiError::bad_request("invalid_kind", "unknown transaction kind"))?;
-    if account.kind == engine::AccountKind::EquitySavings
-        && matches!(kind, engine::Kind::TransferIn | engine::Kind::TransferOut)
-    {
-        return Err(ApiError::bad_request(
-            "invalid_transaction",
-            "an equity savings account takes only cash, never units",
-        ));
-    }
-    if let Some(instrument_id) = request.instrument_id
-        && instruments::get(&state.pool, instrument_id)
-            .await?
-            .is_none()
-    {
-        return Err(ApiError::bad_request(
-            "unknown_instrument",
-            "the instrument does not exist",
-        ));
-    }
-    let date: Date = request
-        .date
-        .trim()
-        .parse()
-        .map_err(|_| ApiError::bad_request("invalid_date", "date is YYYY-MM-DD"))?;
-    let quantity = decimal_of("quantity", request.quantity.as_deref())?;
-    let price = decimal_of("price", request.price.as_deref())?;
-    let amount = decimal_of("amount", request.amount.as_deref())?;
-    let fee = decimal_of("fee", request.fee.as_deref())?.unwrap_or(Decimal::ZERO);
-    let fx_rate = decimal_of("fx_rate", request.fx_rate.as_deref())?;
-    let currency = match request.currency.as_deref() {
-        Some(code) => portfolios::validate_currency(code)?,
-        None => account.currency.clone(),
-    };
-    let note = note_of(request.note.as_deref())?;
-    Ok(Parsed {
-        transaction: engine::Transaction {
-            id,
-            account_id: account.id,
-            instrument_id: request.instrument_id,
-            kind,
-            date,
-            quantity,
-            price,
-            amount,
-            fee,
-            currency,
-            fx_rate,
-        },
-        note: note.map(str::to_owned),
-    })
-}
-
-/// The stored form of a parsed transaction.
-fn new_transaction<'a>(
-    transaction: &'a engine::Transaction,
-    note: Option<&'a str>,
-) -> NewTransaction<'a> {
-    NewTransaction {
-        account_id: transaction.account_id,
-        instrument_id: transaction.instrument_id,
-        kind: transaction.kind,
-        date: transaction.date,
-        quantity: transaction.quantity,
-        price: transaction.price,
-        amount: transaction.amount,
-        fee: transaction.fee,
-        currency: &transaction.currency,
-        fx_rate: transaction.fx_rate,
-        note,
-    }
-}
-
 /// Records one audit row about a stored transaction.
 async fn audit_change(
     state: &AppState,
@@ -426,85 +342,4 @@ fn refuse_closed(account: &Account) -> ApiResult<()> {
         ));
     }
     Ok(())
-}
-
-/// Reads the whole portfolio with `candidate` added, or in place of the row
-/// `replacing`, and refuses it when the result is not a valid book.
-async fn check_book(
-    state: &AppState,
-    portfolio_id: i64,
-    candidate: &engine::Transaction,
-    replacing: Option<i64>,
-) -> ApiResult<()> {
-    let accounts = accounts::list(&state.pool, portfolio_id).await?;
-    let stored = transactions::list(&state.pool, portfolio_id).await?;
-    let states = engine_accounts(&accounts);
-    let existing = engine_transactions(&stored);
-    engine::read(&states, &existing)
-        .map_err(|error| ApiError::internal(format!("the stored book is not valid: {error}")))?;
-    let all = if let Some(id) = replacing {
-        existing
-            .into_iter()
-            .map(|row| if row.id == id { candidate.clone() } else { row })
-            .collect()
-    } else {
-        let mut all = existing;
-        all.push(candidate.clone());
-        all
-    };
-    engine::read(&states, &all).map_err(|error| book_error(error, candidate.id))?;
-    Ok(())
-}
-
-/// Turns a refusal of the edited transaction into a client error. A stored row can
-/// only fail after the candidate lands, because the stored book was read without it
-/// first; a backdated write can reorder it out of validity, which is the client's
-/// conflict, not a corrupt book.
-fn book_error(error: engine::BookError, candidate: i64) -> ApiError {
-    match error {
-        engine::BookError::Oversold {
-            transaction,
-            instrument,
-            wanted,
-            held,
-        } if transaction == candidate => ApiError::conflict(
-            "oversold",
-            format!(
-                "the sale asks for {wanted} units of instrument {instrument}, but only {held} are held"
-            ),
-        ),
-        engine::BookError::TransferCurrency { transaction } if transaction == candidate => {
-            ApiError::bad_request("transfer_currency", "a transfer must stay in one currency")
-        }
-        engine::BookError::Invalid {
-            transaction,
-            reason,
-        } if transaction == candidate => ApiError::bad_request("invalid_transaction", reason),
-        other => ApiError::conflict(
-            "would_break_book",
-            format!("the write would make a stored transaction invalid: {other}"),
-        ),
-    }
-}
-
-fn decimal_of(name: &str, text: Option<&str>) -> ApiResult<Option<Decimal>> {
-    let Some(text) = text else {
-        return Ok(None);
-    };
-    decimal::from_text(text.trim())
-        .map(Some)
-        .map_err(|_| ApiError::bad_request("invalid_decimal", format!("{name} is not a decimal")))
-}
-
-fn note_of(raw: Option<&str>) -> ApiResult<Option<&str>> {
-    let Some(note) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(None);
-    };
-    if note.chars().count() > MAX_NOTE_CHARS {
-        return Err(ApiError::bad_request(
-            "invalid_note",
-            format!("a note has at most {MAX_NOTE_CHARS} characters"),
-        ));
-    }
-    Ok(Some(note))
 }

@@ -5,7 +5,7 @@
 //! for a person in the browser and an agent at `/mcp`.
 
 use saffron_db::{
-    portfolios::{self, Access, Role},
+    portfolios::{self, Access},
     users::{self, User},
 };
 use serde_json::Value;
@@ -13,6 +13,7 @@ use serde_json::Value;
 use crate::{
     book::transactions::{self, CreateRequest},
     error::{ApiError, ApiResult},
+    portfolios::guard,
     prices::{self, ManualPrice},
     state::AppState,
 };
@@ -52,18 +53,7 @@ async fn writer(state: &AppState, user_id: i64, input: &Value) -> ApiResult<(Use
     let access = portfolios::access(&state.pool, user_id, portfolio_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    if access.role < Role::Editor {
-        return Err(ApiError::forbidden(
-            "insufficient_role",
-            "this needs the editor role on the portfolio",
-        ));
-    }
-    if access.portfolio.archived_at.is_some() {
-        return Err(ApiError::conflict(
-            "archived",
-            "the portfolio is archived; restore it to change it",
-        ));
-    }
+    guard::require_editable(&access)?;
     let user = user_of(state, user_id).await?;
     Ok((user, access))
 }
