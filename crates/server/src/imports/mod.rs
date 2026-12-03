@@ -205,20 +205,29 @@ pub async fn run(
             duplicates += 1;
         }
     }
-    if let Some(row) = to_import.iter().find(|row| {
-        row.closed
-            || (row.equity_savings
-                && matches!(
-                    row.transaction.kind,
-                    engine::Kind::TransferIn | engine::Kind::TransferOut
-                ))
+    if let Some((row, why)) = to_import.iter().find_map(|row| {
+        if row.closed {
+            return Some((row, format!("account `{}` is closed", row.account)));
+        }
+        if row.equity_savings
+            && matches!(
+                row.transaction.kind,
+                engine::Kind::TransferIn | engine::Kind::TransferOut
+            )
+        {
+            return Some((
+                row,
+                format!(
+                    "an equity savings account takes only cash, never units (`{}`)",
+                    row.account
+                ),
+            ));
+        }
+        None
     }) {
         return Err(ApiError::bad_request(
             "import_invalid",
-            format!(
-                "data row {}: account `{}` cannot take that row; nothing was imported",
-                row.line, row.account
-            ),
+            format!("data row {}: {why}; nothing was imported", row.line),
         ));
     }
     if to_import.is_empty() {
