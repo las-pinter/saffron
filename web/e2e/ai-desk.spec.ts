@@ -68,6 +68,7 @@ const STATUS = {
   privacy: false,
   web_search: false,
   web_search_available: true,
+  endpoint_error: null,
 }
 
 const POSITIONS = {
@@ -234,6 +235,7 @@ test('an agent token is created once and revoked', async ({ page }) => {
       body: {
         id: 3,
         name: 'Laptop',
+        scope: 'read',
         created_at: '2026-12-01T09:00:00Z',
         last_used_at: null,
         token: 'saffron-agent-secret',

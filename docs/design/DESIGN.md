@@ -9,17 +9,18 @@ browser; they need no build step and no runtime.
 
 - **Layout:** the "calm wealth app" direction is chosen: generous spacing,
   large clear numbers, details one click away.
-- **Theme:** **saffron night** (dark) is the chosen look and the planned
-  default.
-- **Light theme:** a warm, dimmed light theme is planned but not designed yet.
-  The first bright draft was rejected as too bright.
+- **Theme:** **saffron night** (dark) is the chosen look and the default.
+- **Light theme:** **saffron dusk**, a warm, dimmed light theme, is designed
+  (tokens below) and chosen from the account menu, remembered per browser. The
+  first bright draft was rejected as too bright; the parchment ground and the
+  deeper saffron avoid that glare.
 - **Rejected:** a dense, terminal-style dashboard.
 
 ## Mockups
 
 | Page | File | Shows |
 |------|------|-------|
-| Overview | [`mockups/overview.html`](mockups/overview.html) | Net worth and chart vs benchmark, items that need attention, holdings table, allocation vs target, AI digest preview, tax card (post-v1), news |
+| Overview | [`mockups/overview.html`](mockups/overview.html) | Net worth and chart vs benchmark, items that need attention, holdings table, allocation vs target, AI digest preview, tax card, news |
 | Holding detail | [`mockups/holding.html`](mockups/holding.html) | Price chart with buy markers, purchase lots (FIFO), position stats, AI view card, earlier AI calls with outcomes, news with impact, alert rules |
 | AI desk | [`mockups/ai-desk.html`](mockups/ai-desk.html) | Daily digest, open AI calls, track record and confidence calibration, AI spend vs monthly cap, question box, connected MCP agents |
 | Discover | [`mockups/discover.html`](mockups/discover.html) | Daily scan of the investable universe, universe filter chips, ranked candidates, detail panel with portfolio-fit preview |
@@ -50,6 +51,7 @@ crimson stigmas, golden color, and the lilac crocus flower.
 | `accent-on-soft` | `#FFC861` | Text on `accent-soft` |
 | `on-accent` | `#1A0F0A` | Text on `accent` |
 | `crimson` | `#E8552B` | Brand mark (logo stigmas), notification badge |
+| `on-crimson` | `#1A0F0A` | Text on the notification badge |
 | `ai-surface` | `#4A1A0C` | Background of AI opinion cards (digest, AI view) |
 | `ai-track` | `#5E2E1A` | Progress tracks inside AI cards |
 | `ai-text` | `#FBEBD6` | Text on `ai-surface` |
@@ -70,8 +72,52 @@ Rules:
   or the crimson brand color.
 - Text contrast is at least 4.5:1 against its background, including small
   labels. `text-faint` is decorative only.
-- Define the tokens as CSS custom properties, so the light theme can redefine
-  them later.
+- Define the tokens as CSS custom properties; saffron dusk redefines the same
+  roles.
+
+## Color tokens: saffron dusk (light)
+
+The same roles as saffron night, redefined on a warm parchment ground. The
+accent and the status colors are deeper than their dark-theme siblings, because
+a bright gold or pastel green on parchment misses 4.5:1; `on-crimson` exists
+because the badge's text cannot follow `foreground` in both themes.
+
+| Token | Hex | Use |
+|-------|-----|-----|
+| `bg` | `#F1E8DA` | Page background (dimmed parchment, not white) |
+| `surface` | `#FAF4EA` | Cards, header, table areas |
+| `surface-sunken` | `#EAE0CF` | Inputs, inset tiles |
+| `border` | `#D4C3AB` | Card and control borders |
+| `divider` | `#E1D4C1` | Table row lines, progress-bar tracks, chart grid |
+| `text` | `#2A190E` | Primary text |
+| `text-secondary` | `#45301F` | Secondary text, table cells |
+| `text-muted` | `#6B5240` | Labels, captions, metadata |
+| `text-faint` | `#8A745C` | Decorative only; never for content that must be read |
+| `accent` | `#8A520F` | Deep saffron: primary buttons, links, active chips, chart line, progress fills |
+| `accent-strong` | `#B06A12` | Chart area fill (at 22% → 0% opacity) |
+| `accent-soft` | `#F2DFC0` | Active navigation background, logo disc |
+| `accent-on-soft` | `#6B3F0B` | Text on `accent-soft` |
+| `on-accent` | `#FDF6EA` | Text on `accent` |
+| `crimson` | `#B33A1C` | Brand mark (logo stigmas), notification badge |
+| `on-crimson` | `#FDF6EA` | Text on the notification badge |
+| `ai-surface` | `#F7E6C9` | Background of AI opinion cards (digest, AI view) |
+| `ai-track` | `#E4C79E` | Progress tracks inside AI cards |
+| `ai-text` | `#3A2410` | Text on `ai-surface` |
+| `ai-text-muted` | `#6E4A2A` | Metadata on `ai-surface` |
+| `gain` | `#1F6B45` | Positive change, always with ▲ |
+| `gain-soft` | `#DDF0E3` | Background of "Buy" tags |
+| `loss` | `#A32638` | Negative change, always with ▼ |
+| `loss-soft` | `#F8E0E4` | Background of loss/news alerts |
+| `warn-soft` | `#F6E4C4` | Background of drift alerts and the selected table row |
+| `crocus` | `#6B4FA8` | "Idea" and "Watch" tags, bond allocation bar |
+| `crocus-soft` | `#E9E0F7` | Background of idea alerts and "Watch" tags |
+
+Rules:
+
+- The theme is chosen in the account menu and remembered per browser; saffron
+  night is the default, and a stored choice is applied before the first paint.
+- Both themes pass the same contrast and color-rule checks: text at least 4.5:1,
+  meaning never carried by color alone.
 
 ## Typography
 
@@ -100,12 +146,12 @@ Rules:
   (28 px for hero cards).
 - Wide tables scroll horizontally inside their card; the page never scrolls
   sideways.
-- Phone: single column, 20 px side padding, bottom tab bar with four tabs
-  (Overview, Holdings, Discover, AI desk); touch targets at least 44 px.
+- Phone: single column, 20 px side padding, bottom tab bar with five tabs
+  (Overview, Holdings, Tax, Discover, AI desk); touch targets at least 44 px.
 
 ## Navigation
 
-Top bar: logo, then Overview, Holdings, Discover, AI desk (Taxes is post-v1); search
+Top bar: logo, then Overview, Holdings, Tax, Discover, AI desk; search
 (ticker, ISIN, or fund name), alerts bell with unread count, account menu.
 The active item uses `accent-soft` background with `accent-on-soft` text.
 

@@ -165,12 +165,10 @@ pub async fn ask(
     finish(&state, session.user.id, portfolio, &used, reply).await
 }
 
-/// Adds the pages `found` to `sources`, each once.
+/// Adds the pages `found` to `sources`, each once, in order.
 fn gather(sources: &mut Vec<String>, found: &[String]) {
     for url in found {
-        if !sources.iter().any(|known| known == url) {
-            sources.push(url.clone());
-        }
+        saffron_ai::push_once(sources, url);
     }
 }
 
@@ -221,7 +219,15 @@ async fn tool_result(
         return (error.to_string(), true);
     }
     used.push(call.name.clone());
-    match crate::tools::call(state, user_id, &call.name, &call.arguments).await {
+    match crate::tools::call(
+        state,
+        user_id,
+        &call.name,
+        &call.arguments,
+        crate::tools::Scope::Read,
+    )
+    .await
+    {
         Ok(answer) => (
             serde_json::to_string(&answer)
                 .unwrap_or_else(|_| "{\"error\": \"the answer could not be read\"}".to_owned()),

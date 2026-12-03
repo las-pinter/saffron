@@ -1,5 +1,6 @@
-//! The MCP endpoint: the read-only grounding tools for an AI agent, behind a
-//! per-user bearer token, and the token screen of the web app.
+//! The MCP endpoint: the grounding tools for an AI agent, behind a per-user
+//! bearer token, and the token screen of the web app. A read token reaches the
+//! read tools alone; a write token also reaches the tools that change the book.
 
 mod protocol;
 mod tokens;

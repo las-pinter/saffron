@@ -375,6 +375,96 @@ async fn the_news_impact_migration_keeps_the_stored_rules_and_alerts() {
 }
 
 #[tokio::test]
+async fn the_single_rule_migration_keeps_the_rule_that_was_alerting() {
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .expect("database");
+    for migration in [
+        include_str!("../migrations/0001_initial.sql"),
+        include_str!("../migrations/0002_login_throttling.sql"),
+        include_str!("../migrations/0003_totp.sql"),
+        include_str!("../migrations/0004_passkeys.sql"),
+        include_str!("../migrations/0005_price_refresh.sql"),
+        include_str!("../migrations/0006_performance.sql"),
+        include_str!("../migrations/0007_drop_import_key.sql"),
+        include_str!("../migrations/0008_alerts.sql"),
+        include_str!("../migrations/0009_alert_push.sql"),
+        include_str!("../migrations/0010_news.sql"),
+        include_str!("../migrations/0011_ai_calls.sql"),
+        include_str!("../migrations/0012_news_analysis.sql"),
+        include_str!("../migrations/0013_calls.sql"),
+        include_str!("../migrations/0014_digests.sql"),
+        include_str!("../migrations/0015_discovery.sql"),
+        include_str!("../migrations/0016_mcp.sql"),
+    ] {
+        sqlx::raw_sql(migration)
+            .execute(&pool)
+            .await
+            .expect("a migration through 0016");
+    }
+    for statement in [
+        "INSERT INTO users (id, username, display_name, created_at)
+         VALUES (1, 'u', 'U', '2026-01-01T00:00:00Z')",
+        "INSERT INTO portfolios (id, owner_id, name, base_currency, created_at)
+         VALUES (1, 1, 'Main', 'EUR', '2026-01-01T00:00:00Z')",
+        // A disabled low-impact rule, the enabled rule the API once kept for the
+        // editor, and a second enabled rule with the lowest impact of the two.
+        "INSERT INTO alert_rules
+            (id, portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (1, 1, 'news_impact', '1', 0, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+        "INSERT INTO alert_rules
+            (id, portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (2, 1, 'news_impact', '4', 1, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+        "INSERT INTO alert_rules
+            (id, portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (3, 1, 'news_impact', '2', 1, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+        "INSERT INTO alerts (id, rule_id, portfolio_id, value, threshold, fired_at)
+         VALUES (1, 1, 1, '2', '1', '2026-01-02T00:00:00Z')",
+        "INSERT INTO alerts (id, rule_id, portfolio_id, value, threshold, fired_at)
+         VALUES (2, 2, 1, '4', '4', '2026-01-02T00:00:00Z')",
+        "INSERT INTO alerts (id, rule_id, portfolio_id, value, threshold, fired_at)
+         VALUES (3, 3, 1, '2', '2', '2026-01-02T00:00:00Z')",
+    ] {
+        sqlx::query(statement)
+            .execute(&pool)
+            .await
+            .expect("a fixture row");
+    }
+
+    sqlx::raw_sql(include_str!("../migrations/0017_one_news_impact_rule.sql"))
+        .execute(&pool)
+        .await
+        .expect("the single-rule migration");
+
+    // The enabled rule with the lowest impact survives, so every alert the old
+    // set could raise is still raised.
+    let rules: Vec<(i64, Option<String>, i64)> =
+        sqlx::query_as("SELECT id, threshold, enabled FROM alert_rules WHERE kind = 'news_impact'")
+            .fetch_all(&pool)
+            .await
+            .expect("the rules");
+    assert_eq!(rules, [(3, Some("2".to_owned()), 1)]);
+    // The history survives and points at the survivor, so the cascade drops no
+    // alert the owner had already been shown.
+    let alerts: Vec<(i64, i64)> = sqlx::query_as("SELECT id, rule_id FROM alerts ORDER BY id")
+        .fetch_all(&pool)
+        .await
+        .expect("the alerts");
+    assert_eq!(alerts, [(1, 3), (2, 3), (3, 3)]);
+
+    let refused = sqlx::query(
+        "INSERT INTO alert_rules
+            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (1, 'news_impact', '3', 1, 1, '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await;
+    assert!(refused.is_err(), "a second rule is refused: {refused:?}");
+}
+
+#[tokio::test]
 async fn foreign_keys_are_enforced() {
     let pool = db().await;
 

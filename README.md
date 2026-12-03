@@ -1,386 +1,215 @@
 # Saffron
 
 Saffron is a self-hosted portfolio monitor for individuals and households. It
-records savings, stocks, ETFs, and funds with their purchase lots, tracks
-prices, computes performance, watches the news, and tells you what needs
-attention. An optional AI layer gives grounded opinions on your holdings and
-keeps a track record of how those opinions turned out. A read-only MCP
-endpoint lets AI agents query your data.
+records savings, stocks, ETFs, and funds with their purchase lots, tracks prices
+and exchange rates, computes performance, watches the news, and tells you what
+needs attention. An optional AI layer gives grounded opinions on your holdings
+and keeps a track record of how those opinions turned out. An MCP endpoint lets
+AI agents query your data, and a write-scoped token can also record
+transactions and enter manual prices.
 
-The first data-coverage target is what a Finnish investor can buy through a
-local bank (Finnish funds, Nasdaq Helsinki stocks, UCITS ETFs, US stocks), with
-EUR as the base currency. Nothing country-specific is hard-coded: currencies,
-exchanges, and data providers are configuration.
+Saffron is built for a Finnish investor first — OP funds, Nasdaq Helsinki
+stocks, UCITS ETFs, US stocks, and a Finnish capital-income estimate — but
+nothing country-specific is hard-coded: currencies, exchanges, and data
+providers are configuration.
 
-> **Status:** v1.0.0. Sign-in with passkeys, the holdings book, prices and FX,
-> performance, alerts, news, the AI layer, discovery, and the MCP endpoint all
-> work; see [CHANGELOG.md](CHANGELOG.md) for what each release adds.
+> **Status:** v1.0.0 plus the post-v1 features — the light theme, MCP write
+> tools, and the Finnish tax suite. See [CHANGELOG.md](CHANGELOG.md). Saffron
+> never places orders and is not financial advice.
 
-## Features
+## Contents
 
-- Accounts, transactions, and purchase lots (FIFO), cash and savings accounts
-- Prices and FX rates with freshness tracking; manual entry as a fallback
-- Performance: time-weighted return, XIRR, benchmark comparison, allocation
-  drift against your targets
-- Alerts in the app and as phone push notifications through ntfy
-- News monitoring for your holdings
-- AI analysis with any supported provider (Anthropic, OpenAI-compatible,
-  Ollama): daily digest, buy/hold/sell/watch opinions with a measured track
-  record, and an ask box; optional web search, off by default
-- Daily discovery scan of a curated, editable set of instruments
-- Read-only MCP server for AI agents
-- A few user accounts with private or shared portfolios; passkey login
-- One Docker container with SQLite, meant to run behind a VPN such as Tailscale
+- [What it does](#what-it-does)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Using Saffron](#using-saffron)
+- [Managing the installation](#managing-the-installation)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
+- [License](#license)
 
-Saffron never places orders and is not financial advice.
+## What it does
 
-## Design
+- **A book you own.** Accounts, transactions, and FIFO purchase lots, with cash
+  and savings accounts; CSV import and export.
+- **Prices that stay current.** Stocks and ETFs refresh every 15 minutes inside
+  their exchange window, fund NAVs once an evening, and FX follows the ECB; a
+  hand-entered price is always possible and never overwritten.
+- **Performance you can check.** Time-weighted return, XIRR, a benchmark
+  comparison, and allocation drift against your targets.
+- **An inbox that matters.** Alerts for prices, daily moves, drawdown, drift,
+  concentration, stale prices, and news impact, in the app and on your phone
+  through ntfy.
+- **News for what you hold.** Nasdaq company announcements hourly and Google
+  News every two hours, with optional AI readings of how a story touches your
+  position.
+- **AI that shows its work.** A daily digest, a buy/hold/sell/watch opinion with
+  a measured track record, and an ask box that answers from your own data.
+  Works with Anthropic, OpenAI, or a local Ollama.
+- **Discovery.** A curated, editable universe and a daily scan ranked by fit to
+  your portfolio.
+- **Agents with bounded access.** An MCP endpoint with read-only tokens by
+  default, and write tokens that add transactions and manual prices — every
+  call audited.
+- **A Finnish tax estimate.** The year's capital income from your own book, with
+  the rule behind every figure and notices for what the app cannot enforce.
+- **One container.** SQLite on a volume, non-root, read-only root filesystem,
+  meant to run behind a VPN such as Tailscale.
 
-The UI design guide and static mockups are in [`docs/design/`](docs/design/).
+The detailed feature guide is in [`docs/FEATURES.md`](docs/FEATURES.md).
 
-## Install
+## Quick start
 
 Requirements: Docker with the compose plugin, and an address to reach Saffron
 on. A local trial works on `http://localhost:8640`; anything else needs HTTPS,
-through Tailscale (the recommended path, below) or your own reverse proxy.
-Saffron does not expect to be exposed to the internet.
+through Tailscale (recommended) or your own reverse proxy. Saffron does not
+expect to be exposed to the internet.
 
 ```sh
 mkdir saffron && cd saffron
 curl -fO https://raw.githubusercontent.com/las-pinter/saffron/main/compose.yaml
 ```
 
-The compose file pulls the published image,
-`ghcr.io/las-pinter/saffron:latest` (pin a version such as `:1.0.0` for a
-release), and keeps the data in the `saffron-data` volume. If the GitHub
-package is private on your account, sign in first with `docker login ghcr.io`.
+The compose file pulls `ghcr.io/las-pinter/saffron:latest` (pin a version such
+as `:1.0.0` for a release) and keeps your data in the `saffron-data` volume. If
+the GitHub package is private on your account, run `docker login ghcr.io`
+first.
 
-### The address and HTTPS
+1. **Choose the address.** It is fixed at startup — the sign-in cookies, the
+   cross-site request check, and the passkeys are bound to it — so set it before
+   the first start.
+   - _Tailscale:_ `tailscale serve --bg localhost:8640`, then
+     `tailscale serve status` for the `https://<host>.<tailnet>.ts.net` address,
+     and put it in `compose.yaml`:
 
-The address the browser opens is fixed at startup: the sign-in cookies, the
-cross-site request check, and the passkeys are bound to it, so set it before the
-first start. With Tailscale, publish the loopback port over HTTPS and read the
-address it answers on:
+     ```yaml
+     services:
+       saffron:
+         environment:
+           SAFFRON_PUBLIC_URL: "https://<host>.<tailnet>.ts.net"
+           SAFFRON_TRUSTED_PROXIES: "172.16.0.0/12"
+     ```
 
-```sh
-tailscale serve --bg localhost:8640
-tailscale serve status   # the https://<host>.<tailnet>.ts.net address
-```
+   - _Local trial:_ leave `SAFFRON_PUBLIC_URL` unset; Saffron answers
+     `http://localhost:8640`.
 
-Then set that address in `compose.yaml`, replacing the `environment: {}` line:
+2. **Start it.**
 
-```yaml
-    environment:
-      SAFFRON_PUBLIC_URL: "https://<host>.<tailnet>.ts.net"
-      SAFFRON_TRUSTED_PROXIES: "172.16.0.0/12"
-```
+   ```sh
+   docker compose up -d
+   docker compose logs saffron | grep setup   # the one-time setup link
+   ```
 
-Passkeys need a host name rather than an IP address. A reverse proxy of your own
-does the same with your own HTTPS host name. A local trial needs no HTTPS at
-all: leave `SAFFRON_PUBLIC_URL` unset, and Saffron answers
-`http://localhost:8640`.
+3. **Create the administrator.** Open the printed `/setup#token=...` link and
+   fill in the form. The token is one-time; restart the container for a fresh
+   one if it has expired.
 
-Behind the published port every request reaches the container from Docker's
-network gateway, so the second variable trusts that gateway range (`172.16.0.0/12`
-covers the default bridge networks; read your own with
-`docker network inspect <network>`); without it, the per-client sign-in brake
+4. **Sign in.** With `SAFFRON_PUBLIC_URL` set to an HTTPS host name, add a
+   passkey or use the password you chose. Create a portfolio and add your first
+   transactions under **Holdings**.
+
+That is a working installation. The rest of this file covers configuration and
+day-to-day management.
+
+## Configuration
+
+Saffron reads a handful of environment variables; `compose.yaml` sets sensible
+defaults and documents each one. All are optional.
+
+| Variable                  | Default                                        | Purpose                                                                                                                                                                                                               |
+| ------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SAFFRON_PUBLIC_URL`      | `http://localhost:8640`                        | The URL the browser uses. Required for any access other than localhost: cookies, the cross-site request check, and passkeys are bound to it. Passkeys need a host name here; with an IP address they are unavailable. |
+| `SAFFRON_TRUSTED_PROXIES` | none                                           | Comma-separated addresses or CIDR ranges of proxies whose `X-Forwarded-For` header names the client, for per-client sign-in throttling.                                                                               |
+| `SAFFRON_BIND`            | `127.0.0.1:8640` (`0.0.0.0:8640` in the image) | Listen address.                                                                                                                                                                                                       |
+| `SAFFRON_DATA_DIR`        | `data` (`/data` in the image)                  | Database directory.                                                                                                                                                                                                   |
+| `SAFFRON_TIMEZONE`        | `Europe/Helsinki`                              | The installation's IANA time zone: the evening fund price refresh, the daily alert pass, the digest, and the discovery scan all follow it, and a hand-entered price counts towards this zone's calendar day.          |
+| `SAFFRON_BACKUP_DIR`      | `backups` inside the data directory            | Where the nightly copies are written.                                                                                                                                                                                 |
+
+Behind a published port every request reaches the container from Docker's
+network gateway, so set `SAFFRON_TRUSTED_PROXIES` to that gateway range
+(`172.16.0.0/12` covers the default bridge networks; read yours with
+`docker network inspect <network>`). Without it, the per-client sign-in brake
 treats every client as one.
 
-### Start it
+Changing `SAFFRON_PUBLIC_URL` needs `docker compose up -d` again to take
+effect.
+
+### Running from source
+
+A host without Docker runs the same binary: `just setup` once (Rust, Node 22
+with pnpm, `just`), then `just build`, which bundles the web app and compiles
+it. Start it with:
 
 ```sh
-docker compose up -d
-docker compose logs saffron | grep setup   # the one-time setup link
+SAFFRON_DATA_DIR=data SAFFRON_PUBLIC_URL=<address> target/release/saffron
 ```
 
-Saffron listens on `127.0.0.1:8640` on the host. The container runs as a
-non-root user on a read-only root filesystem, and `saffron healthcheck` is its
-built-in health probe. A change to `SAFFRON_PUBLIC_URL` needs
-`docker compose up -d` again to take effect.
+A bare `cargo build --release` on a fresh checkout has no `web/dist`, and the
+binary then serves a page that says the UI was not built.
 
-### First sign-in
+## Using Saffron
 
-The log prints a one-time link that creates the administrator account. Open the
-printed `/setup#token=...` link in the browser and fill in the form. A fresh
-server can also be set up without the web interface, with the token from that
-link:
+### Portfolios and people
 
-```sh
-curl -X POST https://<host>.<tailnet>.ts.net/api/auth/setup \
-  -H 'Origin: https://<host>.<tailnet>.ts.net' \
-  -H 'Content-Type: application/json' \
-  -d '{"token":"<token>","username":"admin","display_name":"Admin","password":"<at least 12 characters>"}'
-```
+The first account is the administrator; they create the other users under
+**Settings → Users** (there is no public sign-up). A portfolio belongs to one
+user and can be shared with another as a **viewer** (reads everything) or an
+**editor** (also writes). A viewer cannot mark alerts read or change the book.
 
-Every browser-style write to `/api` must carry the configured origin in its
-`Origin` header, so the curl examples below send `http://localhost:8640`; with
-an HTTPS address, send that address in both the URL and the `Origin` header
-instead. Reads need no origin, and the MCP endpoint authenticates with its bearer
-token alone.
+### The book
 
-### Upgrading
+**Holdings** carries the accounts, the positions with values, and the
+transactions with an add/edit form. Accounts are created, renamed, closed, and
+reopened there. A transfer of units between accounts keeps the original
+purchase day; a CSV import previews every row and reports duplicates before
+anything is written.
+
+### Performance, alerts, news, AI, tax
+
+Each portfolio shows its own slice: the overview with net worth, performance,
+benchmark, and allocation; alerts in the bell and the inbox; news for the
+instruments you hold; the AI desk with the digest, calls, track record, and ask
+box; the discover page; and the tax estimate for a chosen year.
+
+Features that spend money (AI calls, the digest, the discovery review, news
+impact) are off until an administrator enables them in **Settings →
+Installation**, and every one is capped by the monthly AI budget.
+
+The full reference — every alert rule, the news sources, the tax rules, the
+MCP tools, and the API recipes for all of it — is in
+[`docs/FEATURES.md`](docs/FEATURES.md).
+
+## Managing the installation
+
+### Upgrades
 
 ```sh
 docker compose pull && docker compose up -d
 ```
 
-The data lives in the volume, so an upgrade keeps it. Take the backups below
-before a version jump you care about. A pinned `image:` tag stays on its version:
-edit it to the new one, then run the same two commands.
+The data lives in the volume, so an upgrade keeps it; take a backup before a
+version jump you care about. A pinned `image:` tag stays on its version — edit
+it to the new one, then run the same two commands.
 
-A host without Docker runs the same binary: `just setup` once (Rust, Node 22
-with pnpm, `just`), then `just build`, which bundles the web app and compiles it;
-start it with `SAFFRON_DATA_DIR=data SAFFRON_PUBLIC_URL=<address>
-target/release/saffron`. A bare `cargo build --release` on a fresh checkout has
-no `web/dist`, and the binary then serves a page that says the UI was not built.
-
-### Settings
-
-All optional, as environment variables (see `compose.yaml`):
-
-| Variable                  | Default                                        | Purpose                                                                                                                                                                                                                     |
-| ------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SAFFRON_PUBLIC_URL`      | `http://localhost:8640`                        | The HTTPS URL the browser uses. Required for any access other than localhost: cookies, the cross-site request check, and passkeys are bound to it. Passkeys need a host name here; with an IP address they are unavailable. |
-| `SAFFRON_TRUSTED_PROXIES` | none                                           | Comma-separated addresses or CIDR ranges of proxies whose `X-Forwarded-For` header names the client, for per-client sign-in throttling.                                                                                     |
-| `SAFFRON_BIND`            | `127.0.0.1:8640` (`0.0.0.0:8640` in the image) | Listen address.                                                                                                                                                                                                             |
-| `SAFFRON_DATA_DIR`        | `data` (`/data` in the image)                  | Database directory.                                                                                                                                                                                                         |
-| `SAFFRON_TIMEZONE`        | `Europe/Helsinki`                              | The installation's IANA time zone: the daily fund price refresh falls due here after 20:00, and a hand-entered price counts towards this zone's calendar day.                                                               |
-| `SAFFRON_BACKUP_DIR`      | `backups` inside the data directory            | Where the nightly copies are written.                                                                                                                                                                                       |
-
-### Alert pushes (ntfy)
-
-Alerts always land in the in-app inbox. An administrator can also send them to a
-phone through [ntfy](https://ntfy.sh): an administrator fills in the server, the
-topic, and an optional token under Settings → Installation. The API takes the
-same values:
-
-```sh
-curl -X PATCH http://localhost:8640/api/settings \
-  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
-  -b cookies.txt \
-  -d '{"ntfy_url":"https://ntfy.sh","ntfy_topic":"saffron-alerts","ntfy_token":"<optional>"}'
-```
-
-The token is sealed with `secret.key`, like the two-factor seeds, and never
-comes back from the API. `POST /api/settings/ntfy/test` sends one test message.
-Every rule pushes unless its `push` is turned off; a failed push is logged and
-the alert stays in the inbox.
-
-### News sources
-
-Saffron fetches company announcements from Nasdaq CNS every hour and general
-news from Google News every two hours, for the stocks and ETFs the active
-portfolios hold. Both are on by default; an administrator turns either off
-under Settings → Installation, and the API takes the same switches:
-
-```sh
-curl -X PATCH http://localhost:8640/api/settings \
-  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
-  -b cookies.txt \
-  -d '{"news_nasdaq":false,"news_google":true}'
-```
-
-News older than 90 days is pruned; `GET /api/portfolios/{id}/news` lists the
-newest items of a portfolio's held instruments, each with its AI reading when
-one exists.
-
-### News impact
-
-With an AI provider configured, a portfolio that carries a `news_impact` alert
-rule has its newest unread items analysed once a local day after 06:00, at most
-twenty per day. The model returns a short summary, a sentiment, an impact from
-1 to 5 on the position, and a confidence; the reading is stored once per item
-and portfolio. An impact at or above the rule's threshold (a whole number from
-1 to 5) raises one alert through the usual inbox and push path. A portfolio
-without the rule is not analysed, so the feature costs nothing until it is
-turned on. A run can also be triggered by hand; it reads up to twenty unread
-items without touching the day's mark:
-
-```sh
-curl -X POST http://localhost:8640/api/portfolios/1/news/impact/run \
-  -H 'Origin: http://localhost:8640' -b cookies.txt
-```
-
-### AI calls and track record
-
-An owner or editor can ask the AI for one call on any instrument the
-installation knows, held or not. The model returns a call (buy, hold, or
-sell), a confidence (low, medium, or high), a few reasons, one invalidation
-condition, and the data it used; the call is stored with the instrument's
-close and the portfolio benchmark's close at that moment. An answer that does
-not parse is asked once more, then dropped. There is at most one call per
-instrument and portfolio per local day, and a repeat is refused before any
-request is spent:
-
-```sh
-curl -X POST http://localhost:8640/api/portfolios/1/instruments/5/call \
-  -H 'Origin: http://localhost:8640' -b cookies.txt
-```
-
-`GET /api/portfolios/{id}/calls` returns the track record. Each call is scored
-on read from the call's own price day at 1, 3, and 12 months against the frozen
-benchmark (the portfolio's choice, or the default when none is chosen or the chosen one has no price), with both
-returns converted to the portfolio's currency by the stored ECB rates: a buy is
-right when the instrument beats the benchmark, a sell when it lags, and a hold
-when it stays within 2 percentage points; the band is judged on unrounded
-returns, so a shown difference of 2.0 can still miss it. A horizon that has not passed or has no price
-nearby is left unscored. The record also gives the hit rate of every
-confidence band over the scored horizons.
-
-### Daily digest and ask box
-
-With `digest_on` enabled through the settings API (the example below) and an AI
-provider configured, every active
-portfolio gets a morning brief at 07:00 in the installation zone: its value and
-holdings, the alerts that fired, the newest news with their readings, and the
-newest calls. The brief is stored (the newest and the last thirty are returned by
-`GET /api/portfolios/{id}/digest` and `/digest/history`) and pushed once when
-ntfy is configured. The job is off until an administrator turns it on, and it
-writes one brief per portfolio per local day: a transient failure is retried
-on the next tick, a permanent one (no provider, no budget, a blank brief)
-marks the day, and a stored day is never written twice:
-
-```sh
-curl -X PATCH http://localhost:8640/api/settings \
-  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
-  -b cookies.txt -d '{"digest_on":true}'
-```
-
-An editor can write today's brief on demand, replacing an earlier one:
-
-```sh
-curl -X POST http://localhost:8640/api/portfolios/1/digest/run \
-  -H 'Origin: http://localhost:8640' -b cookies.txt
-```
-
-The ask box answers a question about one portfolio from the read-only grounding
-tools, at most six tool calls deep; the answer names what it used. Each
-question stands alone: nothing is stored, and the page keeps the conversation.
-Privacy mode refuses the box because tool results would carry the owner's
-amounts:
-
-```sh
-curl -X POST http://localhost:8640/api/portfolios/1/ask \
-  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
-  -b cookies.txt -d '{"question":"How much cash do I hold?"}'
-```
-
-### Discovery
-
-The universe is the set of instruments worth a look: OMX Helsinki's large
-names, ten major UCITS funds, and the OP fund resolved by ISIN, written once
-per installation at startup. The seed is a starting point; an administrator adds an
-instrument by id, sets or clears its total expense ratio, or removes it, and the
-list is never reseeded on that installation. Each portfolio keeps its own
-watchlist beside the universe, which its editors change:
-
-```sh
-curl -X POST http://localhost:8640/api/universe \
-  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
-  -b cookies.txt -d '{"instrument_id":1,"fee_percent":"0.2"}'
-curl -X POST http://localhost:8640/api/portfolios/1/discover/watchlist \
-  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
-  -b cookies.txt -d '{"instrument_id":5}'
-```
-
-At 08:00 in the installation zone the scan computes the six-month return and
-the largest fall from a peak inside the window for every instrument the
-universe and the watchlists name, from the stored price history. `GET
-/api/portfolios/{id}/discover` ranks the candidates by a fit score in percent,
-computed on read from the stored metrics: 30 points for the six-month return's
-percentile among the candidates, 20 for the fee (a fee of 1.5 percent or more
-scores zero), 20 for the drawdown (40 percent or deeper scores zero), and 30 for
-how much the candidate's asset class closes the portfolio's gap to its target
-(ten points or more closes it fully). An unknown fee or a class without a target
-scores half of its part.
-
-With `discovery_on` enabled and an AI provider configured, one review per
-portfolio is written after the scan, at most once per local day: the model
-names the ten best-fitting candidates and writes a note on each, stored for
-that day and shown beside the candidate. The job is off until an administrator
-turns it on, and it is the only path that spends: a retry never pays for the same
-day twice:
-
-```sh
-curl -X PATCH http://localhost:8640/api/settings \
-  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
-  -b cookies.txt -d '{"discovery_on":true}'
-```
-
-### AI web search
-
-Off by default. An administrator picks a provider that offers search (Anthropic;
-an OpenAI-compatible endpoint has none), each user switches it on under Settings,
-and every question in the ask box opts in once more. The pages an answer used are
-listed with it as links, and one search adds EUR 0.01 to the call log beside its
-tokens, inside the monthly cap. The scheduled digest never searches.
-
-### MCP for AI agents
-
-Saffron answers the same read-only tools at `POST /mcp` as the AI features use:
-`portfolio_summary`, `holdings`, `performance`, `lots`, `prices`, and `news`,
-each with `as_of` and `source` in its answer. The transport is streamable HTTP
-with one JSON-RPC 2.0 request per call (`initialize`, `ping`, `tools/list`,
-`tools/call`); no server-initiated stream is offered.
-
-A token is per user and reaches only that user's portfolios. Create one in the
-AI desk's connected-agents panel, or with the API; the secret is answered once
-and only its hash is stored:
-
-```sh
-curl -X POST http://localhost:8640/api/mcp/tokens \
-  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
-  -b cookies.txt -d '{"name":"Claude Desktop"}'
-```
-
-Point the client at `http://<host>:8640/mcp` with
-`Authorization: Bearer <token>`. Every tool call is logged with its token and
-outcome; `DELETE /api/mcp/tokens/{id}` revokes a token, and a revoked token
-answers 401.
-
-### AI provider
-
-The AI features call one configured provider: Anthropic, or any
-OpenAI-compatible endpoint such as OpenAI or a local Ollama. Both are
-configured under Settings → AI assistant; the keys are sealed with
-`secret.key` and never come back from the API.
-
-```sh
-curl -X PATCH http://localhost:8640/api/settings \
-  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
-  -b cookies.txt \
-  -d '{"ai_provider":"anthropic","ai_anthropic_model":"claude-sonnet-5-5",
-       "ai_anthropic_key":"<key>","ai_cap_eur":"10"}'
-```
-
-A built-in table prices each call in EUR per million tokens (an
-administrator may override a model under `ai_prices`); calls go into
-`GET /api/ai/calls`, with the month's spend on `GET /api/ai/status`. When
-the monthly cap is spent, every AI call is refused with `ai_cap_reached`
-until the next month or a higher cap. A user may turn on privacy mode
-(`PATCH /api/ai/privacy`), which keeps every EUR amount out of that user's
-AI prompts and leaves only weights.
-
-### Backups
+### Backups and restore
 
 Saffron copies its database every day at 03:00 in `SAFFRON_TIMEZONE`, the first
 tick after that hour, into `saffron-YYYY-MM-DD.db` under the backup directory.
 The copy is SQLite's `VACUUM INTO`, a consistent snapshot taken while the server
 keeps running. The newest thirty copies are kept, each with a copy of
-`secret.key` named for its day (`secret-YYYY-MM-DD.key`), so an older copy keeps
-the key that sealed it even after the key is replaced.
+`secret.key` named for its day (`secret-YYYY-MM-DD.key`), so an older copy
+keeps the key that sealed it even after the key is replaced.
 
-Back up the whole data directory as well. Besides the database, it holds
-`secret.key`, the key that encrypts stored secrets such as two-factor seeds.
-Keep the two together: Saffron refuses to start when the database holds such
-secrets but `secret.key` is missing or is not the key that sealed them. A
-database copy alone does not reveal a sealed secret.
+Back up the whole data directory as well: besides the database it holds
+`secret.key`, which encrypts stored secrets such as two-factor seeds. Keep the
+two together — Saffron refuses to start when the database holds such secrets
+but `secret.key` is missing or is not the key that sealed them. A database copy
+alone does not reveal a sealed secret.
 
 To restore, stop the server and delete `saffron.db-wal` and `saffron.db-shm`
 first: a `-wal` left by a crash would otherwise replay old pages over the
-restored file. Then copy `saffron-YYYY-MM-DD.db` over `<data dir>/saffron.db`, copy the
-matching `secret-YYYY-MM-DD.key` over `<data dir>/secret.key`, and start the
-server.
+restored file. Then copy the snapshot over `saffron.db`, copy the matching key
+over `secret.key`, and start the server.
 
 ```sh
 rm -f data/saffron.db-wal data/saffron.db-shm
@@ -392,6 +221,42 @@ These paths assume a host run with `SAFFRON_DATA_DIR=data`. In the compose
 deployment the data lives in the `saffron-data` volume: run the same steps in a
 helper container that mounts it, or copy through `docker cp` and give the files
 the container's user (uid 65532).
+
+### Health and logs
+
+The container carries its own health probe (`saffron healthcheck`), so
+`docker compose ps` shows `healthy` when the API answers. Logs go to the
+container's stdout:
+
+```sh
+docker compose logs -f --tail 200 saffron
+```
+
+Saffron listens on `127.0.0.1:8640` on the host and runs as a non-root user on
+a read-only root filesystem.
+
+### Security
+
+Saffron is designed to sit behind a VPN such as Tailscale, not on the open
+internet. It still enforces secure cookies, an origin check on every
+browser-style write, security headers, Argon2id password hashes, optional
+TOTP, rate-limited sign-in, and passkeys; AI keys and other stored secrets are
+sealed with `secret.key`. The MCP endpoint authenticates with per-user bearer
+tokens, and every tool call is logged.
+
+## Troubleshooting
+
+| Symptom                                         | Cause and fix                                                                                                                             |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| The page says the UI was not built              | The binary came from `cargo build` without `just build`. Run `just build`.                                                                |
+| No setup link in the log                        | The link prints only on a fresh database, once. `docker compose logs saffron \| grep setup`; a fresh token needs a fresh instance.        |
+| Passkeys are unavailable                        | `SAFFRON_PUBLIC_URL` must be an HTTPS host name (not an IP, not plain HTTP). Set it and run `docker compose up -d`.                       |
+| Everyone is throttled as one client             | The container sees the Docker gateway as the client. Set `SAFFRON_TRUSTED_PROXIES` to your network's range and restart.                   |
+| Sign-in works, then every request is signed out | The address changed after the cookies were issued. `SAFFRON_PUBLIC_URL` must stay fixed; sign in again once the correct value is set.     |
+| The tax estimate answers 409 `fx_missing`       | The ECB has no rate for a currency on the day a row needs it. Add the missing day's rate or correct the row's currency.                   |
+| The tax estimate answers 409 `tax_needs_price`  | An equity savings account's withdrawal or close needs a price on or before that day. Enter the price by hand.                             |
+| The container is unhealthy                      | Check `docker compose logs saffron`; the probe fails only when the API stops answering. The data directory must be writable by uid 65532. |
+| A restored backup still shows old data          | A stale `saffron.db-wal` was left beside the restored file. Delete `saffron.db-wal` and `saffron.db-shm` before starting.                 |
 
 ## Development
 
@@ -410,6 +275,8 @@ just gate      # the full quality gate: format, types, lint, tests, end-to-end t
 
 Work happens on `dev`; `main` receives changes only through pull requests from
 `dev`. Commit subjects follow Conventional Commits.
+
+The design guide and mockups are in [`docs/design/`](docs/design/).
 
 ## License
 

@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::{AiError, ChatRequest, ChatResponse, Config, Role, ToolCall, Usage};
+use crate::push_once;
 
 /// The Anthropic request body; the system prompt travels beside the messages.
 pub(crate) fn anthropic_body(config: &Config, request: &ChatRequest) -> Value {
@@ -229,12 +230,6 @@ fn is_web(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|parsed| matches!(parsed.scheme(), "http" | "https"))
 }
 
-fn push_once(urls: &mut Vec<String>, url: &str) {
-    if !urls.iter().any(|known| known == url) {
-        urls.push(url.to_owned());
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -351,15 +346,6 @@ mod tests {
         assert_eq!(usage.input_tokens, 5);
         assert_eq!(usage.output_tokens, 6);
         assert_eq!(usage.searches, 1);
-    }
-
-    #[test]
-    fn only_models_that_accept_the_search_tool_are_capable() {
-        assert!(crate::provider::web_search_capable("claude-sonnet-5-5"));
-        assert!(crate::provider::web_search_capable("claude-opus-4-6"));
-        assert!(!crate::provider::web_search_capable(
-            "claude-3-haiku-20240307"
-        ));
     }
 
     #[test]

@@ -1,0 +1,316 @@
+# Saffron feature guide
+
+This is the detailed reference behind the README: every alert rule, the news
+sources, the tax rules, the AI features, discovery, and the MCP endpoint, with
+the API recipes for each. The README covers installation and management.
+
+Every browser-style write to `/api` must carry the configured origin in its
+`Origin` header, so the examples below send `http://localhost:8640`; with an
+HTTPS address, send that address in both the URL and the `Origin` header
+instead. Reads need no origin, and the MCP endpoint authenticates with its
+bearer token alone.
+
+- [Alerts](#alerts)
+- [Alert pushes through ntfy](#alert-pushes-through-ntfy)
+- [News sources](#news-sources)
+- [News impact](#news-impact)
+- [Finnish tax estimate](#finnish-tax-estimate)
+- [AI calls and track record](#ai-calls-and-track-record)
+- [Daily digest and ask box](#daily-digest-and-ask-box)
+- [Discovery](#discovery)
+- [AI web search](#ai-web-search)
+- [MCP for AI agents](#mcp-for-ai-agents)
+- [AI provider](#ai-provider)
+- [Setting up without the browser](#setting-up-without-the-browser)
+
+## Alerts
+
+A portfolio's rules watch one condition each — a price above or below, a
+holding's daily move, the portfolio's drawdown, an asset class's drift, a
+holding's concentration, a stale price, or a news item's impact — and a rule
+raises at most one alert per 24 hours. The daily pass runs after 22:00 in
+`SAFFRON_TIMEZONE`; a day the server was down through is caught up at the first
+tick of the day after it, so a restart does not lose a day's alerts. An
+evaluation can also be asked for by hand, without touching the day's mark:
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/alerts/run \
+  -H 'Origin: http://localhost:8640' -b cookies.txt
+```
+
+## Alert pushes through ntfy
+
+Alerts always land in the in-app inbox. An administrator can also send them to a
+phone through [ntfy](https://ntfy.sh): an administrator fills in the server, the
+topic, and an optional token under Settings → Installation. The API takes the
+same values:
+
+```sh
+curl -X PATCH http://localhost:8640/api/settings \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt \
+  -d '{"ntfy_url":"https://ntfy.sh","ntfy_topic":"saffron-alerts","ntfy_token":"<optional>"}'
+```
+
+The token is sealed with `secret.key`, like the two-factor seeds, and never
+comes back from the API. `POST /api/settings/ntfy/test` sends one test message.
+Every rule pushes unless its `push` is turned off; a failed push is logged and
+the alert stays in the inbox.
+
+## News sources
+
+Saffron fetches company announcements from Nasdaq CNS every hour and general
+news from Google News every two hours, for the stocks and ETFs the active
+portfolios hold. One Nasdaq run asks from the day of the last successful run —
+that day again, because it may have been read only in part — and pages through
+a busy market's notices, so up to a week of missed days is caught up. Both are
+on by default; an administrator turns either off under Settings → Installation,
+and the API takes the same switches:
+
+```sh
+curl -X PATCH http://localhost:8640/api/settings \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt \
+  -d '{"news_nasdaq":false,"news_google":true}'
+```
+
+News older than 90 days is pruned; `GET /api/portfolios/{id}/news` lists the
+newest items of a portfolio's held instruments, each with its AI reading when
+one exists.
+
+## News impact
+
+With an AI provider configured, a portfolio that carries a `news_impact` alert
+rule has its newest unread items analysed once a local day after 06:00, at most
+twenty per day. The model returns a short summary, a sentiment, an impact from
+1 to 5 on the position, and a confidence; the reading is stored once per item
+and portfolio. An impact at or above the rule's threshold (a whole number from
+1 to 5) raises one alert through the usual inbox and push path. A portfolio
+carries one news-impact rule; a second is refused with 409 `rule_exists`. The
+prompt carries the position value and weight in the portfolio owner's privacy
+setting, whoever asks for the run. A portfolio without the rule is not
+analysed, so the feature costs nothing until it is turned on. A run can also be
+triggered by hand; it reads up to twenty unread items without touching the
+day's mark:
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/news/impact/run \
+  -H 'Origin: http://localhost:8640' -b cookies.txt
+```
+
+## Finnish tax estimate
+
+`GET /api/portfolios/{id}/tax?year=YYYY` works out one year's capital income
+from the book, following the Finnish rules: each sale's gain under the actual
+cost or the deemed acquisition cost (20% of the sale price under ten years,
+40% from ten years), whichever deducts more; a Finnish listed company's
+dividend at 85% taxable with 25.5% withheld; a fund or ETF distribution as
+capital income in full; an equity savings account taxed only through a
+withdrawal's or a close's profit share; capital losses carried to the five
+following years; and the 1,000 euro small-disposal tests. The 30/34 bands apply
+at 30,000 euro; `other_capital_income` places the 34% band without joining the
+figures. Every event is converted to EUR at its own day's ECB rate.
+
+The answer covers one portfolio, and its `notices` list what the estimate could
+not include, the rules the app does not enforce, and the assumptions it reads —
+for example an equity savings account's second open account, units the rules do
+not allow inside one, or contributed cash past the 100,000 euro limit. An
+equity savings account needs a price for a withdrawal's or a close's fair value;
+a missing one is refused with 409 `tax_needs_price`, and a missing currency rate
+with 409 `fx_missing`.
+
+The estimate applies the 2026 rules and says so in its notices when it answers
+for another year.
+
+## AI calls and track record
+
+An owner or editor can ask the AI for one call on any instrument the
+installation knows, held or not. The model returns a call (buy, hold, or
+sell), a confidence (low, medium, or high), a few reasons, one invalidation
+condition, and the data it used; the call is stored with the instrument's
+close and the portfolio benchmark's close at that moment. An answer that does
+not parse is asked once more, then dropped. There is at most one call per
+instrument and portfolio per local day, and a repeat is refused before any
+request is spent:
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/instruments/5/call \
+  -H 'Origin: http://localhost:8640' -b cookies.txt
+```
+
+`GET /api/portfolios/{id}/calls` returns the track record. Each call is scored
+on read from the call's own price day at 1, 3, and 12 months against the frozen
+benchmark (the portfolio's choice, or the default when none is chosen or the
+chosen one has no price), with both returns converted to the portfolio's
+currency by the stored ECB rates: a buy is right when the instrument beats the
+benchmark, a sell when it lags, and a hold when it stays within 2 percentage
+points; the band is judged on unrounded returns, so a shown difference of 2.0
+can still miss it. A horizon that has not passed or has no price nearby is left
+unscored. The record also gives the hit rate of every confidence band over the
+scored horizons.
+
+## Daily digest and ask box
+
+With `digest_on` enabled through the settings API (the example below) and an AI
+provider configured, every active portfolio gets a morning brief at 07:00 in the
+installation zone: its value and holdings, the alerts that fired, the newest
+news with their readings, and the newest calls. The brief is stored (the newest
+and the last thirty are returned by `GET /api/portfolios/{id}/digest` and
+`/digest/history`) and pushed once when ntfy is configured. The job is off until
+an administrator turns it on, and it writes one brief per portfolio per local
+day: a transient failure is retried on the next tick, a permanent one (no
+provider, no budget, a blank brief) marks the day, and a stored day is never
+written twice:
+
+```sh
+curl -X PATCH http://localhost:8640/api/settings \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"digest_on":true}'
+```
+
+An editor can write today's brief on demand, replacing an earlier one:
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/digest/run \
+  -H 'Origin: http://localhost:8640' -b cookies.txt
+```
+
+The ask box answers a question about one portfolio from the read-only grounding
+tools, at most six tool calls deep; the answer names what it used. Each
+question stands alone: nothing is stored, and the page keeps the conversation.
+Privacy mode refuses the box because tool results would carry the owner's
+amounts:
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/ask \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"question":"How much cash do I hold?"}'
+```
+
+## Discovery
+
+The universe is the set of instruments worth a look: OMX Helsinki's large
+names, ten major UCITS funds, and the OP fund resolved by ISIN, written once
+per installation at startup. The seed is a starting point; an administrator
+adds an instrument by id, sets or clears its total expense ratio, or removes
+it, and the list is never reseeded on that installation. Each portfolio keeps
+its own watchlist beside the universe, which its editors change:
+
+```sh
+curl -X POST http://localhost:8640/api/universe \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"instrument_id":1,"fee_percent":"0.2"}'
+curl -X POST http://localhost:8640/api/portfolios/1/discover/watchlist \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"instrument_id":5}'
+```
+
+At 08:00 in the installation zone the scan computes the six-month return and
+the largest fall from a peak inside the window for every instrument the
+universe and the watchlists name, from the stored price history. `GET
+/api/portfolios/{id}/discover` ranks the candidates by a fit score in percent,
+computed on read from the stored metrics: 30 points for the six-month return's
+percentile among the candidates, 20 for the fee (a fee of 1.5 percent or more
+scores zero), 20 for the drawdown (40 percent or deeper scores zero), and 30 for
+how much the candidate's asset class closes the portfolio's gap to its target
+(ten points or more closes it fully). An unknown fee or a class without a target
+scores half of its part.
+
+With `discovery_on` enabled and an AI provider configured, one review per
+portfolio is written after the scan, at most once per local day: the model
+names the ten best-fitting candidates and writes a note on each, stored for
+that day and shown beside the candidate. The job is off until an administrator
+turns it on, and it is the only path that spends: a retry never pays for the
+same day twice:
+
+```sh
+curl -X PATCH http://localhost:8640/api/settings \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"discovery_on":true}'
+```
+
+## AI web search
+
+Off by default. An administrator picks a provider that offers search (Anthropic;
+an OpenAI-compatible endpoint has none), each user switches it on under
+Settings, and every question in the ask box opts in once more. The pages an
+answer used are listed with it as links, and one search adds EUR 0.01 to the
+call log beside its tokens, inside the monthly cap. The scheduled digest never
+searches. A model that refuses the search tool answers 400
+`search_unavailable`, so a newer model or an alias on a proxy needs no setting
+change.
+
+## MCP for AI agents
+
+Saffron answers the same read tools at `POST /mcp` as the AI features use:
+`portfolio_summary`, `holdings`, `performance`, `lots`, `prices`, and `news`,
+each with `as_of` and `source` in its answer. The transport is streamable HTTP
+with one JSON-RPC 2.0 request per call (`initialize`, `ping`, `tools/list`,
+`tools/call`); no server-initiated stream is offered.
+
+A token is per user and reaches only that user's portfolios. Every token has a
+scope: a `read` token (the default) lists the six read tools alone, while a
+`write` token also gets `add_transaction`, `edit_transaction`, and
+`enter_price`. The write tools run the same checks as the web app: a
+transaction needs the editor role and refuses an archived portfolio, a manual
+price may come from any member, and every write is audited. A read token that
+calls a write tool gets the unknown-tool error, so it cannot tell the tool
+exists.
+
+Create a token in the AI desk's connected-agents panel (tick "Allow changes"
+for a write token), or with the API; the secret is answered once and only its
+hash is stored:
+
+```sh
+curl -X POST http://localhost:8640/api/mcp/tokens \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"name":"Claude Desktop"}'
+```
+
+Add `"scope":"write"` to mint a write token. Point the client at
+`http://<host>:8640/mcp` with `Authorization: Bearer <token>`. Every tool call
+is logged with its token and outcome; `DELETE /api/mcp/tokens/{id}` revokes a
+token, and a revoked token answers 401.
+
+## AI provider
+
+The AI features call one configured provider: Anthropic, or any
+OpenAI-compatible endpoint such as OpenAI or a local Ollama. Both are
+configured under Settings → AI assistant; the keys are sealed with
+`secret.key` and never come back from the API.
+
+```sh
+curl -X PATCH http://localhost:8640/api/settings \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt \
+  -d '{"ai_provider":"anthropic","ai_anthropic_model":"claude-sonnet-5-5",
+       "ai_anthropic_key":"<key>","ai_cap_eur":"10"}'
+```
+
+A built-in table prices each call in EUR per million tokens (an
+administrator may override a model under `ai_prices`); calls go into
+`GET /api/ai/calls`, with the month's spend on `GET /api/ai/status`. When
+the monthly cap is spent, every AI call is refused with `ai_cap_reached`
+until the next month or a higher cap. A user may turn on privacy mode
+(`PATCH /api/ai/privacy`), which keeps every EUR amount out of that user's
+AI prompts and leaves only weights.
+
+`ai_anthropic_base` and `ai_openai_base` replace the endpoint roots, so a proxy
+or a local gateway can stand in. A remote endpoint must use https: a plain-http
+address is refused as `insecure_url` unless it is a local or private host
+(localhost, a bare service name, `.lan`, `.home.arpa`, `.local`, `.internal`, or
+a loopback, private, link-local, or Tailscale address). `GET /api/ai/status`
+still answers, naming the reason in `endpoint_error`, so the settings form can
+be opened to repair it; the ask box and the jobs refuse the call meanwhile.
+
+## Setting up without the browser
+
+A fresh server can also be set up from the command line, with the token from
+the setup link:
+
+```sh
+curl -X POST https://<host>.<tailnet>.ts.net/api/auth/setup \
+  -H 'Origin: https://<host>.<tailnet>.ts.net' \
+  -H 'Content-Type: application/json' \
+  -d '{"token":"<token>","username":"admin","display_name":"Admin","password":"<at least 12 characters>"}'
+```

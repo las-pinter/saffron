@@ -22,6 +22,7 @@ export function ConnectedAgents() {
   const messageOf = useErrorMessage()
   const [tokens, setTokens] = useState<McpToken[] | null>(null)
   const [name, setName] = useState('')
+  const [writable, setWritable] = useState(false)
   const [created, setCreated] = useState<CreatedMcpToken | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -50,12 +51,13 @@ export function ConnectedAgents() {
     setError(null)
     setNotice(null)
     try {
-      const made = await createMcpToken(name.trim())
+      const made = await createMcpToken(name.trim(), writable ? 'write' : 'read')
       // The new row wins over a list read that started earlier.
       latest.current += 1
       setCreated(made)
       setTokens((rows) => [made, ...(rows ?? [])])
       setName('')
+      setWritable(false)
     } catch (failure) {
       setError(messageOf(failure))
     } finally {
@@ -108,6 +110,16 @@ export function ConnectedAgents() {
             onChange={(event) => setName(event.target.value)}
           />
         </div>
+        <label className="flex min-h-11 items-center gap-2 text-sm text-sf-text-secondary">
+          <input
+            type="checkbox"
+            checked={writable}
+            disabled={busy}
+            className="size-4 accent-sf-accent"
+            onChange={(event) => setWritable(event.target.checked)}
+          />
+          {t('aiDesk.agents.allowChanges')}
+        </label>
         <Button type="submit" disabled={busy || name.trim() === ''}>
           {t('aiDesk.agents.create')}
         </Button>
@@ -157,6 +169,10 @@ export function ConnectedAgents() {
               <div className="min-w-0 flex-1">
                 <p className="font-medium break-words">{token.name}</p>
                 <p className="text-xs text-sf-text-muted">
+                  {token.scope === 'write'
+                    ? t('aiDesk.agents.scopeWrite')
+                    : t('aiDesk.agents.scopeRead')}
+                  {' · '}
                   {token.last_used_at === null
                     ? t('aiDesk.agents.never')
                     : t('aiDesk.agents.used', { when: formatDateTime(token.last_used_at) })}

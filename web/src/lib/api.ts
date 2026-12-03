@@ -77,6 +77,8 @@ export interface AiStatus {
   web_search: boolean
   /** Whether the configured provider offers web search at all. */
   web_search_available: boolean
+  /** Why the stored endpoint cannot be used (`insecure_url`, `invalid_url`), or null. */
+  endpoint_error: string | null
 }
 
 export interface Challenge<T> {

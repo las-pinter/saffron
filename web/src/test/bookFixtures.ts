@@ -120,6 +120,11 @@ export function book(portfolio: Portfolio = PORTFOLIO): Routes {
     'GET /portfolios/7/accounts': { body: [ACCOUNT] },
     'GET /portfolios/7/transactions': { body: [BUY] },
     'GET /portfolios/7/holdings': { body: [STATE] },
+    // The bell and the attention band read these on every shell page; a quiet
+    // portfolio keeps their tests away from the error cards.
+    'GET /portfolios/7/alerts/unread': { body: { count: 0 } },
+    'GET /portfolios/7/alerts': { body: [] },
+    'GET /portfolios/7/alerts/rules': { body: [] },
     'GET /instruments/3': { body: NOKIA },
   }
 }

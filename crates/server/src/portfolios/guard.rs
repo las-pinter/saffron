@@ -30,6 +30,40 @@ pub const PARAM: &str = "portfolio_id";
 /// previewing an import, which writes nothing.
 const ARCHIVE_ALLOWED: [&str; 3] = ["/archive", "/unarchive", "/import/preview"];
 
+/// Refuses unless the user holds at least `needed`.
+pub fn require_role(access: &Access, needed: Role) -> ApiResult<()> {
+    if access.role >= needed {
+        return Ok(());
+    }
+    Err(ApiError::forbidden(
+        "insufficient_role",
+        format!("this needs the {} role on the portfolio", needed.as_str()),
+    ))
+}
+
+/// Refuses a write by a user without the editor role.
+pub fn require_editor(access: &Access) -> ApiResult<()> {
+    require_role(access, Role::Editor)
+}
+
+/// Refuses a write into an archived portfolio.
+pub fn refuse_archived(access: &Access) -> ApiResult<()> {
+    if access.portfolio.archived_at.is_some() {
+        return Err(ApiError::conflict(
+            "archived",
+            "the portfolio is archived; restore it to change it",
+        ));
+    }
+    Ok(())
+}
+
+/// Refuses a write that needs the editor role on an active portfolio; the
+/// route guard and the MCP write tools share it.
+pub fn require_editable(access: &Access) -> ApiResult<()> {
+    require_editor(access)?;
+    refuse_archived(access)
+}
+
 /// The signed-in user's access to the portfolio in the path, set by [`guard`].
 #[derive(Debug, Clone)]
 pub struct PortfolioAccess(pub Arc<Access>);
@@ -37,13 +71,7 @@ pub struct PortfolioAccess(pub Arc<Access>);
 impl PortfolioAccess {
     /// Refuses with 403 unless the user holds at least `needed`.
     pub fn require(&self, needed: Role) -> ApiResult<()> {
-        if self.0.role >= needed {
-            return Ok(());
-        }
-        Err(ApiError::forbidden(
-            "insufficient_role",
-            format!("this needs the {} role on the portfolio", needed.as_str()),
-        ))
+        require_role(&self.0, needed)
     }
 }
 
@@ -82,12 +110,9 @@ pub async fn guard(
         .ok_or_else(ApiError::not_found)?;
     let access = PortfolioAccess(Arc::new(access));
     if !is_read(request.method()) {
-        access.require(Role::Editor)?;
-        if access.0.portfolio.archived_at.is_some() && !allows_archived_write(&request) {
-            return Err(ApiError::conflict(
-                "archived",
-                "the portfolio is archived; restore it to change it",
-            ));
+        require_editor(&access.0)?;
+        if !allows_archived_write(&request) {
+            refuse_archived(&access.0)?;
         }
     }
     request.extensions_mut().insert(access);

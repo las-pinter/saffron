@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeApi } from '@/test/fakeApi'
 import { LAS, signedIn } from '@/test/fixtures'
+import { aiStatus, aiView } from '@/test/aiFixtures'
 import { renderApp } from '@/test/renderApp'
 import type { SettingsView } from '@/lib/api'
 
@@ -18,36 +19,12 @@ function news(overrides: Partial<SettingsView['news']> = {}) {
   return { nasdaq: true, google: true, ...overrides }
 }
 
-function ai(overrides: Partial<SettingsView['ai']> = {}): SettingsView['ai'] {
-  return {
-    provider: 'anthropic',
-    anthropic_base: 'https://api.anthropic.com',
-    anthropic_model: 'claude-sonnet-5-5',
-    anthropic_key_set: false,
-    openai_base: 'https://api.openai.com/v1',
-    openai_model: '',
-    openai_key_set: false,
-    cap_eur: '10',
-    prices: '',
-    ...overrides,
-  }
-}
-
 function settingsApi(ftFallback = false, destination = ntfy()) {
   return {
     'GET /auth/state': signedIn(LAS),
     'GET /auth/passkeys': { body: [] },
     'GET /users': { body: [LAS] },
-    'GET /ai/status': {
-      body: {
-        configured: true,
-        provider: 'anthropic',
-        model: 'claude-sonnet-5-5',
-        cap_eur: '10',
-        spent_eur: '0',
-        privacy: false,
-      },
-    },
+    'GET /ai/status': { body: aiStatus() },
     'GET /settings': {
       body: {
         ft_fallback: ftFallback,
@@ -55,7 +32,7 @@ function settingsApi(ftFallback = false, destination = ntfy()) {
         discovery_on: false,
         ntfy: destination,
         news: news(),
-        ai: ai(),
+        ai: aiView(),
       },
     },
   }
@@ -65,7 +42,7 @@ describe('InstallationSection', () => {
   it('turns the FT fund fallback on and reports it', async () => {
     const calls = fakeApi({
       ...settingsApi(),
-      'PATCH /settings': { body: { ft_fallback: true, ntfy: ntfy(), news: news(), ai: ai() } },
+      'PATCH /settings': { body: { ft_fallback: true, ntfy: ntfy(), news: news(), ai: aiView() } },
     })
     renderApp('/settings')
     const section = within(await screen.findByRole('region', { name: 'Installation' }))
@@ -112,7 +89,7 @@ describe('InstallationSection', () => {
       discovery_on: true,
       ntfy: ntfy(),
       news: news(),
-      ai: ai(),
+      ai: aiView(),
     }
     const calls = fakeApi({ ...settingsApi(), 'PATCH /settings': { body: saved } })
     renderApp('/settings')

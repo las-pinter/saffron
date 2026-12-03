@@ -1,173 +1,27 @@
-//! General news from Google News RSS.
-//!
-//! One query per held instrument, by the quoted issuer name: the feed is scoped to
-//! the instrument, and the title is checked for the alias before linking. The
-//! feed asks for personal, non-commercial use, so the requests are spaced out and
-//! only the headline, a short text description, and the link are kept.
+//! The Google News XML: one item's fields, the unsupported-markup handling, and
+//! the title and summary clean-up. A reference such as `&amp;` arrives as its own
+//! event, so the text is not trimmed per event; the fields are trimmed once the
+//! item is complete.
 
-use std::time::Duration;
-
-use axum::http::StatusCode;
 use jiff::Timestamp;
 use quick_xml::{Reader, events::Event};
-use saffron_db::{
-    news::{self, NewItem},
-    time,
-};
 
-use crate::{
-    error::{ApiError, ApiResult},
-    state::AppState,
-};
-
-use super::{HeldInstrument, Outcome, mapping};
-
-/// The value of `news.source` for these items.
-pub const SOURCE: &str = "google";
 /// How long the stored description may be.
 const SUMMARY_CHARS: usize = 500;
-/// The pause between two instrument queries, to keep the feed use gentle.
-pub const PAUSE: Duration = Duration::from_secs(1);
-/// Title fragments of Google's quote pages, which are not news.
-const STATIC_PAGES: &[&str] = &["stock forecast", "seasonal returns", "options chain"];
 
 /// One `<item>` as the feed wrote it.
 #[derive(Debug, Default)]
-struct RawItem {
-    title: String,
-    link: String,
-    guid: Option<String>,
-    published: Option<String>,
-    source: Option<String>,
-    description: Option<String>,
-}
-
-/// Fetches the feed of every held instrument, one query at a time.
-pub async fn fetch(state: &AppState, held: &[HeldInstrument]) -> ApiResult<Outcome> {
-    let http = super::http()?;
-    let mut outcome = Outcome {
-        stored: 0,
-        ok: true,
-    };
-    for (index, instrument) in held.iter().enumerate() {
-        if index > 0 {
-            tokio::time::sleep(PAUSE).await;
-        }
-        match fetch_one(state, &http, instrument).await {
-            Ok(count) => outcome.stored += count,
-            Err(error) => {
-                outcome.ok = false;
-                tracing::warn!(%error, instrument = instrument.id, "the Google news fetch failed");
-            }
-        }
-    }
-    Ok(outcome)
-}
-
-async fn fetch_one(
-    state: &AppState,
-    http: &reqwest::Client,
-    instrument: &HeldInstrument,
-) -> ApiResult<usize> {
-    let query = query_text(&instrument.name);
-    let response = http
-        .get(state.news.google.clone())
-        .query(&[
-            ("q", query.as_str()),
-            ("hl", "en-US"),
-            ("gl", "US"),
-            ("ceid", "US:en"),
-        ])
-        .send()
-        .await
-        .map_err(|error| {
-            ApiError::new(
-                StatusCode::BAD_GATEWAY,
-                "news_unavailable",
-                format!("the Google news feed could not be reached: {error}"),
-            )
-        })?;
-    if !response.status().is_success() {
-        return Err(ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "news_unavailable",
-            format!("the Google news feed answered {}", response.status()),
-        ));
-    }
-    let xml = response.text().await.map_err(|error| {
-        ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "news_unavailable",
-            format!("the Google news feed could not be read: {error}"),
-        )
-    })?;
-    let items = parse(&xml).map_err(|error| {
-        ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "news_unavailable",
-            format!("the Google news feed is not RSS: {error}"),
-        )
-    })?;
-    let alias = mapping::canonical(&instrument.name);
-    let seen_at = time::to_text(state.clock.now());
-    let mut stored = 0;
-    for raw in items {
-        let Some(published) = raw.published.as_deref().and_then(parse_published) else {
-            continue;
-        };
-        let Some(title) = clean_title(&raw.title, raw.source.as_deref()) else {
-            continue;
-        };
-        // The query scopes the feed; the title must still name the issuer, and a
-        // quote page is not a story.
-        if !mentions(&alias, &title) || is_static_page(&title) {
-            continue;
-        }
-        let Some(link) = (!raw.link.is_empty()).then(|| raw.link.clone()) else {
-            continue;
-        };
-        let new = NewItem {
-            source: SOURCE.to_owned(),
-            source_id: raw.guid.clone(),
-            url: link,
-            title,
-            summary: raw.description.as_deref().map(summary),
-            category: None,
-            publisher: raw.source.clone(),
-            published_at: time::to_text(published),
-            published_day: published
-                .to_zoned_datetime(state.timezone.clone())
-                .date()
-                .to_string(),
-        };
-        let (id, created) = news::store(&state.pool, &new, &seen_at).await?;
-        news::link(&state.pool, id, instrument.id).await?;
-        if created {
-            stored += 1;
-        }
-    }
-    Ok(stored)
-}
-
-/// The feed query for a name: an exact phrase, which keeps brand stories out.
-fn query_text(name: &str) -> String {
-    format!("\"{}\"", name.trim())
-}
-
-/// Whether `title` is one of Google's quote pages rather than a story.
-fn is_static_page(title: &str) -> bool {
-    let title = title.to_lowercase();
-    STATIC_PAGES.iter().any(|fragment| title.contains(fragment))
-}
-
-/// Whether `title` carries the alias as consecutive whole tokens.
-fn mentions(alias: &[String], title: &str) -> bool {
-    let words = mapping::tokens(title);
-    !alias.is_empty() && words.windows(alias.len()).any(|window| window == alias)
+pub(crate) struct RawItem {
+    pub(crate) title: String,
+    pub(crate) link: String,
+    pub(crate) guid: Option<String>,
+    pub(crate) published: Option<String>,
+    pub(crate) source: Option<String>,
+    pub(crate) description: Option<String>,
 }
 
 /// The headline without the ` - Publisher` suffix Google appends.
-fn clean_title(title: &str, source: Option<&str>) -> Option<String> {
+pub(crate) fn clean_title(title: &str, source: Option<&str>) -> Option<String> {
     let mut title = title.trim();
     if let Some(source) = source.map(str::trim).filter(|source| !source.is_empty()) {
         for separator in [" - ", " – ", " — "] {
@@ -181,7 +35,7 @@ fn clean_title(title: &str, source: Option<&str>) -> Option<String> {
 }
 
 /// The description as one plain line of text, cut to [`SUMMARY_CHARS`].
-fn summary(html: &str) -> String {
+pub(crate) fn summary(html: &str) -> String {
     let mut text = String::with_capacity(html.len());
     let mut in_tag = false;
     for character in html.chars() {
@@ -210,7 +64,7 @@ fn summary(html: &str) -> String {
 }
 
 /// The feed's RFC 2822 `pubDate` as a timestamp.
-fn parse_published(text: &str) -> Option<Timestamp> {
+pub(crate) fn parse_published(text: &str) -> Option<Timestamp> {
     jiff::fmt::rfc2822::parse(text.trim())
         .ok()
         .map(|zoned| zoned.timestamp())
@@ -221,7 +75,7 @@ fn parse_published(text: &str) -> Option<Timestamp> {
 /// The text is not trimmed per event: a reference such as `&amp;` splits the text
 /// into separate events, and trimming each side would lose the spaces around it.
 /// Each field is trimmed once the item is complete.
-fn parse(xml: &str) -> Result<Vec<RawItem>, quick_xml::Error> {
+pub(crate) fn parse(xml: &str) -> Result<Vec<RawItem>, quick_xml::Error> {
     let mut reader = Reader::from_str(xml);
     let mut items = Vec::new();
     let mut current: Option<RawItem> = None;
@@ -276,16 +130,25 @@ fn parse(xml: &str) -> Result<Vec<RawItem>, quick_xml::Error> {
 }
 
 impl RawItem {
-    /// The fields with the surrounding whitespace cut off.
+    /// The fields with the surrounding whitespace cut off; an optional field
+    /// left empty is absent rather than stored as an empty string.
     fn trimmed(mut self) -> Self {
         self.title = self.title.trim().to_owned();
         self.link = self.link.trim().to_owned();
-        self.guid = self.guid.map(|value| value.trim().to_owned());
-        self.published = self.published.map(|value| value.trim().to_owned());
-        self.source = self.source.map(|value| value.trim().to_owned());
-        self.description = self.description.map(|value| value.trim().to_owned());
+        self.guid = trimmed_optional(self.guid);
+        self.published = trimmed_optional(self.published);
+        self.source = trimmed_optional(self.source);
+        self.description = trimmed_optional(self.description);
         self
     }
+}
+
+/// `value` without its surrounding whitespace, or `None` when nothing is left.
+fn trimmed_optional(value: Option<String>) -> Option<String> {
+    value.and_then(|value| {
+        let value = value.trim();
+        (!value.is_empty()).then(|| value.to_owned())
+    })
 }
 
 /// Puts the character behind a reference into the item's field.
@@ -307,9 +170,8 @@ fn resolve(item: &mut RawItem, field: &str, reference: &quick_xml::events::Bytes
 
 /// Puts one text fragment into the item's field.
 fn assign(item: &mut RawItem, field: &str, text: &str) {
-    if text.trim().is_empty() {
-        return;
-    }
+    // Whitespace between two references is part of the words around them, so it
+    // is kept; the field is trimmed once the item is complete.
     match field {
         "title" => item.title.push_str(text),
         "link" => item.link.push_str(text),
@@ -387,23 +249,31 @@ mod tests {
     }
 
     #[test]
-    fn the_query_asks_for_the_exact_name() {
-        assert_eq!(query_text("Nokia Oyj"), "\"Nokia Oyj\"");
+    fn a_space_between_two_references_survives() {
+        let xml = r"<rss><channel>
+<item><title>A&amp; &#34;B&#34;</title>
+<link>https://example.test/a</link><guid>g6</guid>
+<pubDate>Wed, 25 Nov 2026 09:00:00 GMT</pubDate>
+<description>deal</description></item>
+</channel></rss>";
+        let items = parse(xml).expect("parse");
+
+        assert_eq!(items[0].title, "A& \"B\"");
     }
 
     #[test]
-    fn a_static_quote_page_is_skipped() {
-        assert!(is_static_page("Nokia Oyj Stock Forecasts"));
-        assert!(is_static_page("Nokia Oyj - Seasonal returns chart"));
-        assert!(!is_static_page("Nokia wins an AI network deal"));
-    }
+    fn an_empty_optional_field_is_absent() {
+        let xml = r"<rss><channel>
+<item><title>Nokia wins a deal</title>
+<link>https://example.test/a</link><guid>  </guid>
+<pubDate>Wed, 25 Nov 2026 09:00:00 GMT</pubDate>
+<source></source><description> </description></item>
+</channel></rss>";
+        let items = parse(xml).expect("parse");
 
-    #[test]
-    fn only_a_whole_alias_links() {
-        assert!(mentions(&mapping::canonical("Nokia"), "Nokia wins a deal"));
-        assert!(!mentions(
-            &mapping::canonical("Nokia"),
-            "Nokian Tyres raises its outlook"
-        ));
+        let item = &items[0];
+        assert_eq!(item.guid, None);
+        assert_eq!(item.source, None);
+        assert_eq!(item.description, None);
     }
 }

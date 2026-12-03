@@ -13,6 +13,7 @@ use axum::{
     routing::post,
 };
 use common::TestApp;
+use jiff::SignedDuration;
 use rust_decimal::Decimal;
 use saffron_ai::{ChatRequest, Message};
 use saffron_server::ai::{Call, HoldingLine, complete};
@@ -129,6 +130,130 @@ async fn get(app: &TestApp, cookie: &str, path: &str) -> Value {
 }
 
 #[tokio::test]
+async fn a_stored_endpoint_that_is_not_https_is_refused_on_read() {
+    let app = TestApp::new().await;
+    let cookie = app.setup_admin().await;
+    let (base, seen) = provider().await;
+    configure(&app, &cookie, &base, json!({})).await;
+    // An older build stored a remote plain-http endpoint; the key must not keep
+    // crossing the network, so the read refuses it even though the write once
+    // accepted it.
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES ('ai.openai_base', 'http://api.example.com')
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    )
+    .execute(&app.state.pool)
+    .await
+    .expect("the stored endpoint");
+
+    // The status view still answers, so the form that repairs the setting can
+    // be opened; it says why the provider cannot be used.
+    let status = get(&app, &cookie, "/api/ai/status").await;
+    assert_eq!(status["configured"], json!(false));
+    assert_eq!(status["endpoint_error"], json!("insecure_url"));
+    // A call is refused outright rather than sent to a plain-http endpoint.
+    let owner = owner(&app).await;
+    assert_eq!(
+        call(&app, owner, None).await.expect_err("refused"),
+        (StatusCode::BAD_REQUEST, "insecure_url".to_owned())
+    );
+    assert!(
+        seen.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty(),
+        "nothing is sent to a refused endpoint"
+    );
+}
+
+#[tokio::test]
+async fn a_stored_anthropic_endpoint_that_is_not_https_is_refused_on_read() {
+    let app = TestApp::new().await;
+    let cookie = app.setup_admin().await;
+    let reply = app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&cookie)
+        .json(json!({
+            "ai_provider": "anthropic",
+            "ai_anthropic_model": "claude-sonnet-5-5",
+            "ai_anthropic_key": "sk-test-key",
+        }))
+        .send()
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES ('ai.anthropic_base', 'http://api.example.com')
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    )
+    .execute(&app.state.pool)
+    .await
+    .expect("the stored endpoint");
+
+    let status = get(&app, &cookie, "/api/ai/status").await;
+    assert_eq!(status["configured"], json!(false));
+    assert_eq!(status["endpoint_error"], json!("insecure_url"));
+}
+
+#[tokio::test]
+async fn the_spend_resets_at_the_local_month_start() {
+    let app = TestApp::new().await;
+    let cookie = app.setup_admin().await;
+    let owner = owner(&app).await;
+    let (base, _seen) = provider().await;
+    configure(&app, &cookie, &base, json!({})).await;
+
+    call(&app, owner, None).await.expect("the call");
+    let before = get(&app, &cookie, "/api/ai/status").await;
+    assert_ne!(before["spent_eur"], json!("0"), "the call is counted");
+
+    // The boundary is the installation's zone, not UTC: 2026-11-30T23:00Z is
+    // December in Helsinki but still November in UTC, so a call recorded then
+    // counts for the new local month.
+    app.advance(SignedDuration::from_hours(24 * 5 + 11));
+    call(&app, owner, None).await.expect("the december call");
+
+    // Half an hour later UTC has crossed too; the December call still counts.
+    app.advance(SignedDuration::from_secs(90 * 60));
+    let reply = app
+        .post("/api/auth/login")
+        .json(json!({"username": "admin", "password": common::ADMIN_PASSWORD}))
+        .send()
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    let cookie = reply.session_cookie().expect("a session cookie");
+    let after = get(&app, &cookie, "/api/ai/status").await;
+    assert_ne!(
+        after["spent_eur"],
+        json!("0"),
+        "the December call counts in December"
+    );
+}
+
+#[tokio::test]
+async fn a_stored_key_that_cannot_be_opened_is_an_error() {
+    let app = TestApp::new().await;
+    let cookie = app.setup_admin().await;
+    let reply = app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&cookie)
+        .json(json!({
+            "ai_provider": "anthropic",
+            "ai_anthropic_model": "claude-sonnet-5-5",
+            "ai_anthropic_key": "sk-test-key",
+        }))
+        .send()
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    sqlx::query("UPDATE settings SET value = 'not a sealed key' WHERE key = 'ai.anthropic_key'")
+        .execute(&app.state.pool)
+        .await
+        .expect("the stored key");
+
+    let reply = app.get("/api/ai/status").cookie(&cookie).send().await;
+    assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(reply.json()["error"], json!("internal"));
+}
+
+#[tokio::test]
 async fn a_call_records_its_tokens_and_cost() {
     let app = TestApp::new().await;
     let cookie = app.setup_admin().await;
@@ -190,7 +315,7 @@ async fn a_private_prompt_sends_no_euro_amount() {
         value: Some(Decimal::new(123_456, 2)),
         weight: Some(Decimal::new(123, 1)),
     }];
-    let open = saffron_server::ai::portfolio_context(&app.state, owner, &lines, "EUR")
+    let open = saffron_server::ai::portfolio_context(&app.state, Some(owner), &lines, "EUR")
         .await
         .expect("context");
     assert!(open.contains("1234.56 EUR"), "{open}");
@@ -202,7 +327,7 @@ async fn a_private_prompt_sends_no_euro_amount() {
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
 
-    let private = saffron_server::ai::portfolio_context(&app.state, owner, &lines, "EUR")
+    let private = saffron_server::ai::portfolio_context(&app.state, Some(owner), &lines, "EUR")
         .await
         .expect("context");
     call(&app, owner, Some(private.clone()))
@@ -217,6 +342,12 @@ async fn a_private_prompt_sends_no_euro_amount() {
     assert!(!sent.contains("1234"), "{sent}");
     let status = get(&app, &cookie, "/api/ai/status").await;
     assert_eq!(status["privacy"], json!(true));
+
+    // A scheduled job has no user to keep a setting for: it keeps the amounts.
+    let job = saffron_server::ai::portfolio_context(&app.state, None, &lines, "EUR")
+        .await
+        .expect("context");
+    assert!(job.contains("1234.56 EUR"), "{job}");
 }
 
 #[tokio::test]

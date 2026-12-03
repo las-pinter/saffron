@@ -8,6 +8,7 @@ import { DiscoverPage } from '@/pages/discover/DiscoverPage'
 import { OverviewPage } from '@/pages/overview/OverviewPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { SetupPage } from '@/pages/SetupPage'
+import { TaxPage } from '@/pages/tax/TaxPage'
 import { Layout } from './Layout'
 import { Placeholder } from './Placeholder'
 
@@ -29,6 +30,7 @@ export const routes: RouteObject[] = [
           { index: true, element: <OverviewPage /> },
           { path: 'holdings', element: <HoldingsPage /> },
           { path: 'holdings/:instrumentId', element: <HoldingPage /> },
+          { path: 'tax', element: <TaxPage /> },
           { path: 'discover', element: <DiscoverPage /> },
           { path: 'ai', element: <AiDeskPage /> },
           { path: 'settings', element: <SettingsPage /> },

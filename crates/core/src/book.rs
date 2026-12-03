@@ -160,7 +160,8 @@ impl Kind {
 
     /// Processing rank within a day: splits first, then units leaving, then units
     /// arriving, then everything else.
-    const fn rank(self) -> u8 {
+    #[must_use]
+    pub const fn rank(self) -> u8 {
         match self {
             Self::Split => 0,
             Self::TransferOut => 1,
@@ -289,11 +290,63 @@ pub struct Book {
     pub accounts: BTreeMap<i64, AccountState>,
 }
 
+/// One lot a sale consumed, kept for the tax rules that need its holding time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisposalLot {
+    /// The day the lot was acquired.
+    pub acquired: Date,
+    /// The units taken from it.
+    pub quantity: Decimal,
+    /// What one unit cost, fees included, in the account currency.
+    pub unit_cost: Decimal,
+}
+
+/// One sale, with the lots it consumed and the money it moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Disposal {
+    /// The row id of the sale.
+    pub transaction_id: i64,
+    /// The account it came from.
+    pub account_id: i64,
+    /// The security sold.
+    pub instrument_id: i64,
+    /// The day of the sale.
+    pub date: Date,
+    /// The units sold.
+    pub quantity: Decimal,
+    /// What the sale was worth before its fee, in the account currency.
+    pub gross: Decimal,
+    /// The fee, in the account currency.
+    pub fee: Decimal,
+    /// The lots it consumed, oldest first.
+    pub lots: Vec<DisposalLot>,
+}
+
 /// Reads the book of `accounts` from `transactions`.
 ///
 /// Transactions are processed by day; within a day, splits run first, then units
 /// leaving an account, then units arriving, then the rest in row order.
 pub fn read(accounts: &[Account], transactions: &[Transaction]) -> Result<Book, BookError> {
+    walk(accounts, transactions, None)
+}
+
+/// Reads the book and, beside it, every sale with the lots it consumed, which
+/// the tax rules need.
+pub fn read_with_disposals(
+    accounts: &[Account],
+    transactions: &[Transaction],
+) -> Result<(Book, Vec<Disposal>), BookError> {
+    let mut disposals = Vec::new();
+    let book = walk(accounts, transactions, Some(&mut disposals))?;
+    Ok((book, disposals))
+}
+
+/// The one walk; `disposals` collects the sales only when the caller asked.
+fn walk(
+    accounts: &[Account],
+    transactions: &[Transaction],
+    mut disposals: Option<&mut Vec<Disposal>>,
+) -> Result<Book, BookError> {
     let mut states: BTreeMap<i64, AccountState> = accounts
         .iter()
         .map(|account| {
@@ -313,7 +366,12 @@ pub fn read(accounts: &[Account], transactions: &[Transaction]) -> Result<Book, 
     ordered.sort_by_key(|transaction| (transaction.date, transaction.kind.rank(), transaction.id));
     let mut moving: BTreeMap<i64, Vec<Moving>> = BTreeMap::new();
     for transaction in ordered {
-        apply(&mut states, &mut moving, transaction)?;
+        apply(
+            &mut states,
+            &mut moving,
+            transaction,
+            disposals.as_deref_mut(),
+        )?;
     }
     Ok(Book { accounts: states })
 }
@@ -346,6 +404,7 @@ fn apply(
     states: &mut BTreeMap<i64, AccountState>,
     moving: &mut BTreeMap<i64, Vec<Moving>>,
     transaction: &Transaction,
+    disposals: Option<&mut Vec<Disposal>>,
 ) -> Result<(), BookError> {
     let Some(account) = states.get(&transaction.account_id) else {
         return Err(BookError::UnknownAccount {
@@ -381,7 +440,7 @@ fn apply(
     let cash = cash_delta(transaction, rate)?;
     match transaction.kind {
         Kind::Buy => buy(states, transaction, rate)?,
-        Kind::Sell => sell(states, transaction, rate)?,
+        Kind::Sell => sell(states, transaction, rate, disposals)?,
         Kind::Split => split(states, transaction)?,
         Kind::TransferOut => transfer_out(states, moving, transaction)?,
         Kind::TransferIn => transfer_in(states, moving, transaction, rate)?,
@@ -436,6 +495,7 @@ fn sell(
     states: &mut BTreeMap<i64, AccountState>,
     transaction: &Transaction,
     rate: Decimal,
+    disposals: Option<&mut Vec<Disposal>>,
 ) -> Result<(), BookError> {
     let quantity = required(transaction, transaction.quantity, "quantity")?;
     let price = required(transaction, transaction.price, "price")?;
@@ -452,6 +512,25 @@ fn sell(
         gain = add(gain, mul(margin, lot.quantity, transaction)?, transaction)?;
     }
     account.realized = add(account.realized, gain, transaction)?;
+    if let Some(disposals) = disposals {
+        disposals.push(Disposal {
+            transaction_id: transaction.id,
+            account_id: transaction.account_id,
+            instrument_id: instrument,
+            date: transaction.date,
+            quantity,
+            gross: mul(mul(price, quantity, transaction)?, rate, transaction)?,
+            fee: mul(transaction.fee, rate, transaction)?,
+            lots: taken
+                .into_iter()
+                .map(|lot| DisposalLot {
+                    acquired: lot.acquired,
+                    quantity: lot.quantity,
+                    unit_cost: lot.unit_cost,
+                })
+                .collect(),
+        });
+    }
     Ok(())
 }
 

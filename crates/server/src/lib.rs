@@ -32,6 +32,7 @@ pub mod settings;
 pub mod state;
 mod static_files;
 pub mod targets;
+pub mod tax;
 pub mod tools;
 pub mod users;
 

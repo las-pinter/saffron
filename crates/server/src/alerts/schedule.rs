@@ -1,9 +1,11 @@
-//! The daily alert pass: once a local day, after [`HOUR`].
+//! The daily alert pass: once a local day, after [`HOUR`], and a day the server
+//! missed is caught up at the first tick of the day after it.
 //!
 //! A portfolio that fails to evaluate is logged and skipped, and the day is marked
 //! all the same, so one broken book cannot turn the tick into a minute-by-minute
 //! retry of every portfolio.
 
+use jiff::civil::Date;
 use saffron_db::{alerts, settings};
 
 use crate::{alerts::run_portfolio, error::ApiResult, state::AppState, users::record_audit};
@@ -15,16 +17,13 @@ pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 /// The settings key holding the last local day that had a pass.
 pub const LAST_RUN_KEY: &str = "alerts.last_run_day";
 
-/// Fires the day's pass once the local day has reached [`HOUR`] and has not had one.
+/// Fires the due pass: today's once the local day has reached [`HOUR`], or the
+/// last day that had none at the first tick after it.
 pub async fn tick(state: &AppState) -> ApiResult<usize> {
     let local = state.clock.now().to_zoned_datetime(state.timezone.clone());
-    if local.hour() < HOUR {
+    let Some(day) = due_day(state, local.date(), local.hour()).await? else {
         return Ok(0);
-    }
-    let day = local.date().to_string();
-    if settings::get(&state.pool, LAST_RUN_KEY).await?.as_deref() == Some(day.as_str()) {
-        return Ok(0);
-    }
+    };
     let portfolios = alerts::portfolios_with_rules(&state.pool).await?;
     let mut fired = 0;
     let mut failure = None;
@@ -48,7 +47,7 @@ pub async fn tick(state: &AppState) -> ApiResult<usize> {
             }
         }
     }
-    settings::set(&state.pool, LAST_RUN_KEY, &day).await?;
+    settings::set(&state.pool, LAST_RUN_KEY, &day.to_string()).await?;
     let detail = serde_json::json!({ "portfolios": portfolios.len(), "fired": fired }).to_string();
     record_audit(
         state,
@@ -69,6 +68,34 @@ pub async fn tick(state: &AppState) -> ApiResult<usize> {
         Some(error) => Err(error),
         None => Ok(fired),
     }
+}
+
+/// The day whose pass this tick fires, or `None` when none is due.
+///
+/// Today's pass waits for [`HOUR`]. A day that went by without one is caught up
+/// at the first tick of the day after it; several missed days share that one
+/// run, because a pass reads the data as it stands now.
+async fn due_day(state: &AppState, today: Date, hour: i8) -> ApiResult<Option<Date>> {
+    let yesterday = today.yesterday().unwrap_or(today);
+    let Some(marked) = settings::get(&state.pool, LAST_RUN_KEY).await? else {
+        return Ok((hour >= HOUR).then_some(today));
+    };
+    let Ok(marked) = marked.parse::<Date>() else {
+        return Ok((hour >= HOUR).then_some(today));
+    };
+    // Only today's own mark says the day is done; a mark in the future (a clock
+    // that ran ahead and was corrected) still lets today's pass run and replace
+    // it.
+    if marked == today {
+        return Ok(None);
+    }
+    if hour >= HOUR {
+        return Ok(Some(today));
+    }
+    if marked < yesterday {
+        return Ok(Some(yesterday));
+    }
+    Ok(None)
 }
 
 /// Starts the daily pass loop until the process ends.

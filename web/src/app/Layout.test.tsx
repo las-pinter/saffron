@@ -3,10 +3,16 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeApi } from '@/test/fakeApi'
 import { LAS, signedIn } from '@/test/fixtures'
+import { aiView } from '@/test/aiFixtures'
 import { renderApp } from '@/test/renderApp'
+import { clearTheme } from '@/theme/theme'
+import { aiStatus } from '@/test/aiFixtures'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  clearTheme()
+  window.localStorage.clear()
+  delete document.documentElement.dataset.theme
 })
 
 async function mainNavigation() {
@@ -43,7 +49,7 @@ describe('Layout', () => {
     const router = renderApp('/')
 
     const tabs = within(await screen.findByRole('navigation', { name: 'Sections' }))
-    expect(tabs.getAllByRole('link')).toHaveLength(4)
+    expect(tabs.getAllByRole('link')).toHaveLength(5)
     await userEvent.click(tabs.getByRole('link', { name: 'AI desk' }))
 
     expect(router.state.location.pathname).toBe('/ai')
@@ -74,6 +80,29 @@ describe('Layout', () => {
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
   })
 
+  it('toggles the light theme from the account menu', async () => {
+    fakeApi({ 'GET /auth/state': signedIn(LAS) })
+    renderApp('/')
+
+    await userEvent.click(await screen.findByText('Laszlo'))
+    const toggle = screen.getByRole('switch', { name: 'Light theme' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(toggle).toHaveTextContent('Off')
+
+    await userEvent.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(toggle).toHaveTextContent('On')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(window.localStorage.getItem('saffron.theme')).toBe('light')
+
+    // A second click returns to the default, saffron night.
+    await userEvent.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+  })
+
   it('sends a signed-out visitor to the sign-in screen', async () => {
     fakeApi({ 'GET /auth/state': signedIn(null) })
     renderApp('/')
@@ -86,32 +115,14 @@ describe('Layout', () => {
       'GET /auth/state': signedIn(LAS),
       'GET /auth/passkeys': { status: 401, body: { error: 'unauthenticated' } },
       'GET /users': { body: [LAS] },
-      'GET /ai/status': {
-        body: {
-          configured: true,
-          provider: 'anthropic',
-          model: 'claude-sonnet-5-5',
-          cap_eur: '10',
-          spent_eur: '0',
-          privacy: false,
-        },
-      },
+      'GET /ai/status': { body: aiStatus() },
       'GET /settings': {
         body: {
           ft_fallback: false,
           digest_on: false,
           discovery_on: false,
           news: { nasdaq: true, google: true },
-          ai: {
-            provider: 'anthropic',
-            anthropic_model: 'claude-sonnet-5-5',
-            anthropic_key_set: false,
-            openai_base: 'https://api.openai.com/v1',
-            openai_model: '',
-            openai_key_set: false,
-            cap_eur: '10',
-            prices: '',
-          },
+          ai: aiView(),
           ntfy: { url: '', topic: '', token_set: false, ready: false },
         },
       },

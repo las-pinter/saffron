@@ -3,3 +3,9 @@ allowBuilds:
   esbuild: true
   # Git hooks are installed explicitly by `just setup`.
   lefthook: false
+minimumReleaseAgeExclude:
+  - '@shadcn/registry@0.3.0'
+  - shadcn@4.24.0
+overrides:
+  # execa 5 pins a cross-spawn with a Windows-only injection flaw; 7.1.2 is patched.
+  cross-spawn: ^7.1.2

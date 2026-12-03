@@ -26,7 +26,7 @@ async fn a_created_token_lists_and_is_found_by_its_hash() {
     let pool = db().await;
     let owner = user(&pool, "las").await;
 
-    let stored = mcp::create(&pool, owner, "desk", b"hash-one", NOW)
+    let stored = mcp::create(&pool, owner, "desk", "read", b"hash-one", NOW)
         .await
         .expect("create");
     let listed = mcp::tokens(&pool, owner).await.expect("list");
@@ -42,7 +42,7 @@ async fn a_created_token_lists_and_is_found_by_its_hash() {
 async fn a_revoked_token_is_listed_nowhere_and_answers_nothing() {
     let pool = db().await;
     let owner = user(&pool, "las").await;
-    let stored = mcp::create(&pool, owner, "desk", b"hash-one", NOW)
+    let stored = mcp::create(&pool, owner, "desk", "read", b"hash-one", NOW)
         .await
         .expect("create");
 
@@ -67,7 +67,7 @@ async fn one_user_cannot_revoke_another_users_token() {
     let pool = db().await;
     let owner = user(&pool, "las").await;
     let other = user(&pool, "bob").await;
-    let stored = mcp::create(&pool, owner, "desk", b"hash-one", NOW)
+    let stored = mcp::create(&pool, owner, "desk", "read", b"hash-one", NOW)
         .await
         .expect("create");
 
@@ -86,7 +86,7 @@ async fn one_user_cannot_revoke_another_users_token() {
 async fn a_call_is_logged_under_its_token_and_owner() {
     let pool = db().await;
     let owner = user(&pool, "las").await;
-    let stored = mcp::create(&pool, owner, "desk", b"hash-one", NOW)
+    let stored = mcp::create(&pool, owner, "desk", "read", b"hash-one", NOW)
         .await
         .expect("create");
 

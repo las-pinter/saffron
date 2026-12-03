@@ -4,7 +4,11 @@ use saffron_db::{mcp as store, time};
 use saffron_mcp::{Fault, PROTOCOL_VERSION};
 use serde_json::{Value, json};
 
-use crate::{error::ApiError, state::AppState, tools};
+use crate::{
+    error::ApiError,
+    state::AppState,
+    tools::{self, Scope},
+};
 
 /// Runs one method for the token's user.
 pub async fn dispatch(
@@ -20,16 +24,21 @@ pub async fn dispatch(
             "serverInfo": { "name": "saffron", "version": env!("CARGO_PKG_VERSION") },
         })),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tool_list() })),
+        "tools/list" => Ok(json!({ "tools": tool_list(scope(token)) })),
         "tools/call" => call_tool(state, token, params).await,
         other => Err(Fault::unknown_method(other)),
     }
 }
 
+/// What the token may call.
+fn scope(token: &store::Token) -> Scope {
+    Scope::parse(&token.scope).unwrap_or(Scope::Read)
+}
+
 /// The tools as MCP lists them: the registry schema under its wire key.
-fn tool_list() -> Value {
+fn tool_list(scope: Scope) -> Value {
     Value::Array(
-        tools::definitions()
+        tools::definitions_for(scope)
             .into_iter()
             .map(|tool| {
                 json!({
@@ -48,7 +57,9 @@ async fn call_tool(state: &AppState, token: &store::Token, params: &Value) -> Re
         record(state, token, "-", "invalid_params").await;
         return Err(Fault::invalid_params("tools/call needs a tool name"));
     };
-    if !tools::names().contains(&name) {
+    // A read-only token sees no write tool, so one it cannot call is unknown to it.
+    let scope = scope(token);
+    if !tools::names_for(scope).contains(&name) {
         record(state, token, name, "unknown_tool").await;
         return Err(Fault::invalid_params(format!(
             "there is no tool named {name:?}"
@@ -58,7 +69,7 @@ async fn call_tool(state: &AppState, token: &store::Token, params: &Value) -> Re
         .get("arguments")
         .cloned()
         .unwrap_or_else(|| json!({}));
-    let called = tools::call(state, token.user_id, name, &arguments).await;
+    let called = tools::call(state, token.user_id, name, &arguments, scope).await;
     let (answer, outcome) = match called {
         Ok(answer) => (
             json!({

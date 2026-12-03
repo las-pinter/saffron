@@ -107,9 +107,15 @@ async fn every_tool_answers_with_a_stamp_and_a_source() {
     let f = fixture().await;
 
     for name in tools::names() {
-        let answer = tools::call(&f.app.state, f.owner, name, &input(&f, name))
-            .await
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let answer = tools::call(
+            &f.app.state,
+            f.owner,
+            name,
+            &input(&f, name),
+            tools::Scope::Read,
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
 
         assert!(
             answer.as_of.parse::<Timestamp>().is_ok(),
@@ -153,9 +159,15 @@ async fn the_schema_names_match_the_registry() {
 async fn the_lots_tool_lists_the_bought_units() {
     let f = fixture().await;
 
-    let answer = tools::call(&f.app.state, f.owner, "lots", &input(&f, "lots"))
-        .await
-        .expect("the lots");
+    let answer = tools::call(
+        &f.app.state,
+        f.owner,
+        "lots",
+        &input(&f, "lots"),
+        tools::Scope::Read,
+    )
+    .await
+    .expect("the lots");
 
     let account = &answer.data["accounts"][0];
     assert_eq!(account["quantity"], json!("10"));
@@ -178,9 +190,15 @@ async fn another_user_gets_not_found() {
         if name == "prices" {
             continue;
         }
-        let error = tools::call(&f.app.state, member, name, &input(&f, name))
-            .await
-            .expect_err("the refusal");
+        let error = tools::call(
+            &f.app.state,
+            member,
+            name,
+            &input(&f, name),
+            tools::Scope::Read,
+        )
+        .await
+        .expect_err("the refusal");
         assert_eq!(
             error.status(),
             axum::http::StatusCode::NOT_FOUND,
@@ -201,9 +219,15 @@ async fn another_user_reads_the_prices() {
         .await
         .expect("the member");
 
-    let answer = tools::call(&f.app.state, member, "prices", &input(&f, "prices"))
-        .await
-        .expect("the prices");
+    let answer = tools::call(
+        &f.app.state,
+        member,
+        "prices",
+        &input(&f, "prices"),
+        tools::Scope::Read,
+    )
+    .await
+    .expect("the prices");
 
     assert_eq!(answer.source, "saffron-price-store");
     assert_eq!(answer.data["instrument_id"], json!(f.nokia));
@@ -233,7 +257,7 @@ async fn a_malformed_input_is_refused() {
     ];
 
     for (name, input) in cases {
-        let error = tools::call(&f.app.state, f.owner, name, &input)
+        let error = tools::call(&f.app.state, f.owner, name, &input, tools::Scope::Read)
             .await
             .expect_err("the refusal");
         assert_eq!(error.code(), "invalid_tool_input", "{name}: {input}");
@@ -244,7 +268,14 @@ async fn a_malformed_input_is_refused() {
 async fn an_unknown_tool_is_refused() {
     let f = fixture().await;
 
-    let refused = tools::call(&f.app.state, f.owner, "sell_everything", &json!({})).await;
+    let refused = tools::call(
+        &f.app.state,
+        f.owner,
+        "sell_everything",
+        &json!({}),
+        tools::Scope::Read,
+    )
+    .await;
 
     let error = refused.expect_err("the refusal");
     assert_eq!(error.code(), "unknown_tool");

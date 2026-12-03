@@ -19,7 +19,7 @@ export function Field({ label, hint, id, className = '', ...props }: FieldProps)
       <input
         id={inputId}
         aria-describedby={hintId}
-        className={`mt-1.5 h-11 w-full rounded-lg border border-sf-border bg-sf-surface-sunken px-3 text-foreground placeholder:text-sf-text-faint ${className}`}
+        className={`mt-1.5 h-11 w-full rounded-lg border border-sf-border bg-sf-surface-sunken px-3 text-foreground placeholder:text-sf-text-muted ${className}`}
         {...props}
       />
       {hint ? (

@@ -188,22 +188,6 @@ pub struct ChatResponse {
     pub searches: u64,
 }
 
-/// Whether `model` accepts the current web-search tool. The provider offers the
-/// tool from these families on; an older model rejects the request outright.
-#[must_use]
-pub fn web_search_capable(model: &str) -> bool {
-    const FAMILIES: &[&str] = &[
-        "claude-fable-5",
-        "claude-opus-5",
-        "claude-opus-4-8",
-        "claude-opus-4-7",
-        "claude-opus-4-6",
-        "claude-sonnet-5",
-        "claude-sonnet-4-6",
-    ];
-    FAMILIES.iter().any(|family| model.starts_with(family))
-}
-
 /// What a reply cost, when the provider reported it beside a failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Usage {
@@ -242,6 +226,10 @@ pub enum AiError {
     /// The reply was not the shape the API documents.
     #[error("the AI provider answered something unreadable: {0}")]
     Invalid(String),
+    /// The provider took the call but refused its web-search tool, because the
+    /// model does not offer one. The request is not retried without the tool.
+    #[error("the AI provider offers no web search for this model: {0}")]
+    SearchRefused(String),
 }
 
 impl AiError {
@@ -270,7 +258,10 @@ use wire::{anthropic_body, openai_body, parse_anthropic, parse_openai};
 
 const ANTHROPIC_PATH: &[&str] = &["v1", "messages"];
 const OPENAI_PATH: &[&str] = &["chat", "completions"];
-const ANTHROPIC_VERSION: &str = "2023-06-01";
+/// The Messages API version the wire speaks. The current published version is
+/// `2026-10-21`; the request carries no sampling parameters, which that version
+/// refuses.
+const ANTHROPIC_VERSION: &str = "2026-10-21";
 const TIMEOUT: Duration = Duration::from_secs(120);
 /// How much of a provider's error text reaches the log and the response.
 const ERROR_CHARS: usize = 200;
@@ -290,7 +281,9 @@ pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResp
         Kind::Anthropic => anthropic_body(config, request),
         Kind::OpenAiCompatible => openai_body(config, request),
     };
-    let mut call = http.post(endpoint(&config.base, path)).json(&body);
+    let url = endpoint(&config.base, path)
+        .ok_or_else(|| AiError::Unavailable("the endpoint is not an http address".to_owned()))?;
+    let mut call = http.post(url).json(&body);
     call = match config.kind {
         Kind::Anthropic => {
             let key = config.key.as_deref().ok_or(AiError::NotConfigured)?;
@@ -317,28 +310,39 @@ pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResp
             Kind::OpenAiCompatible => parse_openai(&text),
         };
     }
-    Err(failure(status, &text))
+    Err(failure(status, request.web_search, &text))
 }
 
-/// The base URL with the API path appended.
-fn endpoint(base: &Url, path: &[&str]) -> Url {
+/// The base URL with the API path appended; a base that cannot take a path is
+/// refused rather than panicking.
+fn endpoint(base: &Url, path: &[&str]) -> Option<Url> {
     let mut url = base.clone();
-    url.path_segments_mut()
-        .expect("an http URL has path segments")
-        .pop_if_empty()
-        .extend(path);
-    url
+    let mut segments = url.path_segments_mut().ok()?;
+    segments.pop_if_empty().extend(path);
+    drop(segments);
+    Some(url)
 }
 
-/// The error a failed status stands for, with the provider's own message.
-fn failure(status: StatusCode, body: &str) -> AiError {
+/// The error a failed status stands for, with the provider's own message. A
+/// rejected request that offered the search tool is a refused search, not a
+/// general failure: the model or the endpoint has no tool of that name.
+fn failure(status: StatusCode, asked_search: bool, body: &str) -> AiError {
     if status == StatusCode::TOO_MANY_REQUESTS {
         return AiError::RateLimited;
     }
     if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
         return AiError::Refused("the provider rejected the API key".to_owned());
     }
-    AiError::Unavailable(format!("the provider answered {status}: {}", message(body)))
+    let message = message(body);
+    // The provider names the rejected tool type in its message; anything else
+    // that failed on a searched request is an ordinary failure.
+    if asked_search
+        && status == StatusCode::BAD_REQUEST
+        && message.to_lowercase().contains("web_search")
+    {
+        return AiError::SearchRefused(message);
+    }
+    AiError::Unavailable(format!("the provider answered {status}: {message}"))
 }
 
 /// The provider's error message, or the start of the body when it carries none.
@@ -362,11 +366,77 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_failed_status_carries_the_providers_message() {
+        assert!(matches!(
+            failure(StatusCode::TOO_MANY_REQUESTS, false, ""),
+            AiError::RateLimited
+        ));
+        assert!(matches!(
+            failure(StatusCode::UNAUTHORIZED, false, ""),
+            AiError::Refused(_)
+        ));
+        // A body far longer than the cap proves the cut, not the body itself.
+        let body = format!(r#"{{"error":{{"message":"{}"}}}}"#, "x".repeat(1000));
+        let AiError::Unavailable(message) =
+            failure(StatusCode::INTERNAL_SERVER_ERROR, false, &body)
+        else {
+            panic!("a server failure is unavailable");
+        };
+        assert_eq!(message.matches('x').count(), 200, "the text is cut to 200");
+    }
+
+    #[test]
+    fn a_base_that_cannot_take_a_path_is_not_a_panic() {
+        // A cannot-be-a-base URL has nowhere to put the API path.
+        let mail = Url::parse("mailto:someone@example.com").expect("url");
+
+        assert!(endpoint(&mail, OPENAI_PATH).is_none());
+    }
+
+    #[test]
+    fn a_rejected_search_tool_reads_as_a_refused_search() {
+        let refused = failure(
+            StatusCode::BAD_REQUEST,
+            true,
+            r#"{"error":{"message":"tools.1.web_search_20260209: unsupported tool type"}}"#,
+        );
+        assert!(matches!(refused, AiError::SearchRefused(_)), "{refused:?}");
+
+        // The same refusal without a search offered is an ordinary failure, and
+        // a search offered that fails for another reason stays one too.
+        let plain = failure(
+            StatusCode::BAD_REQUEST,
+            false,
+            r#"{"error":{"message":"tools.1: unsupported tool type"}}"#,
+        );
+        assert!(matches!(plain, AiError::Unavailable(_)), "{plain:?}");
+        let unrelated = failure(
+            StatusCode::BAD_REQUEST,
+            true,
+            r#"{"error":{"message":"max_tokens is too large"}}"#,
+        );
+        assert!(
+            matches!(unrelated, AiError::Unavailable(_)),
+            "{unrelated:?}"
+        );
+        // Another tool failing is not the search tool failing.
+        let other_tool = failure(
+            StatusCode::BAD_REQUEST,
+            true,
+            r#"{"error":{"message":"tools.0: tool_use ids must be unique"}}"#,
+        );
+        assert!(
+            matches!(other_tool, AiError::Unavailable(_)),
+            "{other_tool:?}"
+        );
+    }
+
+    #[test]
     fn a_half_url_gets_the_api_path() {
         let base = Url::parse("https://api.openai.com/v1").expect("url");
 
         assert_eq!(
-            endpoint(&base, OPENAI_PATH).as_str(),
+            endpoint(&base, OPENAI_PATH).expect("a path").as_str(),
             "https://api.openai.com/v1/chat/completions"
         );
     }

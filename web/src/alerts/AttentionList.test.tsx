@@ -1,12 +1,13 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import { I18nextProvider } from 'react-i18next'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n'
 import type { AlertView } from '@/lib/alerts'
 import { amount } from '@/test/bookFixtures'
 import { fakeApi, type Routes } from '@/test/fakeApi'
 import { AttentionList } from './AttentionList'
+import { clearUnread, publishChange } from './unread'
 
 const ALERTS = '/portfolios/7/alerts'
 
@@ -57,6 +58,10 @@ function draw(routes: Routes) {
   )
   return calls
 }
+
+beforeEach(() => {
+  clearUnread()
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -109,5 +114,78 @@ describe('AttentionList', () => {
       await screen.findByRole('region', { name: 'Nothing needs your attention' }),
     ).toBeInTheDocument()
     expect(screen.getByText('No unread alerts. Quiet days are good days.')).toBeInTheDocument()
+  })
+
+  it('re-reads its list when another panel marks an alert read', async () => {
+    let read = false
+    draw({
+      [`GET ${ALERTS}/unread`]: () => ({ body: { count: read ? 0 : 1 } }),
+      [`GET ${ALERTS}`]: () => ({ body: read ? [] : [ALERT] }),
+    })
+    await screen.findByRole('region', { name: '1 thing needs your attention' })
+
+    read = true
+    act(() => publishChange(7))
+
+    expect(
+      await screen.findByRole('region', { name: 'Nothing needs your attention' }),
+    ).toBeInTheDocument()
+  })
+
+  it('ignores a slow read that started before a change', async () => {
+    const release: Array<() => void> = []
+    let unreadCalls = 0
+    let listCalls = 0
+    draw({
+      [`GET ${ALERTS}/unread`]: () => {
+        unreadCalls += 1
+        if (unreadCalls === 1) {
+          return new Promise((resolve) => release.push(() => resolve({ body: { count: 1 } })))
+        }
+        return { body: { count: 0 } }
+      },
+      [`GET ${ALERTS}`]: () => {
+        listCalls += 1
+        if (listCalls === 1) {
+          return new Promise((resolve) => release.push(() => resolve({ body: [ALERT] })))
+        }
+        return { body: [] }
+      },
+    })
+
+    // The mark-read reload answers at once and empties the band.
+    act(() => publishChange(7))
+    await screen.findByRole('region', { name: 'Nothing needs your attention' })
+
+    // The older read answers late; it must not bring the alert back.
+    act(() => {
+      for (const resolve of release) resolve()
+    })
+
+    expect(
+      await screen.findByRole('region', { name: 'Nothing needs your attention' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Nokia is 60 EUR, above 55 EUR')).toBeNull()
+  })
+
+  it('clears a failed read when a change reloads it', async () => {
+    let down = true
+    const failure = {
+      status: 500,
+      body: { error: 'internal', message: 'the alerts are unavailable' },
+    }
+    draw({
+      [`GET ${ALERTS}/unread`]: () => (down ? failure : { body: { count: 1 } }),
+      [`GET ${ALERTS}`]: () => (down ? failure : { body: [ALERT] }),
+    })
+    expect(await screen.findByText('the alerts are unavailable')).toBeInTheDocument()
+
+    down = false
+    act(() => publishChange(7))
+
+    expect(
+      await screen.findByRole('region', { name: '1 thing needs your attention' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('the alerts are unavailable')).toBeNull()
   })
 })

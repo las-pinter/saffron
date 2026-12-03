@@ -9,7 +9,6 @@ use saffron_db::{
     ai_calls::{self, Entry, Status},
     time,
 };
-use std::str::FromStr;
 
 use crate::{
     error::{ApiError, ApiResult},
@@ -169,8 +168,7 @@ fn cost(
     if searches == 0 {
         return tokens;
     }
-    let each = Decimal::from_str(saffron_ai::pricing::SEARCH_FEE_EUR).unwrap_or(Decimal::ZERO);
-    tokens + each * Decimal::from(searches)
+    tokens + saffron_ai::pricing::search_fee() * Decimal::from(searches)
 }
 
 /// Records an answer that parsed into nothing, so the log shows both the spend
@@ -229,6 +227,9 @@ fn failure(error: &AiError) -> (&'static str, StatusCode) {
         AiError::Invalid(_) | AiError::Incomplete { .. } => {
             ("ai_invalid_reply", StatusCode::BAD_GATEWAY)
         }
+        // The question asked for a search the chosen model cannot run; the ask
+        // box names it for the owner rather than reporting a provider failure.
+        AiError::SearchRefused(_) => ("search_unavailable", StatusCode::BAD_REQUEST),
     }
 }
 

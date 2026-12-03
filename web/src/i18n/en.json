@@ -23,10 +23,14 @@
     "overview": "Overview",
     "holdings": "Holdings",
     "discover": "Discover",
-    "aiDesk": "AI desk"
+    "aiDesk": "AI desk",
+    "tax": "Tax"
   },
   "account": {
     "settings": "Settings",
+    "lightTheme": "Light theme",
+    "on": "On",
+    "off": "Off",
     "signOut": "Sign out"
   },
   "login": {
@@ -171,13 +175,13 @@
       "anthropicModel": "Anthropic model",
       "anthropicKey": "Anthropic API key",
       "openaiBase": "Endpoint URL",
-      "openaiBaseHint": "An OpenAI-compatible endpoint, such as OpenAI or a local Ollama.",
+      "openaiBaseHint": "An OpenAI-compatible endpoint, such as OpenAI or a local Ollama. It needs https unless it is on this machine or a private network.",
       "openaiModel": "Model",
       "openaiKey": "API key",
       "keySet": "A key is stored; type a new one to replace it.",
       "keyUnset": "No key stored yet.",
       "cap": "Monthly budget (EUR)",
-      "spent": "This month: {{spent}} of {{cap}} EUR.",
+      "spent": "This month: {{spent}} of {{cap}}.",
       "prices": "Model prices (JSON)",
       "pricesHint": "Overrides in EUR per million tokens; a model without a price costs nothing and is marked in the call log.",
       "privacy": "Keep EUR amounts out of my AI prompts",
@@ -187,11 +191,15 @@
       "privacyTitle": "AI privacy",
       "privacyDescription": "What your own AI requests may carry.",
       "anthropicBase": "Anthropic endpoint",
-      "anthropicBaseHint": "For a proxy or a private gateway; the default is https://api.anthropic.com.",
+      "removeKeyAnthropic": "Remove the saved Anthropic key",
+      "removeKeyOpenai": "Remove the saved OpenAI key",
+      "statusFailed": "The AI status could not be read; try again after correcting the settings.",
+      "anthropicBaseHint": "For a proxy or a private gateway; the default is https://api.anthropic.com. It needs https unless it is on this machine or a private network.",
       "webSearch": "Allow web search in the ask box",
       "webSearchHint": "Off by default. Each question opts in once more, and the pages used are listed with the answer.",
       "webSearchUnavailable": "The configured model offers no web search.",
-      "webSearchNotice": "Web search preference updated."
+      "webSearchNotice": "Web search preference updated.",
+      "endpointRefused": "The stored AI endpoint cannot be used: it needs https unless it is local, and it must not carry a user name or password. Correct it below."
     }
   },
   "portfolio": {
@@ -609,9 +617,12 @@
     "opinion": "Opinion, not financial advice.",
     "agents": {
       "title": "Connected agents",
-      "hint": "An MCP client such as Claude Desktop reaches Saffron's read-only tools with a token from this list. Each call is logged.",
+      "hint": "An MCP client such as Claude Desktop reaches Saffron's tools with a token from this list. A read token reads; a write token can also add transactions and enter prices. Each call is logged.",
       "name": "Token name",
       "namePlaceholder": "My agent",
+      "allowChanges": "Allow changes",
+      "scopeRead": "Read-only",
+      "scopeWrite": "Can change the book",
       "create": "Create a token",
       "secretTitle": "Copy the token now",
       "secretHint": "It is shown once; Saffron keeps only its hash.",
@@ -626,6 +637,69 @@
       "revoked": "{{name}} is revoked; its agent can no longer call Saffron.",
       "none": "No token yet. Create one and point your MCP client at /mcp.",
       "copyFailed": "The browser refused the clipboard; select the token and copy it by hand."
+    }
+  },
+  "tax": {
+    "title": "Tax estimate",
+    "subtitle": "Capital income from {{name}}'s book, in {{currency}}",
+    "subtitleEmpty": "The year's capital income from a portfolio's book",
+    "year": "Year {{year}}",
+    "yearPrev": "Previous year",
+    "yearNext": "Next year",
+    "otherIncome": "Other capital income",
+    "otherIncomeHint": "Interest, rent, or other capital income outside this book; leave empty when there is none.",
+    "otherIncomeInvalid": "Enter a non-negative amount, for example 1500 or 1500.50.",
+    "summary": "Summary",
+    "summaryDescription": "30% on the first 30,000 euro of capital income, 34% above it.",
+    "due": "To pay or refund",
+    "tax": "Tax",
+    "withheld": "Withheld",
+    "taxable": "Taxable capital income",
+    "gains": "Gains",
+    "carryIn": "Losses carried in",
+    "used": "Losses used",
+    "carryOut": "Losses carried forward",
+    "sales": "Sales",
+    "salesRule": "Each sale takes the actual cost or the deemed acquisition cost, 20% of the sale price under ten years and 40% from ten, whichever deducts more.",
+    "dividends": "Dividends and distributions",
+    "dividendsRule": "A Finnish listed dividend is 85% taxable with 25.5% withheld; a fund or ETF distribution is taxable in full.",
+    "ost": "Equity savings account",
+    "ostRule": "Only the profit share of a withdrawal or a close is taxable.",
+    "notices": "What the estimate could not include",
+    "appliedHint": "What the year counts after the 1,000 euro small-disposal tests",
+    "scrollable": "{{name}}, scrollable",
+    "empty": "Nothing in the book for this year.",
+    "columns": {
+      "date": "Date",
+      "instrument": "Instrument",
+      "gross": "Sale price",
+      "cost": "Actual cost",
+      "deemed": "Deemed cost",
+      "gain": "Gain",
+      "rule": "Rule",
+      "applied": "Counted",
+      "taxable": "Taxable",
+      "withheld": "Withheld",
+      "source": "Source",
+      "kind": "Event",
+      "amount": "Amount",
+      "value": "Fair value",
+      "fee": "Fee"
+    },
+    "rules": {
+      "actual": "actual cost",
+      "deemed": "deemed cost",
+      "mixed": "mixed"
+    },
+    "sources": {
+      "finnish_listed": "Finnish listed",
+      "foreign_listed": "Foreign listed",
+      "fund": "Fund"
+    },
+    "kinds": {
+      "deposit": "Deposit",
+      "withdrawal": "Withdrawal",
+      "close": "Close"
     }
   },
   "discover": {

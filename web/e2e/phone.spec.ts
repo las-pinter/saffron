@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test'
 import { expectNoHorizontalScroll, expectNoSeriousViolations, signedIn, stubApi } from './support'
 import { ALPHA_IN_UNIVERSE, discoverStubs, universeStubs } from './discoverFixtures'
+import { PORTFOLIO, TAX } from './taxFixtures'
 
 // 390 × 844 is the phone the design guide names.
 test.use({ viewport: { width: 390, height: 844 } })
 
-const SIGNED_IN_PAGES = ['/', '/holdings', '/discover', '/ai', '/settings'] as const
+const SIGNED_IN_PAGES = ['/', '/holdings', '/tax', '/discover', '/ai', '/settings'] as const
 
 for (const path of SIGNED_IN_PAGES) {
   test(`${path} does not scroll sideways at 390 px`, async ({ page }) => {
@@ -45,6 +46,18 @@ test('the portfolio menu does not scroll sideways at 390 px', async ({ page }) =
   await page.goto('/holdings')
   await page.locator('summary', { hasText: 'Household' }).click()
   await expect(page.getByRole('button', { name: /Household/ })).toBeVisible()
+
+  await expectNoHorizontalScroll(page)
+})
+
+test('the populated tax page does not scroll sideways at 390 px', async ({ page }) => {
+  await stubApi(page, {
+    ...signedIn(),
+    '/portfolios': { body: [PORTFOLIO] },
+    '/portfolios/9/tax': { body: TAX },
+  })
+  await page.goto('/tax')
+  await expect(page.getByRole('region', { name: 'Sales', exact: true })).toBeVisible()
 
   await expectNoHorizontalScroll(page)
 })
@@ -150,6 +163,7 @@ test('the populated AI desk does not scroll sideways at 390 px', async ({ page }
         privacy: false,
         web_search: false,
         web_search_available: true,
+        endpoint_error: null,
       },
     },
   })

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use axum::{
     Router,
     extract::State,
-    http::{Method, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::IntoResponse,
     routing::post,
 };
@@ -158,6 +158,33 @@ async fn two_rounds(State(seen): State<Seen>, body: String) -> impl IntoResponse
             "usage": { "input_tokens": 30, "output_tokens": 10 },
         })
     }
+    .to_string();
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        reply,
+    )
+}
+
+/// An Anthropic mock that records the API version header of the call.
+async fn versioned(
+    State(seen): State<Seen>,
+    headers: HeaderMap,
+    _body: String,
+) -> impl IntoResponse {
+    let version = headers
+        .get("anthropic-version")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("<none>")
+        .to_owned();
+    seen.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(version);
+    let reply = json!({
+        "model": "claude-sonnet-5-5",
+        "content": [{ "type": "text", "text": "Nokia is held." }],
+        "usage": { "input_tokens": 20, "output_tokens": 10 },
+    })
     .to_string();
     (
         StatusCode::OK,
@@ -374,17 +401,74 @@ async fn a_paused_search_still_costs_its_fee() {
     );
 }
 
-#[tokio::test]
-async fn an_older_model_reports_no_search() {
-    let f = fixture!(anthropic_reply, "claude-3-haiku-20240307");
+/// An Anthropic mock that refuses the search tool, as a model without one does.
+async fn refuses_search(State(seen): State<Seen>, body: String) -> impl IntoResponse {
+    let asked: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    let searched = asked["tools"].as_array().is_some_and(|tools| {
+        tools
+            .iter()
+            .any(|tool| tool["type"] == "web_search_20260209")
+    });
+    seen.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(body);
+    if searched {
+        let refusal = json!({
+            "type": "error",
+            "error": {
+                "type": "invalid_request_error",
+                "message": "tools.1.web_search_20260209: unsupported tool type for this model",
+            },
+        })
+        .to_string();
+        return (
+            StatusCode::BAD_REQUEST,
+            [(header::CONTENT_TYPE, "application/json")],
+            refusal,
+        );
+    }
+    let reply = json!({
+        "model": "claude-3-haiku-20240307",
+        "content": [{ "type": "text", "text": "Nokia is held." }],
+        "usage": { "input_tokens": 20, "output_tokens": 10 },
+    })
+    .to_string();
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        reply,
+    )
+}
 
+#[tokio::test]
+async fn a_model_that_refuses_the_search_tool_says_so() {
+    let f = fixture!(refuses_search, "claude-3-haiku-20240307");
+
+    // Capability is the wire format's: the model decides when it answers.
     let status = f.app.get("/api/ai/status").cookie(&f.cookie).send().await;
-    assert_eq!(status.json()["web_search_available"], json!(false));
+    assert_eq!(status.json()["web_search_available"], json!(true));
 
     set_search(&f, true).await;
     let refused = ask(&f, true).await;
-    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        refused.status,
+        StatusCode::BAD_REQUEST,
+        "{:?}",
+        refused.json()
+    );
     assert_eq!(refused.json()["error"], "search_unavailable");
+
+    // A question that does not search still reaches the model.
+    let plain = ask(&f, false).await;
+    assert_eq!(plain.status, StatusCode::OK, "{:?}", plain.json());
+
+    let failures: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ai_calls WHERE status = 'error' AND error_code = 'search_unavailable'",
+    )
+    .fetch_one(&f.app.state.pool)
+    .await
+    .expect("the call log");
+    assert_eq!(failures, 1, "the refused search is logged");
 }
 
 #[tokio::test]
@@ -487,4 +571,19 @@ async fn a_searched_question_keeps_its_pages_across_the_rounds() {
             && detail.contains("https://example.com/second"),
         "the audit names the pages: {detail}"
     );
+}
+
+#[tokio::test]
+async fn the_anthropic_call_names_the_current_api_version() {
+    let f = fixture!(versioned);
+
+    let reply = ask(&f, false).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+
+    let versions = f
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(versions, vec!["2026-10-21".to_owned()]);
 }

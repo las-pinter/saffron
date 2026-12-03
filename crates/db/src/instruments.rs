@@ -268,6 +268,16 @@ pub async fn id_by_listing(
     .await
 }
 
+/// Every instrument's ISIN, by id; `None` when it has none.
+pub async fn isins(
+    pool: &SqlitePool,
+) -> Result<std::collections::HashMap<i64, Option<String>>, sqlx::Error> {
+    let rows: Vec<(i64, Option<String>)> = sqlx::query_as("SELECT id, isin FROM instruments")
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.into_iter().collect())
+}
+
 /// The instrument with ISIN `isin` (upper case).
 pub async fn id_by_isin(pool: &SqlitePool, isin: &str) -> Result<Option<i64>, sqlx::Error> {
     sqlx::query_scalar("SELECT id FROM instruments WHERE isin = ?")

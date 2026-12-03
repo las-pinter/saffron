@@ -6,6 +6,8 @@
 //! mode on, which keeps EUR amounts out of that user's prompts.
 
 mod call;
+pub mod endpoint;
+pub mod settings;
 
 pub use call::{Call, complete, note_unreadable};
 pub use saffron_ai::prompt::HoldingLine;
@@ -20,7 +22,7 @@ use axum::{
 use jiff::Timestamp;
 use rust_decimal::Decimal;
 use saffron_ai::{Config, Kind, pricing::Price};
-use saffron_db::{ai_calls, audit, settings, time, user_settings};
+use saffron_db::{ai_calls, audit, settings as stored, time, user_settings};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -88,10 +90,11 @@ pub async fn config(state: &AppState) -> ApiResult<Option<Config>> {
             };
             Config {
                 kind,
-                base: Url::parse(&text_or(state, ANTHROPIC_BASE_SETTING, ANTHROPIC_BASE).await?)
-                    .map_err(|error| {
-                        ApiError::internal(format!("the Anthropic endpoint is unusable: {error}"))
-                    })?,
+                // Checked on every read: a base stored by an older build must
+                // not keep sending the key over plain http.
+                base: endpoint::url(
+                    &text_or(state, ANTHROPIC_BASE_SETTING, ANTHROPIC_BASE).await?,
+                )?,
                 model: text_or(state, ANTHROPIC_MODEL, DEFAULT_ANTHROPIC_MODEL).await?,
                 key: Some(key),
             }
@@ -103,7 +106,7 @@ pub async fn config(state: &AppState) -> ApiResult<Option<Config>> {
             }
             Config {
                 kind,
-                base: endpoint(state).await?,
+                base: openai_endpoint(state).await?,
                 model,
                 key: open_key(state, OPENAI_KEY, OPENAI_KEY_PURPOSE).await?,
             }
@@ -141,11 +144,13 @@ pub async fn privacy(state: &AppState, user_id: i64) -> ApiResult<bool> {
         == Some("on"))
 }
 
-/// Whether `config` offers the web-search tool: its wire format must have one,
-/// and its model must be a family that accepts the current tool type.
+/// Whether `config` offers the web-search tool. Only the wire format decides:
+/// Anthropic takes the tool and answers whether the chosen model accepts it, so
+/// a new model or a proxy alias needs no code change here. A model that refuses
+/// it answers `search_unavailable` when a question asks for a search.
 #[must_use]
 pub fn search_capable(config: &Config) -> bool {
-    config.kind.supports_web_search() && saffron_ai::provider::web_search_capable(&config.model)
+    config.kind.supports_web_search()
 }
 
 /// Whether `user_id` allows the provider's web search in the ask box.
@@ -159,14 +164,18 @@ pub async fn web_search(state: &AppState, user_id: i64) -> ApiResult<bool> {
 /// The holdings block of a prompt, in `user_id`'s privacy form.
 pub async fn portfolio_context(
     state: &AppState,
-    user_id: i64,
+    user_id: Option<i64>,
     lines: &[HoldingLine],
     currency: &str,
 ) -> ApiResult<String> {
+    // A scheduled job has no user to keep a setting for, so it keeps the real
+    // amounts, like the digest does.
+    let privacy = match user_id {
+        Some(user_id) => privacy(state, user_id).await?,
+        None => false,
+    };
     Ok(saffron_ai::prompt::portfolio_summary(
-        lines,
-        privacy(state, user_id).await?,
-        currency,
+        lines, privacy, currency,
     ))
 }
 
@@ -181,12 +190,12 @@ pub async fn prune(state: &AppState, now: Timestamp) -> ApiResult<u64> {
         .to_zoned_datetime(state.timezone.clone())
         .date()
         .to_string();
-    if settings::get(&state.pool, PRUNED_ON).await?.as_deref() == Some(day.as_str()) {
+    if stored::get(&state.pool, PRUNED_ON).await?.as_deref() == Some(day.as_str()) {
         return Ok(0);
     }
     let before = time::to_text(now - jiff::SignedDuration::from_hours(KEEP_DAYS * 24));
     let gone = ai_calls::prune(&state.pool, &before).await?;
-    settings::set(&state.pool, PRUNED_ON, &day).await?;
+    stored::set(&state.pool, PRUNED_ON, &day).await?;
     Ok(gone)
 }
 
@@ -208,16 +217,19 @@ pub fn spawn(state: AppState) {
 
 /// The first day of the month `now` falls in, in the installation's zone.
 fn month_start(state: &AppState, now: Timestamp) -> ApiResult<Timestamp> {
+    month_start_in(&state.timezone, now)
+}
+
+/// The first instant of `now`'s month in `zone`, which is the installation's.
+fn month_start_in(zone: &jiff::tz::TimeZone, now: Timestamp) -> ApiResult<Timestamp> {
     let first = now
-        .to_zoned_datetime(state.timezone.clone())
+        .to_zoned_datetime(zone.clone())
         .date()
         .with()
         .day(1)
         .build()
         .map_err(|error| ApiError::internal(format!("cannot find the month start: {error}")))?;
-    state
-        .timezone
-        .to_timestamp(first.at(0, 0, 0, 0))
+    zone.to_timestamp(first.at(0, 0, 0, 0))
         .map_err(|error| ApiError::internal(format!("cannot place the month start: {error}")))
 }
 
@@ -253,6 +265,10 @@ pub struct StatusView {
     pub web_search: bool,
     /// Whether the configured provider offers web search at all.
     pub web_search_available: bool,
+    /// Why the stored endpoint cannot be used, when it cannot: `insecure_url`
+    /// or `invalid_url`. Reported here rather than as a refusal, because the
+    /// settings form that repairs the endpoint reads this view.
+    pub endpoint_error: Option<String>,
 }
 
 /// `GET /api/ai/status`
@@ -261,7 +277,15 @@ pub async fn status(
     CurrentUser(session): CurrentUser,
 ) -> ApiResult<Json<StatusView>> {
     let now = state.clock.now();
-    let configured = config(&state).await?;
+    let mut endpoint_error = None;
+    let configured = match config(&state).await {
+        Ok(config) => config,
+        Err(error) if is_endpoint_error(&error) => {
+            endpoint_error = Some(error.code().to_owned());
+            None
+        }
+        Err(error) => return Err(error),
+    };
     let provider = text_or(&state, PROVIDER, DEFAULT_PROVIDER).await?;
     let model = match &configured {
         Some(config) => config.model.clone(),
@@ -279,7 +303,14 @@ pub async fn status(
         privacy: privacy(&state, session.user.id).await?,
         web_search: web_search(&state, session.user.id).await?,
         web_search_available: configured.as_ref().is_some_and(search_capable),
+        endpoint_error,
     }))
+}
+
+/// Whether `error` is the stored endpoint refusing to be used. The ask box and
+/// the jobs keep it an error; the status view reports it so it can be repaired.
+fn is_endpoint_error(error: &ApiError) -> bool {
+    matches!(error.code(), "insecure_url" | "invalid_url")
 }
 
 /// Body of `PATCH /api/ai/privacy`, and its answer.
@@ -422,7 +453,7 @@ impl From<ai_calls::Call> for CallView {
 
 /// The stored text of `key`, or `fallback`.
 pub(crate) async fn text_or(state: &AppState, key: &str, fallback: &str) -> ApiResult<String> {
-    Ok(settings::get(&state.pool, key)
+    Ok(stored::get(&state.pool, key)
         .await?
         .filter(|text| !text.is_empty())
         .unwrap_or_else(|| fallback.to_owned()))
@@ -430,7 +461,7 @@ pub(crate) async fn text_or(state: &AppState, key: &str, fallback: &str) -> ApiR
 
 /// The sealed key stored under `key`, opened.
 async fn open_key(state: &AppState, key: &str, purpose: &str) -> ApiResult<Option<String>> {
-    let Some(sealed) = settings::get(&state.pool, key).await? else {
+    let Some(sealed) = stored::get(&state.pool, key).await? else {
         return Ok(None);
     };
     let opened = state
@@ -443,14 +474,32 @@ async fn open_key(state: &AppState, key: &str, purpose: &str) -> ApiResult<Optio
 }
 
 /// The stored OpenAI-compatible endpoint root, or the default.
-async fn endpoint(state: &AppState) -> ApiResult<Url> {
-    let text = text_or(state, OPENAI_BASE, DEFAULT_OPENAI_BASE).await?;
-    Url::parse(&text)
-        .map_err(|error| ApiError::internal(format!("stored AI URL is unusable: {error}")))
+async fn openai_endpoint(state: &AppState) -> ApiResult<Url> {
+    endpoint::url(&text_or(state, OPENAI_BASE, DEFAULT_OPENAI_BASE).await?)
 }
 
 /// Whether `key` names a provider.
 #[must_use]
 pub fn known_provider(key: &str) -> bool {
     Kind::parse(key).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::tz::TimeZone;
+
+    use super::*;
+
+    #[test]
+    fn the_month_starts_in_the_installation_zone() {
+        let zone = TimeZone::get("Europe/Helsinki").expect("a zone");
+        // 2026-11-30T23:30Z is 01:30 on 1 December in Helsinki but still
+        // November in UTC: the local month began at 2026-11-30T22:00Z, and a
+        // boundary read in UTC would answer a month earlier.
+        let now: Timestamp = "2026-11-30T23:30:00Z".parse().expect("timestamp");
+
+        let start = month_start_in(&zone, now).expect("the start");
+        let expected: Timestamp = "2026-11-30T22:00:00Z".parse().expect("timestamp");
+        assert_eq!(start, expected);
+    }
 }

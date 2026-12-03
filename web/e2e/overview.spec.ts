@@ -190,8 +190,9 @@ const PRICES = [
   { date: '2026-11-25', close: '60', currency: 'EUR', source: 'test' },
 ]
 
-test('every overview figure equals the API value', async ({ page }) => {
-  await stubApi(page, {
+/** The API of the filled fixture portfolio. */
+function overviewStubs() {
+  return {
     ...signedIn(),
     '/portfolios': { body: [PORTFOLIO] },
     '/portfolios/9/performance': { body: PERFORMANCE },
@@ -201,7 +202,26 @@ test('every overview figure equals the API value', async ({ page }) => {
     '/portfolios/9/transactions': { body: [BUY, DIVIDEND] },
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: PRICES },
-  })
+  }
+}
+
+test('the filled overview has no serious violations in the light theme', async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem('saffron.theme', 'light'))
+  await stubApi(page, overviewStubs())
+  await page.goto('/')
+
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expectNoSeriousViolations(page)
+
+  // The holding detail is a page of its own and is checked in this theme too.
+  await page.getByRole('region', { name: 'Holdings' }).getByRole('link', { name: 'Nokia' }).click()
+  await expect(page.getByRole('heading', { name: 'Nokia' })).toBeVisible()
+  await expectNoSeriousViolations(page)
+})
+
+test('every overview figure equals the API value', async ({ page }) => {
+  await stubApi(page, overviewStubs())
   await page.goto('/')
 
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()

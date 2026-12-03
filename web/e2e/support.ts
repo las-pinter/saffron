@@ -65,6 +65,7 @@ export function signedIn(overrides: Partial<UserView> = {}): Record<string, Stub
         ai: {
           provider: 'anthropic',
           anthropic_model: 'claude-sonnet-5-5',
+          anthropic_base: 'https://api.anthropic.com',
           anthropic_key_set: false,
           openai_base: 'https://api.openai.com/v1',
           openai_model: '',
@@ -84,6 +85,7 @@ export function signedIn(overrides: Partial<UserView> = {}): Record<string, Stub
         privacy: false,
         web_search: false,
         web_search_available: true,
+        endpoint_error: null,
       },
     },
     '/portfolios': { body: [] },

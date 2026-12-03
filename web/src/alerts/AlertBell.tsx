@@ -8,7 +8,9 @@ import { api } from '@/lib/api'
 import { alertLine, firedAt, PORTFOLIO_KINDS, type AlertView } from '@/lib/alerts'
 import type { Portfolio } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
+import { useLatestRead } from '@/lib/latestRead'
 import { usePortfolio } from '@/portfolio/context'
+import { publishChange, publishUnread, useUnreadCount } from './unread'
 import { RuleList } from './RuleList'
 
 /** The newest alerts the panel lists. */
@@ -41,33 +43,44 @@ export function AlertBell() {
 function BellPanel({ portfolio }: { portfolio: Portfolio }) {
   const { t } = useTranslation()
   const messageOf = useErrorMessage()
-  const [count, setCount] = useState(0)
   const [alerts, setAlerts] = useState<AlertView[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const base = `/portfolios/${portfolio.id}`
+  const count = useUnreadCount(portfolio.id)
+  // The newest read owns the panel, so a slow older answer cannot undo a
+  // mark-read that started after it.
+  const read = useLatestRead()
+
+  const show = useCallback(
+    (data: BellData) => {
+      publishUnread(portfolio.id, data.count)
+      setAlerts(data.alerts)
+    },
+    [portfolio.id],
+  )
 
   const refresh = useCallback(async () => {
+    const mine = read.start()
     const data = await readBell(base)
-    setCount(data.count)
-    setAlerts(data.alerts)
-  }, [base])
+    if (read.isLatest(mine)) show(data)
+  }, [base, read, show])
 
   useEffect(() => {
     let live = true
+    const mine = read.start()
     readBell(base)
       .then((data) => {
-        if (!live) return
-        setCount(data.count)
-        setAlerts(data.alerts)
+        if (live && read.isLatest(mine)) show(data)
       })
       .catch((failure: unknown) => {
-        if (live) setError(messageOf(failure))
+        if (live && read.isLatest(mine)) setError(messageOf(failure))
       })
     return () => {
       live = false
+      read.start()
     }
-  }, [base, messageOf])
+  }, [base, messageOf, read, show])
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -75,6 +88,7 @@ function BellPanel({ portfolio }: { portfolio: Portfolio }) {
     try {
       await action()
       await refresh()
+      publishChange(portfolio.id)
     } catch (failure) {
       setError(messageOf(failure))
     } finally {
@@ -105,7 +119,7 @@ function BellPanel({ portfolio }: { portfolio: Portfolio }) {
       >
         <Bell size={19} aria-hidden="true" />
         {count > 0 ? (
-          <span className="rounded-full bg-sf-crimson px-1.5 text-xs font-semibold text-foreground">
+          <span className="rounded-full bg-sf-crimson px-1.5 text-xs font-semibold text-sf-on-crimson">
             {count}
           </span>
         ) : null}
@@ -125,11 +139,11 @@ function BellPanel({ portfolio }: { portfolio: Portfolio }) {
           ) : null}
         </div>
         {error ? <ErrorText>{error}</ErrorText> : null}
-        {alerts === null ? (
+        {alerts === null && error === null ? (
           <p role="status" className="mt-3 text-sm text-sf-text-muted">
             {t('alerts.loading')}
           </p>
-        ) : alerts.length === 0 ? (
+        ) : alerts === null ? null : alerts.length === 0 ? (
           <p className="mt-3 text-sm text-sf-text-muted">{t('alerts.empty')}</p>
         ) : (
           <ul className="mt-3 max-h-80 space-y-2 overflow-y-auto">

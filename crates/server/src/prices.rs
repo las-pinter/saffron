@@ -11,6 +11,7 @@ use saffron_db::{
     audit,
     instruments::{self, Instrument},
     prices::{self, MANUAL, Price},
+    users::User,
 };
 use serde::{Deserialize, Serialize};
 
@@ -67,7 +68,8 @@ pub struct HistoryQuery {
 /// Body of `PUT /api/instruments/{id}/prices/{date}`.
 #[derive(Debug, Deserialize)]
 pub struct ManualPrice {
-    close: String,
+    /// The close or NAV of the day, as decimal text.
+    pub close: String,
 }
 
 /// The time zone an instrument trades in: its primary listing's, else the
@@ -154,9 +156,23 @@ pub async fn enter(
     PathParam((id, date)): PathParam<(i64, String)>,
     JsonBody(body): JsonBody<ManualPrice>,
 ) -> ApiResult<Json<PriceView>> {
-    let instrument = existing(&state, id).await?;
-    let date = parse_date(&date)?;
-    if date > today(&state) {
+    Ok(Json(
+        enter_in(&state, &session.user, id, &date, body).await?,
+    ))
+}
+
+/// Enters `body` for `instrument_id` on `date` for `user`; the route and the MCP
+/// write tool share it.
+pub async fn enter_in(
+    state: &AppState,
+    user: &User,
+    instrument_id: i64,
+    date: &str,
+    body: ManualPrice,
+) -> ApiResult<PriceView> {
+    let instrument = existing(state, instrument_id).await?;
+    let date = parse_date(date)?;
+    if date > today(state) {
         return Err(ApiError::bad_request(
             "future_date",
             "a price cannot be entered for a day that has not come",
@@ -179,20 +195,20 @@ pub async fn enter(
     })
     .to_string();
     let entry = audit::Entry {
-        user_id: Some(session.user.id),
+        user_id: Some(user.id),
         action: "price.manual",
         target: Some(&instrument.name),
         detail: Some(&detail),
     };
-    record_audit(&state, entry).await;
+    record_audit(state, entry).await;
     for written in prices::history(&state.pool, instrument.id, date).await? {
         if written.date == date {
-            return Ok(Json(day_view(
+            return Ok(day_view(
                 &instrument,
                 &written,
                 state.clock.now(),
-                &trading_timezone(&state, &instrument),
-            )));
+                &trading_timezone(state, &instrument),
+            ));
         }
     }
     Err(ApiError::internal("an entered price cannot be read back"))

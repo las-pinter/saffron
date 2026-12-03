@@ -13,6 +13,17 @@ use serde::Deserialize;
 /// What one provider-run web search costs, in EUR: about USD 10 per 1000 searches.
 pub const SEARCH_FEE_EUR: &str = "0.01";
 
+/// The search fee as a decimal. The constant is a literal above, so a value it
+/// cannot parse is a build mistake, not a runtime condition.
+///
+/// # Panics
+///
+/// Never in release: the constant is a valid decimal, and a test pins it.
+#[must_use]
+pub fn search_fee() -> Decimal {
+    Decimal::from_str(SEARCH_FEE_EUR).expect("the search fee is a decimal")
+}
+
 /// A model's price in EUR per million tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Price {
@@ -24,8 +35,9 @@ pub struct Price {
 
 /// The built-in catalogue: model, input price, output price, in EUR per million
 /// tokens at about 0.92 EUR per USD. The Anthropic list prices are $4/$20
-/// (Opus 5.5), $2/$10 (Sonnet 5.5), and $0.10/$0.50 (Haiku 5.5); an
-/// administrator overrides any row.
+/// (Opus 5.5), $2/$10 (Sonnet 5.5), and $0.10/$0.50 (Haiku 5.5); the `OpenAI` rows
+/// follow $2/$8 (`gpt-4.1`) and $0.15/$0.60 (`gpt-4o-mini`). An administrator
+/// overrides any row.
 pub const BUILT_IN: &[(&str, &str, &str)] = &[
     ("claude-opus-5-5", "3.67", "18.33"),
     ("claude-sonnet-5-5", "1.83", "9.17"),
@@ -110,6 +122,11 @@ fn decimal(text: &str) -> Decimal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_search_fee_is_a_decimal() {
+        assert_eq!(search_fee(), Decimal::new(1, 2));
+    }
 
     #[test]
     fn a_known_model_costs_its_tokens() {

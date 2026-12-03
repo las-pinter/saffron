@@ -1,16 +1,18 @@
 import { useRef } from 'react'
 import { NavLink, Outlet } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { Compass, House, Sparkles, Wallet } from 'lucide-react'
+import { Compass, House, ReceiptText, Sparkles, Wallet } from 'lucide-react'
 import { useAuth } from '@/auth/context'
 import { AlertBell } from '@/alerts/AlertBell'
 import { Logo } from '@/components/Logo'
 import { PortfolioProvider } from '@/portfolio/PortfolioProvider'
 import { PortfolioSwitcher } from '@/portfolio/PortfolioSwitcher'
+import { useTheme } from '@/theme/theme'
 
 const NAV_ITEMS = [
   { to: '/', key: 'nav.overview', icon: House },
   { to: '/holdings', key: 'nav.holdings', icon: Wallet },
+  { to: '/tax', key: 'nav.tax', icon: ReceiptText },
   { to: '/discover', key: 'nav.discover', icon: Compass },
   { to: '/ai', key: 'nav.aiDesk', icon: Sparkles },
 ] as const
@@ -44,10 +46,11 @@ function NavLinks({ place }: { place: 'header' | 'tabs' }) {
   ))
 }
 
-/** The account menu holds the signed-in name, Settings, and Sign out. */
+/** The account menu holds the signed-in name, Settings, the theme, and Sign out. */
 function AccountMenu() {
   const { t } = useTranslation()
   const { user, signOut } = useAuth()
+  const { theme, setTheme } = useTheme()
   const menu = useRef<HTMLDetailsElement>(null)
 
   if (!user) return null
@@ -77,6 +80,18 @@ function AccountMenu() {
         >
           {t('account.settings')}
         </NavLink>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={theme === 'light'}
+          className="flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-foreground hover:bg-sf-accent-soft"
+          onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+        >
+          <span>{t('account.lightTheme')}</span>
+          <span aria-hidden="true" className="text-xs text-sf-text-muted">
+            {theme === 'light' ? t('account.on') : t('account.off')}
+          </span>
+        </button>
         <button
           type="button"
           className="min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm text-foreground hover:bg-sf-accent-soft"
@@ -132,7 +147,7 @@ function Shell() {
         aria-label={t('nav.phone')}
         className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-sf-surface px-2 pb-[env(safe-area-inset-bottom)] sm:hidden"
       >
-        <div className="grid grid-cols-4 gap-1 py-1">
+        <div className="grid grid-cols-5 gap-1 py-1">
           <NavLinks place="tabs" />
         </div>
       </nav>
