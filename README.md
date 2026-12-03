@@ -14,7 +14,8 @@ nothing country-specific is hard-coded: currencies, exchanges, and data
 providers are configuration.
 
 > **Status:** v1.1.0 — the light theme, MCP write tools, the Finnish tax suite,
-> chart readouts, and on-demand refreshes. See [CHANGELOG.md](CHANGELOG.md).
+> chart readouts, and on-demand refreshes. See the
+> [release notes](https://github.com/las-pinter/saffron/releases).
 > Saffron never places orders and is not financial advice.
 
 ## Contents
