@@ -36,6 +36,10 @@ pub struct TaxQuery {
 pub struct TaxView {
     /// The tax year.
     pub year: i32,
+    /// The first year whose rules the estimate applies.
+    pub rules_year: i32,
+    /// The last year the estimate accepts.
+    pub last_year: i32,
     /// The ISO 4217 currency the figures are in.
     pub currency: String,
     /// The other capital income the caller named.
@@ -81,6 +85,8 @@ pub struct SaleView {
     pub date: String,
     /// What the sale was worth before its fee.
     pub gross: String,
+    /// The fee the sale was charged.
+    pub fee: String,
     /// The actual cost of the units sold.
     pub actual_cost: String,
     /// The deemed acquisition cost of the units sold.
@@ -163,18 +169,19 @@ async fn report_view(
         Some(text) => text
             .parse::<i32>()
             .ok()
-            .filter(|year| (build::RULES_YEAR..=2100).contains(year))
+            .filter(|year| (build::RULES_YEAR..=build::LAST_YEAR).contains(year))
             .ok_or_else(|| {
                 ApiError::bad_request(
                     "invalid_year",
                     format!(
-                        "the estimate applies the {} rules; the year must be {} through 2100",
+                        "the estimate applies the {} rules; the year must be {} through {}",
                         build::RULES_YEAR,
-                        build::RULES_YEAR
+                        build::RULES_YEAR,
+                        build::LAST_YEAR
                     ),
                 )
             })?,
-        None => i32::from(today.year()).max(build::RULES_YEAR),
+        None => i32::from(today.year()).clamp(build::RULES_YEAR, build::LAST_YEAR),
     };
     let other = match other_text {
         Some(text) => decimal::from_text(text)
@@ -188,9 +195,16 @@ async fn report_view(
             })?,
         None => Decimal::ZERO,
     };
+    let cut = jiff::civil::Date::new(
+        i16::try_from(year)
+            .map_err(|_| ApiError::bad_request("invalid_year", "the year is out of range"))?,
+        12,
+        31,
+    )
+    .map_err(|error| ApiError::internal(format!("the tax year is not a date: {error}")))?;
     let stored = transactions::list(&state.pool, portfolio.id).await?;
     let accounts = accounts::list(&state.pool, portfolio.id).await?;
-    let loaded = build::load(state, stored, accounts, today).await?;
+    let loaded = build::load(state, stored, accounts, cut.min(today)).await?;
     let names: BTreeMap<i64, String> = loaded
         .summaries
         .iter()
@@ -212,7 +226,11 @@ async fn report_view(
     })
     .await
     .map_err(|error| ApiError::internal(format!("the estimate did not finish: {error}")))??;
-    Ok(view(&report, build::TAX_CURRENCY, &input.notices, &names))
+    let mut notices = input.notices.clone();
+    if report.contribution_over_limit {
+        notices.push(build::contribution_notice());
+    }
+    Ok(view(&report, build::TAX_CURRENCY, &notices, &names))
 }
 
 /// The report as the API shows it.
@@ -224,6 +242,8 @@ fn view(
 ) -> TaxView {
     TaxView {
         year: report.year,
+        rules_year: build::RULES_YEAR,
+        last_year: build::LAST_YEAR,
         currency: currency.to_owned(),
         other_capital_income: decimal::to_text(report.other_capital_income),
         sales: report
@@ -235,6 +255,7 @@ fn view(
                 instrument: names.get(&sale.instrument_id).cloned(),
                 date: sale.date.to_string(),
                 gross: decimal::to_text(sale.gross),
+                fee: decimal::to_text(sale.fee),
                 actual_cost: decimal::to_text(sale.actual_cost),
                 deemed_cost: decimal::to_text(sale.deemed_cost),
                 gain: decimal::to_text(sale.gain),

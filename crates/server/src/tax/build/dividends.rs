@@ -8,27 +8,25 @@ use saffron_core::{
     instrument::InstrumentKind,
     tax::{self, DividendSource},
 };
-use saffron_db::{accounts, instruments, transactions};
+use saffron_db::{instruments, transactions};
 
-use super::{
-    is_taxed_kind,
-    market::{Rates, missing_rate},
-    row_rate,
-};
+use super::{Convert, is_taxed_kind, market::missing_rate, row_rate};
 use crate::error::{ApiError, ApiResult};
 
 /// The dividends and distributions in euro, each classified by its instrument.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn dividends_of(
     stored: &[&transactions::Transaction],
-    by_account: &BTreeMap<i64, &accounts::Account>,
     summaries: &BTreeMap<i64, instruments::Summary>,
-    kinds: &BTreeMap<i64, InstrumentKind>,
     isins: &HashMap<i64, Option<String>>,
-    rates: &Rates,
-    base: &str,
-    year: i32,
+    convert: &Convert<'_>,
 ) -> ApiResult<(Vec<tax::Dividend>, usize)> {
+    let Convert {
+        by_account,
+        kinds,
+        rates,
+        base,
+        year,
+    } = convert;
     let mut dividends = Vec::new();
     let mut skipped = 0;
     for row in stored {
@@ -46,7 +44,7 @@ pub(super) fn dividends_of(
             continue;
         }
         if !is_taxed_kind(kind) {
-            if i32::from(row.date.year()) == year {
+            if i32::from(row.date.year()) == *year {
                 skipped += 1;
             }
             continue;

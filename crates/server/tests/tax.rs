@@ -79,6 +79,9 @@ async fn a_sale_reports_the_actual_cost_when_it_is_larger() {
     assert_eq!(sale["gain"], json!("1101"));
     assert_eq!(sale["rule"], json!("actual"));
     assert_eq!(sale["instrument"], json!("ACME"));
+    assert_eq!(sale["fee"], json!("12"));
+    assert_eq!(view["rules_year"], json!(2026));
+    assert_eq!(view["last_year"], json!(2100));
     assert_eq!(view["taxable_income"], json!("1101"));
     assert_eq!(view["tax"], json!("330.3"));
     assert_eq!(view["due"], json!("330.3"));
@@ -179,6 +182,14 @@ async fn an_equity_savings_withdrawal_taxes_the_profit_share() {
     assert_eq!(view["taxable_income"], json!("500"));
     assert_eq!(view["tax"], json!("150"));
     assert_eq!(view["due"], json!("0"));
+    // A listed share inside the account is what the rules allow.
+    let notices = view["notices"].as_array().expect("notices");
+    assert!(
+        notices.iter().all(|notice| !notice
+            .as_str()
+            .is_some_and(|text| text.contains("only listed shares"))),
+        "{view:?}"
+    );
 }
 
 #[tokio::test]
@@ -822,4 +833,155 @@ async fn a_close_without_a_price_is_refused() {
     let (status, view) = estimate(&f, "?year=2026").await;
     assert_eq!(status, StatusCode::CONFLICT, "{view:?}");
     assert_eq!(view["error"], json!("tax_needs_price"));
+}
+
+#[tokio::test]
+async fn equity_savings_limits_are_noticed_not_refused() {
+    let f = fixture().await;
+    let first = book_steps::account(
+        &f.app,
+        &f.cookie,
+        &f.portfolio,
+        json!({ "name": "First", "kind": "equity_savings" }),
+    )
+    .await;
+    let second = book_steps::account(
+        &f.app,
+        &f.cookie,
+        &f.portfolio,
+        json!({ "name": "Second", "kind": "equity_savings" }),
+    )
+    .await;
+    let fund = book_steps::instrument(&f.app, "OP-FUND", InstrumentKind::Fund, "EUR").await;
+    for body in [
+        json!({
+            "account_id": first, "kind": "deposit",
+            "date": "2026-01-05", "amount": "150000",
+        }),
+        json!({
+            "account_id": second, "instrument_id": fund, "kind": "buy",
+            "date": "2026-02-01", "quantity": "10", "price": "10",
+        }),
+    ] {
+        book_steps::record(&f.app, &f.cookie, &f.portfolio, body).await;
+    }
+    let (status, view) = estimate(&f, "?year=2026").await;
+    assert_eq!(status, StatusCode::OK, "{view:?}");
+    let notices = view["notices"].as_array().expect("notices");
+    for wanted in [
+        "one open equity savings account",
+        "only listed shares",
+        "100,000 euro contributed-cash",
+    ] {
+        assert!(
+            notices
+                .iter()
+                .any(|notice| notice.as_str().is_some_and(|text| text.contains(wanted))),
+            "{wanted} missing from {view:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_deposit_past_the_limit_is_noticed_even_after_a_withdrawal() {
+    let f = fixture().await;
+    let savings = book_steps::account(
+        &f.app,
+        &f.cookie,
+        &f.portfolio,
+        json!({ "name": "Savings", "kind": "equity_savings" }),
+    )
+    .await;
+    for body in [
+        json!({
+            "account_id": savings, "kind": "deposit",
+            "date": "2026-01-05", "amount": "120000",
+        }),
+        json!({
+            "account_id": savings, "kind": "withdrawal",
+            "date": "2026-06-01", "amount": "50000",
+        }),
+    ] {
+        book_steps::record(&f.app, &f.cookie, &f.portfolio, body).await;
+    }
+    let (status, view) = estimate(&f, "?year=2026").await;
+    assert_eq!(status, StatusCode::OK, "{view:?}");
+    let notices = view["notices"].as_array().expect("notices");
+    // The cap was crossed at the deposit; a later withdrawal does not undo it.
+    assert!(
+        notices.iter().any(|notice| notice
+            .as_str()
+            .is_some_and(|text| text.contains("contributed-cash"))),
+        "{view:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_principal_withdrawal_restores_the_equity_savings_room() {
+    let f = fixture().await;
+    let savings = book_steps::account(
+        &f.app,
+        &f.cookie,
+        &f.portfolio,
+        json!({ "name": "Savings", "kind": "equity_savings" }),
+    )
+    .await;
+    for body in [
+        json!({
+            "account_id": savings, "kind": "deposit",
+            "date": "2026-01-05", "amount": "80000",
+        }),
+        json!({
+            "account_id": savings, "kind": "withdrawal",
+            "date": "2026-06-01", "amount": "20000",
+        }),
+        json!({
+            "account_id": savings, "kind": "deposit",
+            "date": "2026-09-01", "amount": "40000",
+        }),
+    ] {
+        book_steps::record(&f.app, &f.cookie, &f.portfolio, body).await;
+    }
+    let (status, view) = estimate(&f, "?year=2026").await;
+    assert_eq!(status, StatusCode::OK, "{view:?}");
+    let notices = view["notices"].as_array().expect("notices");
+    // 80,000 less the 20,000 principal withdrawal, then 40,000, sits on the limit.
+    assert!(
+        notices.iter().all(|notice| !notice
+            .as_str()
+            .is_some_and(|text| text.contains("contributed-cash"))),
+        "{view:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_contribution_limit_crossed_in_an_earlier_year_is_noticed() {
+    let f = fixture().await;
+    let savings = book_steps::account(
+        &f.app,
+        &f.cookie,
+        &f.portfolio,
+        json!({ "name": "Savings", "kind": "equity_savings" }),
+    )
+    .await;
+    book_steps::record(
+        &f.app,
+        &f.cookie,
+        &f.portfolio,
+        json!({
+            "account_id": savings, "kind": "deposit",
+            "date": "2026-05-01", "amount": "120000",
+        }),
+    )
+    .await;
+    let (status, view) = estimate(&f, "?year=2027").await;
+    assert_eq!(status, StatusCode::OK, "{view:?}");
+    let notices = view["notices"].as_array().expect("notices");
+    // The limit is lifetime: 2026's deposit still warns in 2027's estimate.
+    assert!(
+        notices.iter().any(|notice| notice
+            .as_str()
+            .is_some_and(|text| text.contains("contributed-cash"))),
+        "{view:?}"
+    );
 }

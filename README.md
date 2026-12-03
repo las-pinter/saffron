@@ -239,7 +239,8 @@ close's profit share; capital losses carried to the five following years; and
 the 1,000 euro small-disposal tests. The 30/34 bands apply at 30,000 euro;
 `other_capital_income` places the 34% band without joining the figures. Every
 event is converted to EUR at its own day's ECB rate. The answer covers this
-portfolio only, and its `notices` list what the estimate could not include.
+portfolio only, and its `notices` list what the estimate could not include,
+the rules the app does not enforce, and the assumptions it reads.
 An equity savings account needs a price for a withdrawal's or a close's fair
 value; a missing one is refused with 409 `tax_needs_price`, and a missing
 currency rate with 409 `fx_missing`.

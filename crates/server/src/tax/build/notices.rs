@@ -5,6 +5,13 @@ use saffron_db::{accounts, transactions};
 
 use super::{Loaded, RULES_YEAR};
 
+/// The notice for contributed cash past the equity savings account's limit.
+pub(in crate::tax) fn contribution_notice() -> String {
+    "The app does not enforce the equity savings account's 100,000 euro contributed-cash \
+     limit; one of them has contributed more than that."
+        .to_owned()
+}
+
 /// The notices for `year`'s estimate.
 pub(super) fn notices_of(
     loaded: &Loaded,

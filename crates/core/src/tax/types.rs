@@ -121,6 +121,9 @@ pub struct Sale {
     pub date: Date,
     /// What the sale was worth before its fee.
     pub gross: Decimal,
+    /// The fee the sale was charged; the actual-cost path deducts it, the
+    /// deemed path does not.
+    pub fee: Decimal,
     /// The actual cost of the units sold.
     pub actual_cost: Decimal,
     /// The deemed acquisition cost of the units sold.
@@ -191,6 +194,9 @@ pub struct Report {
     pub offset: Decimal,
     /// What carries to the next years.
     pub loss_carry_out: Decimal,
+    /// Whether an equity savings account's contributed cash passed 100,000 euro
+    /// in any year up to this one.
+    pub contribution_over_limit: bool,
     /// The taxable capital income after losses.
     pub taxable_income: Decimal,
     /// The other capital income the caller named.

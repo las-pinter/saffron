@@ -419,3 +419,38 @@ fn a_net_loss_carries_after_covering_the_years_gains() {
     assert_eq!(report.tax, dec("0.00"));
     assert_eq!(report.loss_carry_out, dec("400.00"));
 }
+
+#[test]
+fn an_amount_past_the_decimal_range_is_an_error() {
+    let max = Decimal::MAX;
+    let disposal = book::Disposal {
+        transaction_id: 1,
+        account_id: 1,
+        instrument_id: 100,
+        date: date("2026-05-10"),
+        quantity: dec("2"),
+        gross: max,
+        fee: Decimal::ZERO,
+        lots: vec![
+            book::DisposalLot {
+                acquired: date("2020-01-01"),
+                quantity: Decimal::ONE,
+                unit_cost: max,
+            },
+            book::DisposalLot {
+                acquired: date("2020-01-01"),
+                quantity: Decimal::ONE,
+                unit_cost: max,
+            },
+        ],
+    };
+    let error = tax::report(&tax::Input {
+        year: 2026,
+        disposals: &[disposal],
+        dividends: &[],
+        ost: &[],
+        other_capital_income: Decimal::ZERO,
+    })
+    .expect_err("two lots at the decimal maximum overflow");
+    assert!(error.to_string().contains("overflows"), "{error}");
+}

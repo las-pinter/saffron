@@ -6,6 +6,8 @@ mod market;
 mod notices;
 mod ost;
 
+pub(super) use self::notices::contribution_notice;
+
 use std::collections::{BTreeMap, HashMap};
 
 use jiff::civil::Date;
@@ -33,6 +35,9 @@ pub(super) const TAX_CURRENCY: &str = "EUR";
 /// The year whose rules the engine applies.
 pub(super) const RULES_YEAR: i32 = 2026;
 
+/// The last year the estimate accepts.
+pub(super) const LAST_YEAR: i32 = 2100;
+
 /// The estimate's input, in euro.
 pub(super) struct Input {
     /// The sales, each converted at its own day's rate.
@@ -43,6 +48,16 @@ pub(super) struct Input {
     pub ost: Vec<tax::OstEvent>,
     /// What the estimate could not include, or read as an assumption.
     pub notices: Vec<String>,
+}
+
+/// The conversions every built event shares: the account, the instrument kind,
+/// the ECB rates, and the year the report is for.
+pub(super) struct Convert<'a> {
+    pub(super) by_account: &'a BTreeMap<i64, &'a accounts::Account>,
+    pub(super) kinds: &'a BTreeMap<i64, InstrumentKind>,
+    pub(super) rates: &'a Rates,
+    pub(super) base: &'a str,
+    pub(super) year: i32,
 }
 
 /// Everything the estimate reads, loaded once off the async worker.
@@ -57,12 +72,13 @@ pub(super) struct Loaded {
     pub(super) rates: Rates,
 }
 
-/// Reads the portfolio's book and the market data the estimate needs.
+/// Reads the portfolio's book and the market data the estimate needs, up to
+/// `through` (the tax year's last day, or today when that is earlier).
 pub(super) async fn load(
     state: &AppState,
     stored: Vec<transactions::Transaction>,
     accounts: Vec<accounts::Account>,
-    today: Date,
+    through: Date,
 ) -> ApiResult<Loaded> {
     let summaries: BTreeMap<i64, instruments::Summary> = instruments::summaries(&state.pool)
         .await?
@@ -83,8 +99,8 @@ pub(super) async fn load(
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .collect();
-    let quotes = market::quotes_of(state, &held, today).await?;
-    let rates = market::rates_of(state, &stored, &accounts, today).await?;
+    let quotes = market::quotes_of(state, &held, through).await?;
+    let rates = market::rates_of(state, &stored, &accounts, through).await?;
     Ok(Loaded {
         stored,
         accounts,
@@ -109,12 +125,14 @@ pub(super) fn assemble(
         .map_err(|error| ApiError::internal(format!("the tax year is not a date: {error}")))?;
     let stored: Vec<&transactions::Transaction> =
         loaded.stored.iter().filter(|row| row.date <= cut).collect();
-    let rows: Vec<book::Transaction> = loaded
+    let mut rows: Vec<book::Transaction> = loaded
         .core_transactions
         .iter()
         .filter(|row| row.date <= cut)
         .cloned()
         .collect();
+    // The equity savings valuation reads a prefix up to each event.
+    rows.sort_by_key(|row| (row.date, row.kind.rank(), row.id));
     let (_, disposals) = book::read_with_disposals(&loaded.core_accounts, &rows)
         .map_err(|error| ApiError::internal(format!("the stored book is not valid: {error}")))?;
     let base = TAX_CURRENCY;
@@ -128,25 +146,31 @@ pub(super) fn assemble(
         .iter()
         .map(|(id, summary)| (*id, summary.kind))
         .collect();
-    let (sales, skipped_sales) =
-        converted_disposals(&disposals, &by_account, &kinds, &loaded.rates, base, year)?;
-    let (dividends, skipped_dividends) = dividends::dividends_of(
-        &stored,
-        &by_account,
-        &loaded.summaries,
-        &kinds,
-        &loaded.isins,
-        &loaded.rates,
+    let convert = Convert {
+        by_account: &by_account,
+        kinds: &kinds,
+        rates: &loaded.rates,
         base,
         year,
-    )?;
-    let notices = notices::notices_of(
+    };
+    let (sales, skipped_sales) = converted_disposals(&disposals, &convert)?;
+    let (dividends, skipped_dividends) =
+        dividends::dividends_of(&stored, &loaded.summaries, &loaded.isins, &convert)?;
+    let mut notices = notices::notices_of(
         loaded,
         &stored,
         year,
         skipped_sales + skipped_dividends,
         &dividends,
     );
+    notices.extend(ost::limit_notices(
+        &loaded.accounts,
+        &stored,
+        &kinds,
+        cut,
+        timezone,
+    ));
+
     let valuation = Valuation {
         accounts: &loaded.core_accounts,
         transactions: &rows,
@@ -174,12 +198,15 @@ pub(super) fn assemble(
 /// ETFs, is not part of the estimate.
 fn converted_disposals(
     disposals: &[book::Disposal],
-    by_account: &BTreeMap<i64, &accounts::Account>,
-    kinds: &BTreeMap<i64, InstrumentKind>,
-    rates: &Rates,
-    base: &str,
-    year: i32,
+    convert: &Convert<'_>,
 ) -> ApiResult<(Vec<book::Disposal>, usize)> {
+    let Convert {
+        by_account,
+        kinds,
+        rates,
+        base,
+        year,
+    } = convert;
     let mut sales = Vec::new();
     let mut skipped = 0;
     for disposal in disposals {
@@ -190,7 +217,7 @@ fn converted_disposals(
             continue;
         }
         if !is_taxed_kind(kinds.get(&disposal.instrument_id).copied()) {
-            if i32::from(disposal.date.year()) == year {
+            if i32::from(disposal.date.year()) == *year {
                 skipped += 1;
             }
             continue;
