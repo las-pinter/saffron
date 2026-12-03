@@ -171,6 +171,12 @@ benchmark, and allocation; alerts in the bell and the inbox; news for the
 instruments you hold; the AI desk with the digest, calls, track record, and ask
 box; the discover page; and the tax estimate for a chosen year.
 
+The charts label their value axis and dates; hover or tap a point for the exact
+value behind it. An administrator can also run scheduled work on demand:
+**Refresh prices** on the overview asks the providers for every listing at once,
+and **Scan now** on the discover page runs the daily scan before its 08:00 slot.
+The AI desk's **Write today's brief** button runs the digest on demand.
+
 Features that spend money (AI calls, the digest, the discovery review, news
 impact) are off until an administrator enables them in **Settings →
 Installation**, and every one is capped by the monthly AI budget.

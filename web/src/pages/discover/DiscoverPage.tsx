@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/auth/context'
-import { ErrorText } from '@/components/Feedback'
+import { ErrorText, NoticeText } from '@/components/Feedback'
 import { Button } from '@/components/ui/button'
 import { useErrorMessage } from '@/lib/errors'
-import { unwatchInstrument, watchInstrument, type DiscoverCandidate } from '@/lib/discover'
+import { scanNow, unwatchInstrument, watchInstrument, type DiscoverCandidate } from '@/lib/discover'
 import type { Portfolio } from '@/lib/book'
 import { formatDate } from '@/lib/format'
 import { NoPortfolioCard } from '@/portfolio/NoPortfolioCard'
@@ -27,6 +27,9 @@ function Discover({ portfolio }: { portfolio: Portfolio }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [scanning, setScanning] = useState(false)
+  const [scanError, setScanError] = useState<string | null>(null)
+  const [scanNotice, setScanNotice] = useState<string | null>(null)
   const canWrite = portfolio.role !== 'viewer'
   const candidates = data.discover?.candidates ?? []
   const shown = shownBy(candidates, filter)
@@ -34,6 +37,21 @@ function Discover({ portfolio }: { portfolio: Portfolio }) {
     shown.find((candidate) => candidate.instrument_id === selectedId) ?? shown[0] ?? null
   const scanned = data.discover?.scanned_day ?? null
   const reviewed = data.discover?.reviewed_day ?? null
+
+  async function scan() {
+    setScanning(true)
+    setScanError(null)
+    setScanNotice(null)
+    try {
+      const done = await scanNow()
+      const reloaded = await data.reload()
+      if (reloaded) setScanNotice(t('discover.scannedNow', { count: done.scanned }))
+    } catch (failure) {
+      setScanError(messageOf(failure))
+    } finally {
+      setScanning(false)
+    }
+  }
 
   async function toggleWatch(candidate: DiscoverCandidate) {
     setBusy(true)
@@ -83,17 +101,24 @@ function Discover({ portfolio }: { portfolio: Portfolio }) {
           )}
         </div>
         {user?.is_admin ? (
-          <Button
-            type="button"
-            variant="outline"
-            aria-expanded={editing}
-            aria-controls={editing ? 'universe-editor' : undefined}
-            onClick={() => setEditing((open) => !open)}
-          >
-            {t('discover.universe.edit')}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" disabled={scanning} onClick={() => void scan()}>
+              {scanning ? t('discover.scanning') : t('discover.scanNow')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              aria-expanded={editing}
+              aria-controls={editing ? 'universe-editor' : undefined}
+              onClick={() => setEditing((open) => !open)}
+            >
+              {t('discover.universe.edit')}
+            </Button>
+          </div>
         ) : null}
       </header>
+      {scanError === null ? null : <ErrorText>{scanError}</ErrorText>}
+      {scanNotice === null ? null : <NoticeText>{scanNotice}</NoticeText>}
       {editing ? (
         <UniverseEditor
           onChanged={() => {

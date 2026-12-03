@@ -6,7 +6,7 @@ import { formatDate, formatPercent, formatPoints, formatShare } from '@/lib/form
 import { rangeQuery, type Positions } from '@/lib/performance'
 import { ACCOUNT, NOKIA, PORTFOLIO } from '@/test/bookFixtures'
 import { fakeApi } from '@/test/fakeApi'
-import { LAS, signedIn } from '@/test/fixtures'
+import { LAS, BOB, signedIn } from '@/test/fixtures'
 import { renderApp } from '@/test/renderApp'
 import { PERFORMANCE, POSITIONS, report } from '@/test/reportFixtures'
 
@@ -200,5 +200,69 @@ describe('OverviewPage', () => {
     expect(
       await screen.findByText(`Household · valued at the ${formatDate(POSITIONS.as_of)} close`),
     ).toBeInTheDocument()
+  })
+
+  it('refreshes prices on demand and re-reads the report', async () => {
+    const calls = fakeApi({
+      ...report(),
+      'POST /prices/refresh': { body: { quotes: 3, history: 0, fx: 2, failed: 0 } },
+    })
+    renderApp('/')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh prices' }))
+
+    expect(
+      await screen.findByText('Prices refreshed: 3 quotes and 2 exchange rates.'),
+    ).toBeInTheDocument()
+    expect(
+      calls.filter((call) => call.method === 'POST' && call.path === '/prices/refresh'),
+    ).toHaveLength(1)
+    expect(
+      calls.filter((call) => call.path === '/portfolios/7/performance').length,
+    ).toBeGreaterThan(1)
+  })
+
+  it('re-reads the range chosen while a refresh was in flight', async () => {
+    let release: () => void = () => {}
+    const calls = fakeApi({
+      ...report(),
+      'POST /prices/refresh': () =>
+        new Promise((resolve) => {
+          release = () => resolve({ body: { quotes: 1, history: 0, fx: 0, failed: 0 } })
+        }),
+    })
+    renderApp('/')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh prices' }))
+    await userEvent.click(await screen.findByRole('button', { name: '3M' }))
+    release()
+
+    await screen.findByText('Prices refreshed: 1 quotes and 0 exchange rates.')
+    const asked = calls.filter((call) => call.path === '/portfolios/7/performance').at(-1)
+    expect(asked?.query).toBe(rangeQuery('3M'))
+  })
+
+  it('shows a failed refresh and keeps the figures', async () => {
+    fakeApi({
+      ...report(),
+      'POST /prices/refresh': {
+        status: 500,
+        body: { error: 'internal', message: 'the providers are down' },
+      },
+    })
+    renderApp('/')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh prices' }))
+
+    expect(await screen.findByText('the providers are down')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Net worth' })).toBeInTheDocument()
+  })
+
+  it('does not offer the price refresh to a member', async () => {
+    fakeApi({ ...report(), 'GET /auth/state': signedIn(BOB) })
+    renderApp('/')
+
+    await screen.findByRole('region', { name: 'Net worth' })
+    expect(screen.queryByRole('button', { name: 'Refresh prices' })).toBeNull()
   })
 })

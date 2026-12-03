@@ -5,7 +5,10 @@ use jiff::SignedDuration;
 use saffron_server::discovery;
 use serde_json::json;
 
-use crate::support::{ALPHA, BETA, Fixture, discover, fixture, instrument, universe};
+use crate::{
+    common::USER_PASSWORD,
+    support::{ALPHA, BETA, Fixture, discover, fixture, instrument, universe},
+};
 
 /// The scan runs, and the discover view ranks the candidates by the fit formula.
 #[tokio::test]
@@ -230,6 +233,58 @@ async fn a_viewer_reads_but_cannot_watch() {
         .send()
         .await;
     assert_eq!(write.status, StatusCode::FORBIDDEN, "{:?}", write.json());
+}
+
+/// A manual press scans before 08:00 and leaves the daily pass open.
+#[tokio::test]
+async fn a_manual_scan_runs_before_the_daily_hour() {
+    let f = fixture().await;
+    let alpha = instrument(&f.app, "Alpha ETF", "ALPHA.DE", ALPHA).await;
+    universe(&f, alpha, Some("0")).await;
+    // The daily job does nothing before 08:00 local; this press does.
+    f.app.advance(-SignedDuration::from_hours(8));
+
+    let reply = f
+        .app
+        .post("/api/discover/scan")
+        .cookie(&f.cookie)
+        .send()
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    assert_eq!(reply.json()["scanned"], 1, "{:?}", reply.json());
+
+    let view = discover(&f, &f.cookie).await;
+    assert_eq!(view["scanned_day"], "2026-11-25");
+    assert_eq!(view["candidates"][0]["return_6m"], "10");
+
+    // No day is marked, so the 08:00 pass still runs the scan and the review.
+    assert_eq!(
+        saffron_db::settings::get(&f.app.state.pool, discovery::SCANNED_ON)
+            .await
+            .expect("clean read"),
+        None
+    );
+}
+
+/// Only an administrator may run the scan on demand.
+#[tokio::test]
+async fn a_manual_scan_is_for_administrators_only() {
+    let f = fixture().await;
+    f.app.create_user(&f.cookie, "member").await;
+    let member = f
+        .app
+        .login("member", USER_PASSWORD)
+        .await
+        .session_cookie()
+        .expect("cookie");
+
+    let denied = f
+        .app
+        .post("/api/discover/scan")
+        .cookie(&member)
+        .send()
+        .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN, "{:?}", denied.json());
 }
 
 /// The scan job runs once per local day.

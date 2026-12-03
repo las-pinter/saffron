@@ -8,8 +8,8 @@ export interface DiscoverData {
   discover: Discover | null
   error: string | null
   loaded: boolean
-  /** Re-reads the page; resolves when the answer is applied. */
-  reload: () => Promise<void>
+  /** Re-reads the page; resolves true when the answer was applied. */
+  reload: () => Promise<boolean>
 }
 
 /** Everything the page shows, read for one portfolio; `reload` picks up a change. */
@@ -47,14 +47,16 @@ export function useDiscover(portfolioId: number | null): DiscoverData {
   }, [portfolioId, apply, fail])
 
   const reload = useCallback(() => {
-    if (portfolioId === null) return Promise.resolve()
+    if (portfolioId === null) return Promise.resolve(false)
     const generation = ++latest.current
     return readDiscover(portfolioId)
       .then((read) => {
         if (latest.current === generation) apply(read)
+        return true
       })
       .catch((failure: unknown) => {
         if (latest.current === generation) fail(failure)
+        return false
       })
   }, [portfolioId, apply, fail])
 

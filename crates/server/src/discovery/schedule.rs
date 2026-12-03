@@ -29,7 +29,7 @@ pub async fn tick(state: &AppState) -> crate::error::ApiResult<()> {
     if settings::get(&state.pool, SCANNED_ON).await?.as_deref() == Some(day.as_str()) {
         return Ok(());
     }
-    let scanned = scan::run(state).await?;
+    let scanned = scan::run(state, None).await?;
     settings::set(&state.pool, SCANNED_ON, &day).await?;
     tracing::info!(scanned, "discovery scan finished");
     if !enabled(state).await? {

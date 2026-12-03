@@ -43,7 +43,7 @@ describe('HoldingPage', () => {
 
     const price = within(await screen.findByRole('region', { name: 'Price' }))
     expect(
-      await price.findByRole('img', { name: /Nokia price from .* 1 buy marker$/ }),
+      await price.findByRole('group', { name: /Nokia price from .* 1 buy marker$/ }),
     ).toBeVisible()
     expect(price.getByText(`Your average cost ${formatMoney('50', 'EUR')}`)).toBeInTheDocument()
     expect(price.getByText('Buys')).toBeInTheDocument()
@@ -172,7 +172,7 @@ describe('HoldingPage', () => {
     renderApp('/holdings/3')
 
     const price = within(await screen.findByRole('region', { name: 'Price' }))
-    expect(await price.findByRole('img', { name: /1 buy marker$/ })).toBeInTheDocument()
+    expect(await price.findByRole('group', { name: /1 buy marker$/ })).toBeInTheDocument()
   })
 
   it('asks for the whole history when All is chosen', async () => {

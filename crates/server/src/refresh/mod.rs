@@ -2,6 +2,10 @@
 //! FT fund fallback when Yahoo has no price, and a one-year history for new
 //! instruments.
 
+mod routes;
+
+pub use routes::routes;
+
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use saffron_core::{
     freshness::{QUOTE_INTERVAL, fund_due, in_window},
@@ -12,6 +16,7 @@ use saffron_db::{
     prices::{self, Price},
 };
 use saffron_market::{History, MarketError, Quote, Spot, ft, normalize, yahoo};
+use serde::{Deserialize, Serialize};
 
 use crate::{error::ApiResult, settings::ft_fallback, state::AppState};
 
@@ -26,8 +31,8 @@ pub const HISTORY_RETRY: jiff::SignedDuration = jiff::SignedDuration::from_hours
 /// How often the refresh runs.
 pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// What one tick stored.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// What one refresh run stored.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refreshed {
     /// Quotes stored from a provider.
     pub quotes: usize,
@@ -39,23 +44,46 @@ pub struct Refreshed {
     pub failed: usize,
 }
 
+/// Which listings a refresh asks for.
+enum Scope {
+    /// Only the listings whose window and interval make them due.
+    Due,
+    /// Every listing, because an administrator asked for it now.
+    All,
+}
+
 /// Runs one refresh: history for new instruments, time zones for old listings,
-/// then the due quotes and the fund fallback.
+/// then the quotes and the fund fallback.
 ///
 /// History comes first, and backfill tracks its own completion per listing, so a
 /// quote stored before the history never strands the instrument without one.
 pub async fn tick(state: &AppState) -> ApiResult<Refreshed> {
+    let _one_refresh = state.refresh_runs.lock().await;
+    run(state, Scope::Due).await
+}
+
+/// Asks every listing for a fresh price, whatever the scheduled windows say, so a
+/// manual refresh is never a no-op.
+pub(crate) async fn force(state: &AppState) -> ApiResult<Refreshed> {
+    let _one_refresh = state.refresh_runs.lock().await;
+    run(state, Scope::All).await
+}
+
+async fn run(state: &AppState, scope: Scope) -> ApiResult<Refreshed> {
     let now = state.clock.now();
     let history = backfill(state, now).await?;
     let fx = crate::fx_refresh::refresh(state, now).await?;
     fill_timezones(state).await?;
-    let due = due_listings(state, now).await?;
-    let quotes = refresh_quotes(state, &due, now).await?;
+    let listings = match scope {
+        Scope::Due => due_listings(state, now).await?,
+        Scope::All => instruments::price_listings(&state.pool, yahoo::PROVIDER).await?,
+    };
+    let quotes = refresh_quotes(state, &listings, now).await?;
     Ok(Refreshed {
-        quotes,
+        quotes: quotes.stored,
         history,
         fx,
-        failed: due.len().saturating_sub(quotes),
+        failed: quotes.failed,
     })
 }
 
@@ -146,42 +174,56 @@ async fn fill_timezones(state: &AppState) -> ApiResult<()> {
     Ok(())
 }
 
-/// Quotes `due` in batches, then asks FT for funds that are still missing.
+/// What one quote pass stored and how many listings got no usable price.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Quotes {
+    stored: usize,
+    failed: usize,
+}
+
+/// Quotes `listings` in batches, then asks FT for funds that are still missing.
 async fn refresh_quotes(
     state: &AppState,
-    due: &[PriceListing],
+    listings: &[PriceListing],
     now: Timestamp,
-) -> ApiResult<usize> {
+) -> ApiResult<Quotes> {
     let mut stored = 0;
-    let mut failed: Vec<&PriceListing> = Vec::new();
-    for batch in due.chunks(QUOTE_BATCH) {
+    let mut missing: Vec<&PriceListing> = Vec::new();
+    for batch in listings.chunks(QUOTE_BATCH) {
         let symbols: Vec<&str> = batch
             .iter()
             .map(|listing| listing.symbol.as_str())
             .collect();
         match state.market.yahoo.quotes(&symbols).await {
             Ok(spots) => {
-                stored += store_spots(state, batch, &spots, now).await?;
+                let (rows, skipped) = store_spots(state, batch, &spots, now).await?;
+                stored += rows;
+                missing.extend(skipped);
                 for listing in batch {
                     let spot = spots.iter().find(|spot| spot.symbol == listing.symbol);
                     let usable =
                         spot.is_some_and(|spot| !stale_fund_spot(state, listing, spot, now));
                     if !usable {
-                        failed.push(listing);
+                        missing.push(listing);
                     }
                 }
             }
             Err(error) => {
                 tracing::warn!(%error, "Yahoo quotes failed");
-                failed.extend(batch);
+                missing.extend(batch);
             }
         }
         for listing in batch {
             instruments::record_attempt(&state.pool, yahoo::PROVIDER, &listing.symbol, now).await?;
         }
     }
-    stored += fund_fallback(state, &failed, now).await?;
-    Ok(stored)
+    missing.sort_unstable_by_key(|listing| listing.instrument_id);
+    missing.dedup_by_key(|listing| listing.instrument_id);
+    let fallback = fund_fallback(state, &missing, now).await?;
+    Ok(Quotes {
+        stored: stored + fallback.stored,
+        failed: missing.len().saturating_sub(fallback.rescued),
+    })
 }
 
 /// Whether a fund's Yahoo price is too old to count, so FT should be asked instead.
@@ -195,13 +237,16 @@ fn stale_fund_spot(state: &AppState, listing: &PriceListing, spot: &Spot, now: T
         > saffron_core::freshness::STALE_AFTER_BUSINESS_DAYS
 }
 
-async fn store_spots(
+/// Stores the quotes it can read; answers how many rows it stored and which
+/// listings it had to skip.
+async fn store_spots<'a>(
     state: &AppState,
-    batch: &[PriceListing],
+    batch: &'a [PriceListing],
     spots: &[Spot],
     now: Timestamp,
-) -> ApiResult<usize> {
+) -> ApiResult<(usize, Vec<&'a PriceListing>)> {
     let mut prices = Vec::new();
+    let mut skipped = Vec::new();
     for spot in spots {
         let Some(listing) = batch.iter().find(|listing| listing.symbol == spot.symbol) else {
             continue;
@@ -212,11 +257,12 @@ async fn store_spots(
                 currency = %listing.currency,
                 "a quote's currency is unreadable; skipped"
             );
+            skipped.push(listing);
             continue;
         };
         prices.push(price);
     }
-    Ok(prices::record_all(&state.pool, &prices).await?)
+    Ok((prices::record_all(&state.pool, &prices).await?, skipped))
 }
 
 fn price_from_spot(
@@ -239,19 +285,26 @@ fn price_from_spot(
     })
 }
 
+/// What the FT fallback stored, and how many missing funds it supplied.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Fallback {
+    stored: usize,
+    rescued: usize,
+}
+
 /// Asks FT for the funds among `missing`, when an administrator has turned the
 /// fallback on and the fund has an ISIN.
 async fn fund_fallback(
     state: &AppState,
     missing: &[&PriceListing],
     now: Timestamp,
-) -> ApiResult<usize> {
+) -> ApiResult<Fallback> {
     let funds: Vec<&&PriceListing> = missing
         .iter()
         .filter(|listing| listing.kind == InstrumentKind::Fund && listing.isin.is_some())
         .collect();
     if funds.is_empty() || !ft_fallback(state).await? {
-        return Ok(0);
+        return Ok(Fallback::default());
     }
     let today = now.to_zoned_datetime(state.timezone.clone()).date();
     let mut prices = Vec::new();
@@ -284,7 +337,11 @@ async fn fund_fallback(
             Err(error) => tracing::warn!(%error, isin = %isin, "FT search failed"),
         }
     }
-    Ok(prices::record_all(&state.pool, &prices).await?)
+    let rescued = prices.len();
+    Ok(Fallback {
+        stored: prices::record_all(&state.pool, &prices).await?,
+        rescued,
+    })
 }
 
 /// Remembers where FT lists `instrument`, for visibility; the search runs again on

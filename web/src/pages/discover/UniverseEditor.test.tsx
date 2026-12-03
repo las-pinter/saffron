@@ -61,8 +61,11 @@ describe('the universe editor', () => {
     fakeApi({ ...routes([ALPHA]), 'GET /auth/state': signedIn(BOB) })
     renderApp('/discover')
 
-    await screen.findByText('The scan has not run yet. It runs once a day at 08:00.')
+    await screen.findByText(
+      'The scan has not run yet. It runs once a day at 08:00; an administrator can also run it now.',
+    )
     expect(screen.queryByRole('button', { name: 'Edit universe' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Scan now' })).toBeNull()
   })
 
   it('lists the universe with its fees', async () => {

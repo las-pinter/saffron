@@ -10,6 +10,7 @@ HTTPS address, send that address in both the URL and the `Origin` header
 instead. Reads need no origin, and the MCP endpoint authenticates with its
 bearer token alone.
 
+- [Prices and exchange rates](#prices-and-exchange-rates)
 - [Alerts](#alerts)
 - [Alert pushes through ntfy](#alert-pushes-through-ntfy)
 - [News sources](#news-sources)
@@ -22,6 +23,18 @@ bearer token alone.
 - [MCP for AI agents](#mcp-for-ai-agents)
 - [AI provider](#ai-provider)
 - [Setting up without the browser](#setting-up-without-the-browser)
+
+## Prices and exchange rates
+
+Stocks and ETFs refresh during their exchange window, funds get their NAV in the
+evening, and the ECB reference rates arrive once each working day. An
+administrator can ask for every listing now instead of waiting for its slot; the
+scheduled tick keeps its own windows:
+
+```sh
+curl -X POST http://localhost:8640/api/prices/refresh \
+  -H 'Origin: http://localhost:8640' -b cookies.txt
+```
 
 ## Alerts
 
@@ -207,7 +220,16 @@ curl -X POST http://localhost:8640/api/portfolios/1/discover/watchlist \
 
 At 08:00 in the installation zone the scan computes the six-month return and
 the largest fall from a peak inside the window for every instrument the
-universe and the watchlists name, from the stored price history. `GET
+universe and the watchlists name, from the stored price history. An
+administrator can run it before that slot; the day stays open, so the 08:00
+pass still runs the scan and its review:
+
+```sh
+curl -X POST http://localhost:8640/api/discover/scan \
+  -H 'Origin: http://localhost:8640' -b cookies.txt
+```
+
+`GET
 /api/portfolios/{id}/discover` ranks the candidates by a fit score in percent,
 computed on read from the stored metrics: 30 points for the six-month return's
 percentile among the candidates, 20 for the fee (a fee of 1.5 percent or more

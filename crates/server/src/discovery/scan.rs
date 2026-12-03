@@ -17,7 +17,10 @@ const WINDOW_MONTHS: i64 = 6;
 
 /// Scans every instrument the universe and the watchlists name, stores the
 /// metrics of those with prices, and returns how many were stored.
-pub async fn run(state: &AppState) -> ApiResult<usize> {
+pub async fn run(state: &AppState, user_id: Option<i64>) -> ApiResult<usize> {
+    // A manual press and the daily pass share this lock, so they cannot scan the
+    // same instruments at once.
+    let _one_scan = state.scan_runs.lock().await;
     let now = state.clock.now();
     let local = now.to_zoned_datetime(state.timezone.clone());
     let day = local.date();
@@ -54,7 +57,7 @@ pub async fn run(state: &AppState) -> ApiResult<usize> {
     record_audit(
         state,
         audit::Entry {
-            user_id: None,
+            user_id,
             action: "discovery.scan",
             target: None,
             detail: Some(&detail),

@@ -40,6 +40,16 @@ export function readDiscover(portfolioId: number): Promise<Discover> {
   return api.get<Discover>(`/portfolios/${portfolioId}/discover`)
 }
 
+/** What a manual scan stored. */
+export interface Scanned {
+  scanned: number
+}
+
+/** Runs the daily scan now instead of waiting for 08:00. */
+export function scanNow(): Promise<Scanned> {
+  return api.post<Scanned>('/discover/scan')
+}
+
 export function watchInstrument(portfolioId: number, instrumentId: number): Promise<void> {
   return api.post(`/portfolios/${portfolioId}/discover/watchlist`, {
     instrument_id: instrumentId,
