@@ -161,9 +161,11 @@ user and can be shared with another as a **viewer** (reads everything) or an
 
 **Holdings** carries the accounts, the positions with values, and the
 transactions with an add/edit form. Accounts are created, renamed, closed, and
-reopened there. A transfer of units between accounts keeps the original
-purchase day; a CSV import previews every row and reports duplicates before
-anything is written.
+reopened there. The form offers the portfolio's recent and held instruments
+before the search, and a transaction can be started from an instrument's page
+or from its position row, with the instrument and account already filled in. A
+transfer of units between accounts keeps the original purchase day; a CSV
+import previews every row and reports duplicates before anything is written.
 
 ### Performance, alerts, news, AI, tax
 
