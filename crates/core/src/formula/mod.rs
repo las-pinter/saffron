@@ -13,6 +13,7 @@
 
 mod ast;
 mod error;
+mod eval;
 mod lexer;
 mod parser;
 mod schema;
@@ -21,6 +22,8 @@ mod schema;
 mod tests;
 
 pub use error::FormulaError;
+pub use eval::{Context, EvalError, Value};
+pub use schema::{Field, Function};
 
 /// The longest expression accepted, in characters.
 pub const MAX_CHARS: usize = 2_000;
@@ -80,5 +83,13 @@ impl Formula {
     #[must_use]
     pub fn scope(&self) -> Scope {
         self.scope
+    }
+
+    /// Evaluates the formula against `context`.
+    ///
+    /// A field or portfolio function without data answers `Unavailable`; it
+    /// is never replaced with a zero.
+    pub fn evaluate(&self, context: &dyn Context) -> Result<Value, EvalError> {
+        eval::evaluate(self, context)
     }
 }

@@ -3,8 +3,8 @@
 use super::{Scope, ast::Type};
 
 /// A field a formula may read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Field {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Field {
     // Portfolio scope.
     PortfolioTotalValue,
     PortfolioCashValue,
@@ -105,6 +105,16 @@ pub(crate) enum FieldLookup {
 }
 
 impl Field {
+    /// The field's source name.
+    #[must_use]
+    pub(crate) fn name(self) -> &'static str {
+        PORTFOLIO_FIELDS
+            .iter()
+            .chain(HOLDING_FIELDS)
+            .find(|(_, field)| *field == self)
+            .map_or("a field", |(name, _)| *name)
+    }
+
     /// Resolves `name` for `scope`.
     pub(crate) fn lookup(scope: Scope, name: &str) -> FieldLookup {
         let (own, other, belongs) = match scope {
@@ -156,7 +166,7 @@ impl Field {
 
 /// A built-in function a formula may call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Function {
+pub enum Function {
     /// `abs(number)`
     Abs,
     /// `min(number, number, ...)`
@@ -180,6 +190,23 @@ pub(crate) enum Function {
 }
 
 impl Function {
+    /// The function's source name.
+    #[must_use]
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Abs => "abs",
+            Self::Min => "min",
+            Self::Max => "max",
+            Self::Round => "round",
+            Self::AssetClassWeight => "portfolio.asset_class_weight",
+            Self::RegionWeight => "portfolio.region_weight",
+            Self::AssetClassDrift => "portfolio.asset_class_drift",
+            Self::RegionDrift => "portfolio.region_drift",
+            Self::MaxWeight => "portfolio.max_weight",
+            Self::TopWeight => "portfolio.top_weight",
+        }
+    }
+
     /// The function named `name`, if there is one.
     pub(crate) fn parse(name: &str) -> Option<Self> {
         match name {
