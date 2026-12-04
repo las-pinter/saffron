@@ -63,6 +63,25 @@
   "settings": {
     "title": "Settings",
     "subtitle": "Signed in as {{name}}.",
+    "groups": {
+      "account": {
+        "title": "Your account",
+        "description": "Sign in and keep this account secure."
+      },
+      "members": {
+        "title": "Members",
+        "description": "Who can sign in to this server."
+      },
+      "server": {
+        "title": "This server",
+        "description": "Prices, news, notifications, and scheduled scans."
+      },
+      "ai": {
+        "title": "Artificial intelligence",
+        "description": "Which model answers, and what it may read.",
+        "memberDescription": "What the assistant may read from your data."
+      }
+    },
     "password": {
       "title": "Password",
       "description": "Changing it signs out your other sessions.",

@@ -113,7 +113,11 @@ export function UsersSection({ currentUserId }: UsersSectionProps) {
   }
 
   return (
-    <Card title={t('settings.users.title')} description={t('settings.users.description')}>
+    <Card
+      title={t('settings.users.title')}
+      description={t('settings.users.description')}
+      headingLevel={3}
+    >
       {loadError ? <ErrorText>{loadError}</ErrorText> : null}
       {users === null && !loadError ? (
         <p role="status" className="text-sm text-sf-text-muted">

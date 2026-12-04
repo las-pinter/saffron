@@ -132,7 +132,11 @@ export function AiSection() {
   }
 
   return (
-    <Card title={t('settings.ai.title')} description={t('settings.ai.description')}>
+    <Card
+      title={t('settings.ai.title')}
+      description={t('settings.ai.description')}
+      headingLevel={3}
+    >
       {settings === null && !error ? (
         <p role="status" className="text-sm text-sf-text-muted">
           {t('common.loading')}

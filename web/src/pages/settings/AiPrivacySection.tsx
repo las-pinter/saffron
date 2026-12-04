@@ -49,7 +49,11 @@ export function AiPrivacySection() {
   }
 
   return (
-    <Card title={t('settings.ai.privacyTitle')} description={t('settings.ai.privacyDescription')}>
+    <Card
+      title={t('settings.ai.privacyTitle')}
+      description={t('settings.ai.privacyDescription')}
+      headingLevel={3}
+    >
       {status === null && failed ? <ErrorText>{t('settings.ai.statusFailed')}</ErrorText> : null}
       {status === null && !failed && !error ? (
         <p role="status" className="text-sm text-sf-text-muted">

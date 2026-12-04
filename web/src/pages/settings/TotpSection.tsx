@@ -64,7 +64,11 @@ export function TotpSection() {
   }
 
   return (
-    <Card title={t('settings.totp.title')} description={t('settings.totp.description')}>
+    <Card
+      title={t('settings.totp.title')}
+      description={t('settings.totp.description')}
+      headingLevel={3}
+    >
       {notice ? (
         <div className="mb-4">
           <NoticeText>

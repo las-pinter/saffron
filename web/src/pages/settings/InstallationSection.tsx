@@ -115,6 +115,7 @@ export function InstallationSection() {
     <Card
       title={t('settings.installation.title')}
       description={t('settings.installation.description')}
+      headingLevel={3}
     >
       {settings === null && !error ? (
         <p role="status" className="text-sm text-sf-text-muted">
