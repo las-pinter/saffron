@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use axum::{
     Router,
     extract::State,
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::IntoResponse,
     routing::post,
 };
@@ -22,6 +22,10 @@ use serde_json::{Value, json};
 /// The request bodies the mock provider received.
 type Seen = Arc<Mutex<Vec<String>>>;
 
+/// The session, client, and User-Agent headers a mock `OpenCode` Go provider
+/// received, beside each body.
+type SeenGo = Arc<Mutex<Vec<(Option<String>, Option<String>, Option<String>, String)>>>;
+
 const REPLY: &str = r#"{"model":"gpt-4.1",
   "choices":[{"message":{"role":"assistant","content":"Buy less."}}],
   "usage":{"prompt_tokens":1000,"completion_tokens":500}}"#;
@@ -30,6 +34,30 @@ async fn chat(State(seen): State<Seen>, body: String) -> impl IntoResponse {
     seen.lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(body);
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        REPLY,
+    )
+}
+
+async fn chat_go(
+    State(seen): State<SeenGo>,
+    headers: HeaderMap,
+    body: String,
+) -> impl IntoResponse {
+    let header_text = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+    };
+    seen.lock().unwrap_or_else(PoisonError::into_inner).push((
+        header_text("x-opencode-session"),
+        header_text("x-opencode-client"),
+        header_text("user-agent"),
+        body,
+    ));
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "application/json")],
@@ -68,6 +96,14 @@ async fn failing_provider() -> String {
     serve(Router::new().route("/chat/completions", post(broken))).await
 }
 
+async fn go_provider() -> (String, SeenGo) {
+    let seen: SeenGo = Arc::new(Mutex::new(Vec::new()));
+    let app = Router::new()
+        .route("/chat/completions", post(chat_go))
+        .with_state(Arc::clone(&seen));
+    (serve(app).await, seen)
+}
+
 async fn owner(app: &TestApp) -> i64 {
     sqlx::query_scalar("SELECT id FROM users ORDER BY id LIMIT 1")
         .fetch_one(&app.state.pool)
@@ -94,8 +130,13 @@ async fn configure(app: &TestApp, cookie: &str, base: &str, extra: Value) {
 }
 
 fn request(system: Option<String>) -> ChatRequest {
+    request_with_session(system, None)
+}
+
+fn request_with_session(system: Option<String>, session: Option<String>) -> ChatRequest {
     ChatRequest {
         system,
+        session,
         messages: vec![Message::user("What should I do?")],
         tools: Vec::new(),
         max_tokens: 100,
@@ -108,12 +149,21 @@ async fn call(
     user_id: i64,
     system: Option<String>,
 ) -> Result<String, (StatusCode, String)> {
+    call_with_session(app, user_id, system, None).await
+}
+
+async fn call_with_session(
+    app: &TestApp,
+    user_id: i64,
+    system: Option<String>,
+    session: Option<String>,
+) -> Result<String, (StatusCode, String)> {
     let reply = complete(
         &app.state,
         Call {
             user_id: Some(user_id),
             purpose: "ask",
-            request: request(system),
+            request: request_with_session(system, session),
         },
     )
     .await;
@@ -191,6 +241,103 @@ async fn a_stored_anthropic_endpoint_that_is_not_https_is_refused_on_read() {
     let status = get(&app, &cookie, "/api/ai/status").await;
     assert_eq!(status["configured"], json!(false));
     assert_eq!(status["endpoint_error"], json!("insecure_url"));
+}
+
+#[tokio::test]
+async fn opencode_go_sends_its_session_and_user_agent() {
+    let app = TestApp::new().await;
+    let cookie = app.setup_admin().await;
+    let (base, seen) = go_provider().await;
+    let reply = app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&cookie)
+        .json(json!({
+            "ai_provider": "opencode-go",
+            "ai_opencode_base": base,
+            "ai_opencode_model": "a-go-model",
+            "ai_opencode_key": "go-key",
+        }))
+        .send()
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    let owner = owner(&app).await;
+
+    call_with_session(&app, owner, None, Some("conversation-1".to_owned()))
+        .await
+        .expect("the first round");
+    call_with_session(&app, owner, None, Some("conversation-1".to_owned()))
+        .await
+        .expect("the second round");
+    call_with_session(&app, owner, None, Some("conversation-2".to_owned()))
+        .await
+        .expect("another conversation");
+
+    let seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(seen.len(), 3);
+    let (session, client, user_agent, _) = &seen[0];
+    assert_eq!(client.as_deref(), Some("saffron"));
+    assert!(
+        user_agent
+            .as_deref()
+            .is_some_and(|value| value.starts_with("saffron/")),
+        "{user_agent:?}"
+    );
+    assert!(
+        session
+            .as_deref()
+            .is_some_and(|value| value.starts_with("ses_")),
+        "{session:?}"
+    );
+    assert_eq!(
+        session, &seen[1].0,
+        "the same conversation keeps its session"
+    );
+    assert_ne!(
+        session, &seen[2].0,
+        "another conversation gets its own session"
+    );
+}
+
+#[tokio::test]
+async fn the_startup_probe_finds_each_ai_key() {
+    let app = TestApp::new().await;
+    for (key, purpose) in [
+        (
+            saffron_server::ai::ANTHROPIC_KEY,
+            saffron_server::ai::ANTHROPIC_KEY_PURPOSE,
+        ),
+        (
+            saffron_server::ai::OPENAI_KEY,
+            saffron_server::ai::OPENAI_KEY_PURPOSE,
+        ),
+        (
+            saffron_server::ai::OPENCODE_KEY,
+            saffron_server::ai::OPENCODE_KEY_PURPOSE,
+        ),
+    ] {
+        sqlx::query("DELETE FROM settings WHERE key IN (?, ?, ?)")
+            .bind(saffron_server::ai::ANTHROPIC_KEY)
+            .bind(saffron_server::ai::OPENAI_KEY)
+            .bind(saffron_server::ai::OPENCODE_KEY)
+            .execute(&app.state.pool)
+            .await
+            .expect("clear the AI keys");
+        sqlx::query("INSERT INTO settings (key, value) VALUES (?, 'v1:sealed')")
+            .bind(key)
+            .execute(&app.state.pool)
+            .await
+            .expect("store a sealed key");
+
+        let found = saffron_server::secrets::stored_secret(&app.state.pool)
+            .await
+            .expect("the probe");
+
+        assert_eq!(
+            found,
+            Some(("v1:sealed".to_owned(), purpose.to_owned())),
+            "{key}"
+        );
+    }
 }
 
 #[tokio::test]

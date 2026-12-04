@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ErrorText } from '@/components/Feedback'
 import { Field, SelectField } from '@/components/Field'
@@ -21,11 +21,22 @@ import { useErrorMessage } from '@/lib/errors'
 import { todayIso } from '@/lib/format'
 import { InstrumentPicker, type PickedInstrument } from './InstrumentPicker'
 
+/** Seeds a new row from the surface that opened the form. */
+export interface TransactionPreset {
+  instrument: PickedInstrument
+  accountId?: number
+}
+
 interface TransactionFormProps {
   portfolioId: number
   /** Open accounts only; a closed account takes no new row or edit. */
   accounts: Account[]
   instruments: Map<number, Instrument>
+  /** The instruments offered before the search in the picker. */
+  quickPicks: PickedInstrument[]
+  preset?: TransactionPreset | null
+  /** Lets a host bring the form into view when it opens from elsewhere. */
+  formRef?: Ref<HTMLFormElement>
   initial: Transaction | null
   onSaved: (message: string) => void
   onCancel: () => void
@@ -36,6 +47,9 @@ export function TransactionForm({
   portfolioId,
   accounts,
   instruments,
+  quickPicks,
+  preset = null,
+  formRef,
   initial,
   onSaved,
   onCancel,
@@ -43,7 +57,14 @@ export function TransactionForm({
   const { t } = useTranslation()
   const messageOf = useErrorMessage()
   const [kind, setKind] = useState<TransactionKind>(initial?.kind ?? 'buy')
-  const [accountId, setAccountId] = useState(initial?.account_id ?? accounts[0]?.id ?? 0)
+  // An unlisted preset account would show a different option than it sends.
+  const presetAccountId =
+    preset !== null && accounts.some((row) => row.id === preset.accountId)
+      ? preset.accountId
+      : undefined
+  const [accountId, setAccountId] = useState(
+    initial?.account_id ?? presetAccountId ?? accounts[0]?.id ?? 0,
+  )
   const [date, setDate] = useState(initial?.date ?? todayIso())
   const initialInstrument = initial?.instrument_id
     ? instruments.get(initial.instrument_id)
@@ -57,7 +78,7 @@ export function TransactionForm({
         }
       : initial?.instrument_id
         ? { id: initial.instrument_id, name: `#${initial.instrument_id}`, currency: 'EUR' }
-        : null,
+        : (preset?.instrument ?? null),
   )
   const [quantity, setQuantity] = useState(initial?.quantity ?? '')
   const [price, setPrice] = useState(initial?.price ?? '')
@@ -122,6 +143,8 @@ export function TransactionForm({
 
   return (
     <form
+      ref={formRef}
+      tabIndex={-1}
       onSubmit={submit}
       aria-label={
         initial ? t('holdings.transactions.editTitle') : t('holdings.transactions.addTitle')
@@ -230,7 +253,7 @@ export function TransactionForm({
         ) : null}
       </div>
       {kindNeedsInstrument(kind) ? (
-        <InstrumentPicker value={instrument} onPick={setInstrument} />
+        <InstrumentPicker value={instrument} quickPicks={quickPicks} onPick={setInstrument} />
       ) : null}
       <Field
         label={t('holdings.transactions.note')}

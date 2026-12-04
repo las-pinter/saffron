@@ -12,6 +12,7 @@ import { RuleList } from '@/alerts/RuleList'
 import { INSTRUMENT_KINDS } from '@/lib/alerts'
 import { usePortfolio } from '@/portfolio/context'
 import { AiSection } from './holding/AiSection'
+import { HoldingTransactions } from './holding/HoldingTransactions'
 import { NewsSection } from './holding/NewsSection'
 import { PriceChart } from './holding/PriceChart'
 import { useHolding } from './holding/useHolding'
@@ -41,6 +42,7 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
   const lots = (holding.holdings ?? []).filter((state) =>
     state.holdings.some((row) => row.instrument_id === instrumentId),
   )
+  const canWrite = portfolio.role !== 'viewer'
   // The server converts the basis to the price's currency, so the line always fits.
   const costRow = rows.find((row) => row.average_cost_instrument !== null)
   const averageCost =
@@ -216,7 +218,7 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
             key={instrumentId}
             portfolioId={portfolio.id}
             instrumentId={instrumentId}
-            canWrite={portfolio.role !== 'viewer'}
+            canWrite={canWrite}
           />
           <NewsSection key={instrumentId} portfolioId={portfolio.id} instrumentId={instrumentId} />
           <Card title={t('holding.statsTitle')} description={t('holding.statsDescription')}>
@@ -280,60 +282,15 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
               />
             </Card>
           ) : null}
-          <Card title={t('holding.transactionsTitle')}>
-            {ownRows.length === 0 ? (
-              <p className="text-sm text-sf-text-muted">{t('holding.noTransactions')}</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-sm">
-                  <thead>
-                    <tr className="text-left text-xs text-sf-text-muted">
-                      <th scope="col" className="py-2 pr-3 font-medium">
-                        {t('holdings.transactions.date')}
-                      </th>
-                      <th scope="col" className="py-2 pr-3 font-medium">
-                        {t('holdings.transactions.account')}
-                      </th>
-                      <th scope="col" className="py-2 pr-3 font-medium">
-                        {t('holdings.transactions.kind')}
-                      </th>
-                      <th scope="col" className="py-2 pr-3 text-right font-medium">
-                        {t('holdings.transactions.quantity')}
-                      </th>
-                      <th scope="col" className="py-2 pr-3 text-right font-medium">
-                        {t('holdings.transactions.price')}
-                      </th>
-                      <th scope="col" className="py-2 text-right font-medium">
-                        {t('holdings.transactions.amount')}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ownRows.map((row) => (
-                      <tr key={row.id} className="border-t border-sf-divider">
-                        <td className="py-2 pr-3 whitespace-nowrap">{formatDate(row.date)}</td>
-                        <td className="max-w-40 py-2 pr-3 break-words">
-                          {accountName(accounts, row.account_id)}
-                        </td>
-                        <td className="py-2 pr-3 whitespace-nowrap">
-                          {t(`transactionKind.${row.kind}`)}
-                        </td>
-                        <td className="py-2 pr-3 text-right whitespace-nowrap">
-                          {row.quantity === null ? '—' : formatQuantity(row.quantity)}
-                        </td>
-                        <td className="py-2 pr-3 text-right whitespace-nowrap">
-                          {row.price === null ? '—' : formatMoney(row.price, row.currency)}
-                        </td>
-                        <td className="py-2 text-right whitespace-nowrap">
-                          {row.amount === null ? '—' : formatMoney(row.amount, row.currency)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
+          <HoldingTransactions
+            portfolioId={portfolio.id}
+            instrument={instrument}
+            accounts={accounts}
+            lots={lots}
+            rows={ownRows}
+            canWrite={canWrite}
+            reload={holding.reload}
+          />
         </>
       ) : null}
     </>

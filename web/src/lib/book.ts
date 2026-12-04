@@ -183,6 +183,12 @@ export function accountName(accounts: Account[] | null, id: number): string {
   return accounts?.find((account) => account.id === id)?.name ?? `#${id}`
 }
 
+/** Whether the account is closed; an unknown account is treated as closed. */
+export function isAccountClosed(accounts: Account[] | null, id: number): boolean {
+  const account = accounts?.find((row) => row.id === id)
+  return account === undefined || account.closed_at !== null
+}
+
 /** The market value of a holding, in the instrument's currency. */
 export function holdingValue(holding: Holding, instrument: Instrument | undefined): number | null {
   const price = instrument?.latest_price?.close

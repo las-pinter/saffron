@@ -60,6 +60,9 @@ export interface SettingsView {
     openai_base: string
     openai_model: string
     openai_key_set: boolean
+    opencode_base: string
+    opencode_model: string
+    opencode_key_set: boolean
     cap_eur: string
     prices: string
   }

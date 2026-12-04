@@ -1,4 +1,5 @@
-//! The `OpenAI`-compatible chat wire format, shared by `OpenAI` and Ollama.
+//! The `OpenAI`-compatible chat wire format, shared by `OpenAI`, Ollama, and
+//! `OpenCode` Go.
 
 use serde::Deserialize;
 use serde_json::{Value, json};

@@ -63,6 +63,25 @@
   "settings": {
     "title": "Settings",
     "subtitle": "Signed in as {{name}}.",
+    "groups": {
+      "account": {
+        "title": "Your account",
+        "description": "Sign in and keep this account secure."
+      },
+      "members": {
+        "title": "Members",
+        "description": "Who can sign in to this server."
+      },
+      "server": {
+        "title": "This server",
+        "description": "Prices, news, notifications, and scheduled scans."
+      },
+      "ai": {
+        "title": "Artificial intelligence",
+        "description": "Which model answers, and what it may read.",
+        "memberDescription": "What the assistant may read from your data."
+      }
+    },
     "password": {
       "title": "Password",
       "description": "Changing it signs out your other sessions.",
@@ -172,12 +191,18 @@
       "provider": "Provider",
       "providerAnthropic": "Anthropic",
       "providerOpenai": "OpenAI-compatible",
+      "providerOpenCodeGo": "OpenCode Go",
       "anthropicModel": "Anthropic model",
       "anthropicKey": "Anthropic API key",
       "openaiBase": "Endpoint URL",
       "openaiBaseHint": "An OpenAI-compatible endpoint, such as OpenAI or a local Ollama. It needs https unless it is on this machine or a private network.",
       "openaiModel": "Model",
       "openaiKey": "API key",
+      "opencodeBase": "OpenCode Go endpoint",
+      "opencodeBaseHint": "The default is https://opencode.ai/inference/go/openai/v1. It needs https unless it is on this machine or a private network.",
+      "opencodeModel": "OpenCode Go model",
+      "opencodeKey": "OpenCode Go API key",
+      "opencodeHint": "OpenCode Go bills a subscription, but Saffron still prices its tokens: a priced model counts against the monthly EUR budget, and an unpriced one is logged at zero cost. Saffron sends the client, session, and User-Agent headers Go expects.",
       "keySet": "A key is stored; type a new one to replace it.",
       "keyUnset": "No key stored yet.",
       "cap": "Monthly budget (EUR)",
@@ -193,6 +218,7 @@
       "anthropicBase": "Anthropic endpoint",
       "removeKeyAnthropic": "Remove the saved Anthropic key",
       "removeKeyOpenai": "Remove the saved OpenAI key",
+      "removeKeyOpenCode": "Remove the saved OpenCode Go key",
       "statusFailed": "The AI status could not be read; try again after correcting the settings.",
       "anthropicBaseHint": "For a proxy or a private gateway; the default is https://api.anthropic.com. It needs https unless it is on this machine or a private network.",
       "webSearch": "Allow web search in the ask box",
@@ -253,10 +279,13 @@
       "priceDate": "as of {{date}}",
       "stale": "stale",
       "noPrice": "No price",
-      "cashValue": "Cash {{cash}} · realized {{realized}}"
+      "cashValue": "Cash {{cash}} · realized {{realized}}",
+      "actions": "Actions",
+      "addNamed": "Add transaction for {{name}} in {{account}}"
     },
     "instrument": {
       "change": "Change",
+      "quickPicks": "Recent and held",
       "search": "Find an instrument",
       "searchHint": "Ticker, ISIN, or name.",
       "find": "Search",

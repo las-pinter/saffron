@@ -13,8 +13,9 @@ stocks, UCITS ETFs, US stocks, and a Finnish capital-income estimate — but
 nothing country-specific is hard-coded: currencies, exchanges, and data
 providers are configuration.
 
-> **Status:** v1.1.0 — the light theme, MCP write tools, the Finnish tax suite,
-> chart readouts, and on-demand refreshes. See the
+> **Status:** v1.2.0 — OpenCode Go as an AI provider, grouped settings, recent
+> and held instruments in the transaction form, and add shortcuts on the
+> holding page and position rows. See the
 > [release notes](https://github.com/las-pinter/saffron/releases).
 > Saffron never places orders and is not financial advice.
 
@@ -46,7 +47,7 @@ providers are configuration.
   position.
 - **AI that shows its work.** A daily digest, a buy/hold/sell/watch opinion with
   a measured track record, and an ask box that answers from your own data.
-  Works with Anthropic, OpenAI, or a local Ollama.
+  Works with Anthropic, OpenAI, a local Ollama, or OpenCode Go.
 - **Discovery.** A curated, editable universe and a daily scan ranked by fit to
   your portfolio.
 - **Agents with bounded access.** An MCP endpoint with read-only tokens by
@@ -72,7 +73,7 @@ curl -fO https://raw.githubusercontent.com/las-pinter/saffron/main/compose.yaml
 ```
 
 The compose file pulls `ghcr.io/las-pinter/saffron:latest` (pin a version such
-as `:1.1.0` for a release) and keeps your data in the `saffron-data` volume. If
+as `:1.2.0` for a release) and keeps your data in the `saffron-data` volume. If
 the GitHub package is private on your account, run `docker login ghcr.io`
 first.
 
@@ -161,9 +162,11 @@ user and can be shared with another as a **viewer** (reads everything) or an
 
 **Holdings** carries the accounts, the positions with values, and the
 transactions with an add/edit form. Accounts are created, renamed, closed, and
-reopened there. A transfer of units between accounts keeps the original
-purchase day; a CSV import previews every row and reports duplicates before
-anything is written.
+reopened there. The form offers the portfolio's recent and held instruments
+before the search, and a transaction can be started from an instrument's page
+or from its position row, with the instrument and account already filled in. A
+transfer of units between accounts keeps the original purchase day; a CSV
+import previews every row and reports duplicates before anything is written.
 
 ### Performance, alerts, news, AI, tax
 

@@ -254,7 +254,8 @@ curl -X PATCH http://localhost:8640/api/settings \
 ## AI web search
 
 Off by default. An administrator picks a provider that offers search (Anthropic;
-an OpenAI-compatible endpoint has none), each user switches it on under
+an OpenAI-compatible endpoint or OpenCode Go has none), each user switches it on
+under
 Settings, and every question in the ask box opts in once more. The pages an
 answer used are listed with it as links, and one search adds EUR 0.01 to the
 call log beside its tokens, inside the monthly cap. The scheduled digest never
@@ -296,9 +297,9 @@ token, and a revoked token answers 401.
 
 ## AI provider
 
-The AI features call one configured provider: Anthropic, or any
-OpenAI-compatible endpoint such as OpenAI or a local Ollama. Both are
-configured under Settings → AI assistant; the keys are sealed with
+The AI features call one configured provider: Anthropic, any
+OpenAI-compatible endpoint such as OpenAI or a local Ollama, or OpenCode Go.
+All are configured under Settings → AI assistant; the keys are sealed with
 `secret.key` and never come back from the API.
 
 ```sh
@@ -317,9 +318,29 @@ until the next month or a higher cap. A user may turn on privacy mode
 (`PATCH /api/ai/privacy`), which keeps every EUR amount out of that user's
 AI prompts and leaves only weights.
 
-`ai_anthropic_base` and `ai_openai_base` replace the endpoint roots, so a proxy
-or a local gateway can stand in. A remote endpoint must use https: a plain-http
-address is refused as `insecure_url` unless it is a local or private host
+OpenCode Go is a third provider with its own model, key, and
+`ai_opencode_base` (default `https://opencode.ai/inference/go/openai/v1`). It
+speaks the OpenAI chat format through Go's gateway and sends the
+`x-opencode-client`, `x-opencode-session`, and client User-Agent headers Go
+asks for; the session id is stable across the tool rounds of one question. Go bills a subscription, but
+Saffron still prices its tokens from the table: a priced Go model counts against
+the EUR monthly budget, an unpriced one is logged at zero cost, and the cap
+gates Go calls like any other provider. The provider documents Go for
+coding-agent traffic, so its terms are worth checking before a finance app uses
+it.
+
+```sh
+curl -X PATCH http://localhost:8640/api/settings \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt \
+  -d '{"ai_provider":"opencode-go","ai_opencode_model":"<model>",
+       "ai_opencode_key":"<go key>"}'
+```
+
+`ai_anthropic_base`, `ai_openai_base`, and `ai_opencode_base` replace the
+endpoint roots, so a proxy or a local gateway can stand in. A remote endpoint
+must use https: a plain-http address is refused as `insecure_url` unless it is
+a local or private host
 (localhost, a bare service name, `.lan`, `.home.arpa`, `.local`, `.internal`, or
 a loopback, private, link-local, or Tailscale address). `GET /api/ai/status`
 still answers, naming the reason in `endpoint_error`, so the settings form can

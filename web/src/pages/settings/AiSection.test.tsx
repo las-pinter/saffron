@@ -121,6 +121,8 @@ describe('AiSection', () => {
       ai_anthropic_model: 'claude-sonnet-5-5',
       ai_openai_base: 'https://api.openai.com/v1',
       ai_openai_model: 'llama3',
+      ai_opencode_base: 'https://opencode.ai/inference/go/openai/v1',
+      ai_opencode_model: '',
       ai_cap_eur: '5',
       ai_prices: '',
     })
@@ -172,14 +174,61 @@ describe('AiSection', () => {
     ).toEqual({ ai_anthropic_key: '' })
   })
 
+  it('saves the OpenCode Go provider and key', async () => {
+    const calls = fakeApi(
+      api(aiView(), status(), {
+        'PATCH /settings': {
+          body: settings(aiView({ provider: 'opencode-go', opencode_model: 'a-go-model' })),
+        },
+      }),
+    )
+    const panel = await section()
+
+    await userEvent.selectOptions(await panel.findByLabelText('Provider'), 'opencode-go')
+    await userEvent.type(panel.getByLabelText('OpenCode Go model'), 'a-go-model')
+    await userEvent.type(panel.getByLabelText('OpenCode Go API key'), 'go-key')
+    await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
+
+    expect(await panel.findByText('AI settings saved.')).toBeInTheDocument()
+    expect(
+      calls.filter((call) => call.path === '/settings' && call.method === 'PATCH')[0]?.body,
+    ).toMatchObject({
+      ai_provider: 'opencode-go',
+      ai_opencode_base: 'https://opencode.ai/inference/go/openai/v1',
+      ai_opencode_model: 'a-go-model',
+      ai_opencode_key: 'go-key',
+    })
+  })
+
+  it('removes an OpenCode Go key and reads the status again', async () => {
+    const calls = fakeApi(
+      api(aiView({ opencode_key_set: true }), status(), {
+        'PATCH /settings': { body: settings(aiView()) },
+      }),
+    )
+    const panel = await section()
+
+    await userEvent.click(
+      await panel.findByRole('button', { name: 'Remove the saved OpenCode Go key' }),
+    )
+
+    expect(await panel.findByText('AI settings saved.')).toBeInTheDocument()
+    expect(
+      calls.filter((call) => call.path === '/settings' && call.method === 'PATCH')[0]?.body,
+    ).toEqual({ ai_opencode_key: '' })
+  })
+
   it('names each remove-key action after its provider', async () => {
-    fakeApi(api(aiView({ anthropic_key_set: true, openai_key_set: true })))
+    fakeApi(api(aiView({ anthropic_key_set: true, openai_key_set: true, opencode_key_set: true })))
     const panel = await section()
 
     expect(
       await panel.findByRole('button', { name: 'Remove the saved Anthropic key' }),
     ).toBeInTheDocument()
     expect(panel.getByRole('button', { name: 'Remove the saved OpenAI key' })).toBeInTheDocument()
+    expect(
+      panel.getByRole('button', { name: 'Remove the saved OpenCode Go key' }),
+    ).toBeInTheDocument()
   })
 
   it('sends a key only when one is typed', async () => {

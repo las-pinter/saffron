@@ -1,5 +1,5 @@
-//! The two provider wire formats: Anthropic's Messages API and the `OpenAI`
-//! chat-completions API that `OpenAI` and Ollama both speak.
+//! The provider wire formats: Anthropic's Messages API and the `OpenAI`
+//! chat-completions API that `OpenAI`, Ollama, and `OpenCode` Go speak.
 
 use std::time::Duration;
 
@@ -14,6 +14,9 @@ pub enum Kind {
     Anthropic,
     /// The `OpenAI` chat-completions API, which `OpenAI` and Ollama share.
     OpenAiCompatible,
+    /// `OpenCode` Go's OpenAI-compatible gateway, which asks for a session and
+    /// a client User-Agent on each conversation.
+    OpenCodeGo,
 }
 
 impl Kind {
@@ -22,7 +25,7 @@ impl Kind {
     pub fn supports_web_search(self) -> bool {
         match self {
             Self::Anthropic => true,
-            Self::OpenAiCompatible => false,
+            Self::OpenAiCompatible | Self::OpenCodeGo => false,
         }
     }
 
@@ -32,6 +35,7 @@ impl Kind {
         match self {
             Self::Anthropic => "anthropic",
             Self::OpenAiCompatible => "openai",
+            Self::OpenCodeGo => "opencode-go",
         }
     }
 
@@ -41,6 +45,7 @@ impl Kind {
         match text {
             "anthropic" => Some(Self::Anthropic),
             "openai" => Some(Self::OpenAiCompatible),
+            "opencode-go" => Some(Self::OpenCodeGo),
             _ => None,
         }
     }
@@ -159,6 +164,9 @@ impl Message {
 pub struct ChatRequest {
     /// Instructions that apply to the whole conversation.
     pub system: Option<String>,
+    /// A stable id for the conversation, when the caller keeps one across the
+    /// tool rounds that rebuild the request.
+    pub session: Option<String>,
     /// The conversation, oldest first.
     pub messages: Vec<Message>,
     /// The tools the model may call.
@@ -265,6 +273,10 @@ const ANTHROPIC_VERSION: &str = "2026-10-21";
 const TIMEOUT: Duration = Duration::from_secs(120);
 /// How much of a provider's error text reaches the log and the response.
 const ERROR_CHARS: usize = 200;
+/// The hex digits of an `OpenCode` session id.
+const HEX: &[u8; 16] = b"0123456789abcdef";
+/// The client name `OpenCode` Go attributes a request to.
+const OPENCODE_CLIENT: &str = "saffron";
 
 /// Calls the configured provider once.
 pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResponse, AiError> {
@@ -275,11 +287,11 @@ pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResp
         .map_err(|error| AiError::Unavailable(error.without_url().to_string()))?;
     let path = match config.kind {
         Kind::Anthropic => ANTHROPIC_PATH,
-        Kind::OpenAiCompatible => OPENAI_PATH,
+        Kind::OpenAiCompatible | Kind::OpenCodeGo => OPENAI_PATH,
     };
     let body = match config.kind {
         Kind::Anthropic => anthropic_body(config, request),
-        Kind::OpenAiCompatible => openai_body(config, request),
+        Kind::OpenAiCompatible | Kind::OpenCodeGo => openai_body(config, request),
     };
     let url = endpoint(&config.base, path)
         .ok_or_else(|| AiError::Unavailable("the endpoint is not an http address".to_owned()))?;
@@ -294,6 +306,16 @@ pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResp
             Some(key) => call.bearer_auth(key),
             None => call,
         },
+        Kind::OpenCodeGo => {
+            let key = config.key.as_deref().ok_or(AiError::NotConfigured)?;
+            call.bearer_auth(key)
+                .header(
+                    reqwest::header::USER_AGENT,
+                    concat!("saffron/", env!("CARGO_PKG_VERSION")),
+                )
+                .header("x-opencode-client", OPENCODE_CLIENT)
+                .header("x-opencode-session", opencode_session(request))
+        }
     };
     let response = call
         .send()
@@ -307,10 +329,31 @@ pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResp
     if status.is_success() {
         return match config.kind {
             Kind::Anthropic => parse_anthropic(&text),
-            Kind::OpenAiCompatible => parse_openai(&text),
+            Kind::OpenAiCompatible | Kind::OpenCodeGo => parse_openai(&text),
         };
     }
     Err(failure(status, request.web_search, &text))
+}
+
+/// A stable session id for an `OpenCode` Go conversation. A caller that keeps
+/// one conversation across tool rounds passes its own id; otherwise the first
+/// message anchors it, because the later rounds only add messages.
+fn opencode_session(request: &ChatRequest) -> String {
+    use sha2::{Digest, Sha256};
+
+    let mut digest = Sha256::new();
+    if let Some(session) = &request.session {
+        digest.update(session.as_bytes());
+    } else if let Some(first) = request.messages.first() {
+        digest.update(first.content.as_bytes());
+    }
+    let hash = digest.finalize();
+    let mut id = String::from("ses_");
+    for byte in hash.iter().take(16) {
+        id.push(HEX[(byte >> 4) as usize] as char);
+        id.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    id
 }
 
 /// The base URL with the API path appended; a base that cannot take a path is
@@ -364,6 +407,71 @@ fn message(body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn request(first: &str) -> ChatRequest {
+        ChatRequest {
+            system: None,
+            session: None,
+            messages: vec![Message::user(first)],
+            tools: Vec::new(),
+            max_tokens: 64,
+            web_search: false,
+        }
+    }
+
+    #[test]
+    fn opencode_go_parses_and_names_itself() {
+        assert_eq!(Kind::parse("opencode-go"), Some(Kind::OpenCodeGo));
+        assert_eq!(Kind::OpenCodeGo.as_str(), "opencode-go");
+        assert!(!Kind::OpenCodeGo.supports_web_search());
+    }
+
+    #[test]
+    fn an_opencode_session_follows_the_first_message() {
+        let conversation = request("What should I do?");
+        let session = opencode_session(&conversation);
+
+        assert!(session.starts_with("ses_"), "{session}");
+        assert_eq!(
+            session,
+            opencode_session(&conversation),
+            "the same message keeps it"
+        );
+
+        let mut rounds = conversation.clone();
+        rounds.messages.push(Message::user("A later tool round"));
+        assert_eq!(
+            session,
+            opencode_session(&rounds),
+            "the tool rounds keep the session"
+        );
+
+        assert_ne!(
+            session,
+            opencode_session(&request("Another question")),
+            "a new conversation gets its own"
+        );
+    }
+
+    #[test]
+    fn an_opencode_session_prefers_the_callers_id() {
+        let mut request = request("What should I do?");
+        let mut other = request.clone();
+        request.session = Some("conversation-1".to_owned());
+        other.session = Some("conversation-2".to_owned());
+
+        let session = opencode_session(&request);
+        assert_eq!(
+            session,
+            opencode_session(&request),
+            "the caller's id is stable"
+        );
+        assert_ne!(
+            session,
+            opencode_session(&other),
+            "two conversations with the same first message stay apart"
+        );
+    }
 
     #[test]
     fn a_failed_status_carries_the_providers_message() {

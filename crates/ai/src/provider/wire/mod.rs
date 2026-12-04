@@ -21,6 +21,7 @@ mod support {
             base: Url::parse(match kind {
                 Kind::Anthropic => "https://api.anthropic.com",
                 Kind::OpenAiCompatible => "https://api.openai.com/v1",
+                Kind::OpenCodeGo => "https://opencode.ai/inference/go/openai/v1",
             })
             .expect("url"),
             model: "a-model".to_owned(),
@@ -31,6 +32,7 @@ mod support {
     pub(super) fn request() -> ChatRequest {
         ChatRequest {
             system: Some("Be brief.".to_owned()),
+            session: None,
             messages: vec![Message::user("Hello")],
             tools: Vec::new(),
             max_tokens: 64,

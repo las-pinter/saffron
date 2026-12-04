@@ -94,7 +94,11 @@ export function PasskeysSection() {
   }
 
   return (
-    <Card title={t('settings.passkeys.title')} description={t('settings.passkeys.description')}>
+    <Card
+      title={t('settings.passkeys.title')}
+      description={t('settings.passkeys.description')}
+      headingLevel={3}
+    >
       <div
         ref={list}
         role="group"

@@ -32,23 +32,43 @@ function settings(user = LAS) {
 }
 
 describe('SettingsPage', () => {
-  it('shows every section to an administrator', async () => {
+  it('groups every section for an administrator', async () => {
     fakeApi(settings())
     renderApp('/settings')
 
-    for (const name of ['Password', 'Two-factor sign-in', 'Passkeys', 'Users', 'Installation']) {
-      expect(await screen.findByRole('region', { name })).toBeInTheDocument()
+    const account = within(
+      await screen.findByRole('region', {
+        name: 'Your account',
+        description: 'Sign in and keep this account secure.',
+      }),
+    )
+    expect(account.getByRole('heading', { name: 'Your account', level: 2 })).toBeInTheDocument()
+    expect(account.getByRole('heading', { name: 'Password', level: 3 })).toBeInTheDocument()
+    for (const name of ['Password', 'Two-factor sign-in', 'Passkeys']) {
+      expect(account.getByRole('region', { name })).toBeInTheDocument()
     }
+    const members = within(await screen.findByRole('region', { name: 'Members' }))
+    expect(members.getByRole('region', { name: 'Users' })).toBeInTheDocument()
+    const server = within(await screen.findByRole('region', { name: 'This server' }))
+    expect(server.getByRole('region', { name: 'Installation' })).toBeInTheDocument()
+    const ai = within(await screen.findByRole('region', { name: 'Artificial intelligence' }))
+    expect(ai.getByRole('region', { name: 'AI privacy' })).toBeInTheDocument()
+    expect(ai.getByRole('region', { name: 'AI assistant' })).toBeInTheDocument()
     expect(screen.getByText('Signed in as Laszlo.')).toBeInTheDocument()
   })
 
-  it('hides administration from a member who is not an administrator', async () => {
+  it('hides the administration groups from a member', async () => {
     fakeApi(settings(BOB))
     renderApp('/settings')
 
-    expect(await screen.findByRole('region', { name: 'Passkeys' })).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Users' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Installation' })).not.toBeInTheDocument()
+    const account = within(await screen.findByRole('region', { name: 'Your account' }))
+    expect(account.getByRole('region', { name: 'Passkeys' })).toBeInTheDocument()
+    const ai = within(await screen.findByRole('region', { name: 'Artificial intelligence' }))
+    expect(ai.getByText('What the assistant may read from your data.')).toBeInTheDocument()
+    expect(ai.getByRole('region', { name: 'AI privacy' })).toBeInTheDocument()
+    expect(ai.queryByRole('region', { name: 'AI assistant' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Members' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'This server' })).not.toBeInTheDocument()
   })
 
   it('changes the password and reports it', async () => {

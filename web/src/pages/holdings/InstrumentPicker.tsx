@@ -15,11 +15,13 @@ export interface PickedInstrument {
 
 interface InstrumentPickerProps {
   value: PickedInstrument | null
+  /** Offered above the search: the portfolio's recent and held instruments. */
+  quickPicks?: PickedInstrument[]
   onPick: (instrument: PickedInstrument | null) => void
 }
 
 /** Finds an instrument by ticker, ISIN, or name, adding it to Saffron if new. */
-export function InstrumentPicker({ value, onPick }: InstrumentPickerProps) {
+export function InstrumentPicker({ value, quickPicks = [], onPick }: InstrumentPickerProps) {
   const { t } = useTranslation()
   const messageOf = useErrorMessage()
   const [query, setQuery] = useState('')
@@ -55,14 +57,20 @@ export function InstrumentPicker({ value, onPick }: InstrumentPickerProps) {
             symbol: hit.symbol,
             ...(isin ? { isin } : {}),
           })
-      onPick({ id: view.id, name: view.name, currency: view.currency })
-      setResults(null)
-      setQuery('')
+      pick({ id: view.id, name: view.name, currency: view.currency })
     } catch (failure) {
       setError(messageOf(failure))
     } finally {
       setBusy(false)
     }
+  }
+
+  // A chosen instrument replaces the search; its old results must not linger.
+  function pick(instrument: PickedInstrument) {
+    setQuery('')
+    setResults(null)
+    setIsin(null)
+    onPick(instrument)
   }
 
   if (value) {
@@ -82,6 +90,27 @@ export function InstrumentPicker({ value, onPick }: InstrumentPickerProps) {
 
   return (
     <div className="space-y-3">
+      {quickPicks.length > 0 ? (
+        <fieldset className="space-y-2">
+          <legend className="text-xs text-sf-text-muted">
+            {t('holdings.instrument.quickPicks')}
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {quickPicks.map((picked) => (
+              <Button
+                key={picked.id}
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => pick(picked)}
+              >
+                {picked.name}
+                <span className="text-xs text-sf-text-muted">({picked.currency})</span>
+              </Button>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-0 flex-1">
           <Field

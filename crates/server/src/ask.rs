@@ -5,6 +5,7 @@ use axum::{Json, Router, extract::State, routing::post};
 use saffron_ai::{ChatRequest, Message, ToolCall};
 use saffron_db::audit;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::{
     ai::{self, Call as AiCall, complete},
@@ -92,6 +93,8 @@ pub async fn ask(
         portfolio.id,
     ))];
     let tools = crate::tools::definitions();
+    // One id for the whole question, so every tool round shares one session.
+    let conversation = Uuid::new_v4().simple().to_string();
     let mut used: Vec<String> = Vec::new();
     let mut sources: Vec<String> = Vec::new();
     for round in 0..ROUNDS {
@@ -102,6 +105,7 @@ pub async fn ask(
                 purpose: PURPOSE,
                 request: ChatRequest {
                     system: Some(saffron_ai::ask::ASK_SYSTEM.to_owned()),
+                    session: Some(conversation.clone()),
                     messages: messages.clone(),
                     tools: tools.clone(),
                     max_tokens: MAX_TOKENS,
@@ -152,6 +156,7 @@ pub async fn ask(
             purpose: PURPOSE,
             request: ChatRequest {
                 system: Some(system),
+                session: Some(conversation),
                 messages,
                 tools: Vec::new(),
                 max_tokens: MAX_TOKENS,

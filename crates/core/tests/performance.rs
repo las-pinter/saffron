@@ -370,6 +370,79 @@ fn the_benchmark_is_normalized_to_one_hundred() {
 }
 
 #[test]
+fn a_benchmark_rate_gap_does_not_mark_the_portfolio_unpriced() {
+    let accounts = [account(1, EUR)];
+    let transactions = [deposit(1, 1, "2026-01-05", "100", EUR)];
+    // FUND is priced in USD and no USD rate is stored.
+    let market = market(&[(FUND, &[("2026-01-05", "100")])], &[]);
+    let instruments = info();
+
+    let report = read(&Input {
+        accounts: &accounts,
+        transactions: &transactions,
+        base_currency: EUR,
+        market: &market,
+        instruments: &instruments,
+        benchmark: Some(FUND),
+        targets: None,
+        from: date("2026-01-05"),
+        to: date("2026-01-10"),
+    })
+    .expect("a valid book");
+
+    assert!(
+        report.unpriced_currencies.is_empty(),
+        "a benchmark rate gap is not a portfolio currency gap"
+    );
+    assert!(
+        report.unpriced_instruments.is_empty(),
+        "a benchmark rate gap is not a holding gap"
+    );
+    assert!(
+        report.benchmark.is_empty(),
+        "the benchmark has no series without its rate"
+    );
+    assert_eq!(report.benchmark_percent, None);
+}
+
+#[test]
+fn account_cash_is_reported_in_the_base_currency() {
+    let accounts = [account(1, EUR), account(2, USD)];
+    let transactions = [
+        deposit(1, 1, "2026-01-02", "1000", EUR),
+        deposit(2, 2, "2026-01-02", "550", USD),
+    ];
+    let market = market(&[], &[("2026-01-02", &[("USD", "1.1")])]);
+
+    let report = report(
+        &accounts,
+        &transactions,
+        &market,
+        "2026-01-02",
+        "2026-01-03",
+    );
+
+    assert_eq!(report.cash_value, Some(dec("1500")));
+}
+
+#[test]
+fn cash_without_a_rate_is_none() {
+    let accounts = [account(2, USD)];
+    let transactions = [deposit(2, 2, "2026-01-02", "550", USD)];
+    let market = market(&[], &[]);
+
+    let report = report(
+        &accounts,
+        &transactions,
+        &market,
+        "2026-01-02",
+        "2026-01-03",
+    );
+
+    assert_eq!(report.cash_value, None);
+}
+
+#[test]
 fn allocation_groups_market_values_and_shows_drift() {
     let accounts = [account(1, EUR), account(2, USD)];
     let transactions = [

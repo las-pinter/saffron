@@ -25,6 +25,8 @@ export interface HoldingData {
   /** The portfolio's currency, which the values are quoted in. */
   baseCurrency: string | null
   error: string | null
+  /** Re-reads everything; call it after writing a transaction. */
+  reload: () => Promise<void>
 }
 
 interface Read {
@@ -79,6 +81,17 @@ export function useHolding(
     setError(null)
   }, [])
 
+  const reload = useCallback(async () => {
+    if (portfolioId === null || instrumentId === null) return
+    const generation = ++latest.current
+    try {
+      const read = await readHolding(portfolioId, instrumentId, range)
+      if (latest.current === generation) apply(read)
+    } catch (failure) {
+      if (latest.current === generation) setError(messageOf(failure))
+    }
+  }, [portfolioId, instrumentId, range, apply, messageOf])
+
   useEffect(() => {
     if (portfolioId === null || instrumentId === null) return
     let live = true
@@ -105,5 +118,6 @@ export function useHolding(
     accounts: data?.accounts ?? null,
     baseCurrency: data?.baseCurrency ?? null,
     error,
+    reload,
   }
 }

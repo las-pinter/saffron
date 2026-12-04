@@ -41,7 +41,11 @@ export function PasswordSection() {
   }
 
   return (
-    <Card title={t('settings.password.title')} description={t('settings.password.description')}>
+    <Card
+      title={t('settings.password.title')}
+      description={t('settings.password.description')}
+      headingLevel={3}
+    >
       <form onSubmit={submit} className="space-y-4">
         <Field
           label={t('settings.password.current')}

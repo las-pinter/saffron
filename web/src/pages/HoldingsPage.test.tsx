@@ -31,6 +31,98 @@ describe('HoldingsPage', () => {
     expect(screen.getByText(formatDate('2026-11-20'))).toBeInTheDocument()
   })
 
+  it('adds a transaction from a position row', async () => {
+    const calls = fakeApi({
+      ...book(),
+      // A second open account, listed first, must not win over the row's account.
+      'GET /portfolios/7/accounts': {
+        body: [{ ...ACCOUNT, id: 12, name: 'Broker' }, ACCOUNT],
+      },
+      'POST /portfolios/7/transactions': { body: { ...BUY, id: 22 } },
+    })
+    renderApp('/holdings')
+
+    const positions = within(await screen.findByRole('region', { name: 'Positions' }))
+    await userEvent.click(
+      await positions.findByRole('button', {
+        name: 'Add transaction for Nokia in OP book-entry',
+      }),
+    )
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    expect(form.getByRole('button', { name: 'Change' })).toBeInTheDocument()
+    expect(form.getByLabelText('Account')).toHaveValue('11')
+
+    await userEvent.type(form.getByLabelText('Units'), '1')
+    await userEvent.type(form.getByLabelText('Price'), '60')
+    const reads = amount(calls, '/portfolios/7/holdings').length
+    await userEvent.click(form.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Transaction recorded.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions', 'POST')[0]?.body).toMatchObject({
+      instrument_id: 3,
+      account_id: 11,
+      quantity: '1',
+      price: '60',
+    })
+    expect(amount(calls, '/portfolios/7/holdings').length).toBeGreaterThan(reads)
+  })
+
+  it('switches from a preset add form to an edited row', async () => {
+    fakeApi({
+      ...book(),
+      'PATCH /portfolios/7/transactions/21': { body: { ...BUY, price: '4.60' } },
+    })
+    renderApp('/holdings')
+
+    const positions = within(await screen.findByRole('region', { name: 'Positions' }))
+    await userEvent.click(
+      await positions.findByRole('button', { name: /Add transaction for Nokia/ }),
+    )
+    await screen.findByRole('form', { name: 'Add transaction' })
+
+    const transactions = within(await screen.findByRole('region', { name: 'Transactions' }))
+    await userEvent.click(
+      await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
+    )
+
+    const form = within(await screen.findByRole('form', { name: 'Edit transaction' }))
+    expect(form.getByLabelText('Price')).toHaveValue('50')
+  })
+
+  it('hides the empty notice while a row form is open', async () => {
+    fakeApi({ ...book(), 'GET /portfolios/7/transactions': { body: [] } })
+    renderApp('/holdings')
+
+    const positions = within(await screen.findByRole('region', { name: 'Positions' }))
+    await userEvent.click(
+      await positions.findByRole('button', { name: /Add transaction for Nokia/ }),
+    )
+    await screen.findByRole('form', { name: 'Add transaction' })
+
+    expect(screen.queryByText('No transactions yet.')).toBeNull()
+  })
+
+  it('hides the row add action from a viewer', async () => {
+    fakeApi(book({ ...PORTFOLIO, role: 'viewer' }))
+    renderApp('/holdings')
+
+    const positions = within(await screen.findByRole('region', { name: 'Positions' }))
+    expect(await positions.findByText('Nokia')).toBeInTheDocument()
+    expect(positions.queryByRole('button', { name: /Add transaction/ })).toBeNull()
+  })
+
+  it('hides the row add action for a closed account', async () => {
+    fakeApi({
+      ...book(),
+      'GET /portfolios/7/accounts': { body: [{ ...ACCOUNT, closed_at: '2026-11-27T12:00:00Z' }] },
+    })
+    renderApp('/holdings')
+
+    const positions = within(await screen.findByRole('region', { name: 'Positions' }))
+    expect(await positions.findByText('Nokia')).toBeInTheDocument()
+    expect(positions.queryByRole('button', { name: /Add transaction/ })).toBeNull()
+  })
+
   it('creates the first portfolio from the empty state', async () => {
     const calls = fakeApi({
       'GET /auth/state': signedIn(LAS),

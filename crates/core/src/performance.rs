@@ -190,6 +190,9 @@ pub struct Report {
     pub xirr_percent: Option<Decimal>,
     /// The benchmark's return over the range, in percent.
     pub benchmark_percent: Option<Decimal>,
+    /// Account cash at the close of the range, in the base currency; `None`
+    /// when a cash balance has no rate.
+    pub cash_value: Option<Decimal>,
     /// The benchmark index, 100 at the range's start.
     pub benchmark: Vec<BenchmarkPoint>,
     /// The allocation at the end of the range.
@@ -214,6 +217,7 @@ pub fn read(input: &Input<'_>) -> Result<Report, BookError> {
             twr_percent: None,
             xirr_percent: None,
             benchmark_percent: None,
+            cash_value: None,
             benchmark: Vec::new(),
             allocation: Allocation::default(),
             holdings: Vec::new(),
@@ -244,7 +248,7 @@ pub fn read(input: &Input<'_>) -> Result<Report, BookError> {
         })?;
     }
     let book = book::read_until(input.accounts, input.transactions, input.to)?;
-    let (benchmark, benchmark_percent) = benchmark_of(input, &mut gaps);
+    let (benchmark, benchmark_percent) = benchmark_of(input);
     let total = points.last().map_or(Decimal::ZERO, |point| point.value);
     // The holdings row list names the gaps of its own valuation, not the range's:
     // a holding whose first price is today is priced, though earlier days were not.
@@ -256,6 +260,7 @@ pub fn read(input: &Input<'_>) -> Result<Report, BookError> {
         points,
         benchmark_percent,
         benchmark,
+        cash_value: cash_value_of(&book, input),
         allocation: allocation_of(&book, input, &mut gaps),
         holdings,
         unpriced_instruments: gaps.instruments.into_iter().collect(),
@@ -657,7 +662,7 @@ fn npv(flows: &[(i64, f64)], rate: f64) -> f64 {
 }
 
 /// The benchmark series, normalized to 100 at the range's start.
-fn benchmark_of(input: &Input<'_>, gaps: &mut Gaps) -> (Vec<BenchmarkPoint>, Option<Decimal>) {
+fn benchmark_of(input: &Input<'_>) -> (Vec<BenchmarkPoint>, Option<Decimal>) {
     let Some(instrument) = input.benchmark else {
         return (Vec::new(), None);
     };
@@ -676,7 +681,8 @@ fn benchmark_of(input: &Input<'_>, gaps: &mut Gaps) -> (Vec<BenchmarkPoint>, Opt
         input.base_currency,
         input.from,
     ) else {
-        gaps.currencies.insert(currency.clone());
+        // A missing benchmark rate leaves the series empty; it never enters
+        // the portfolio's own gap lists.
         return (Vec::new(), None);
     };
     if first <= Decimal::ZERO {
@@ -705,6 +711,25 @@ fn benchmark_of(input: &Input<'_>, gaps: &mut Gaps) -> (Vec<BenchmarkPoint>, Opt
         .last()
         .map(|point| (point.value - Decimal::from(100)).round_dp(4));
     (points, percent)
+}
+
+/// Account cash at the close of the range, in the base currency; `None` when
+/// a cash balance has no rate.
+fn cash_value_of(book: &Book, input: &Input<'_>) -> Option<Decimal> {
+    let mut total = Decimal::ZERO;
+    for state in book.accounts.values() {
+        if state.cash.is_zero() {
+            continue;
+        }
+        total += to_base(
+            input.market,
+            state.cash,
+            &state.currency,
+            input.base_currency,
+            input.to,
+        )?;
+    }
+    Some(total)
 }
 
 /// The allocation at the close of the range, by asset class and region.
