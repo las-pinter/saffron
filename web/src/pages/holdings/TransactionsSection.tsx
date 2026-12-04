@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Card } from '@/components/Card'
 import { ConfirmButton } from '@/components/ConfirmButton'
@@ -9,6 +9,7 @@ import {
   accountName,
   formatMoney,
   formatQuantity,
+  isAccountClosed,
   type Account,
   type AccountHoldings,
   type Instrument,
@@ -17,7 +18,7 @@ import {
 import { useErrorMessage } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
 import { quickPicks } from './quickPicks'
-import { TransactionForm } from './TransactionForm'
+import { TransactionForm, type TransactionPreset } from './TransactionForm'
 
 interface TransactionsSectionProps {
   portfolioId: number
@@ -26,6 +27,9 @@ interface TransactionsSectionProps {
   holdings: AccountHoldings[] | null
   instruments: Map<number, Instrument>
   readOnly: boolean
+  /** A row action elsewhere asked to start a new row with these values. */
+  preset: TransactionPreset | null
+  onPresetCleared: () => void
   reload: () => Promise<void>
 }
 
@@ -37,6 +41,8 @@ export function TransactionsSection({
   holdings,
   instruments,
   readOnly,
+  preset,
+  onPresetCleared,
   reload,
 }: TransactionsSectionProps) {
   const { t } = useTranslation()
@@ -45,6 +51,17 @@ export function TransactionsSection({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+
+  // A preset request from a position row takes over the form until it is done.
+  const opening = preset !== null ? 'new' : editing
+  const formRef = useRef<HTMLFormElement>(null)
+
+  // The row action opens the form in this card; bring it into view and focus it.
+  useEffect(() => {
+    if (preset === null) return
+    formRef.current?.scrollIntoView?.({ block: 'center' })
+    formRef.current?.focus()
+  }, [preset])
 
   const openAccounts = (accounts ?? []).filter((account) => account.closed_at === null)
   const rows = [...(transactions ?? [])].reverse()
@@ -79,6 +96,7 @@ export function TransactionsSection({
 
   async function saved(message: string) {
     setEditing(null)
+    onPresetCleared()
     await reload()
     setNotice(message)
     setError(null)
@@ -96,20 +114,31 @@ export function TransactionsSection({
           {t('common.loading')}
         </p>
       ) : null}
-      {transactions?.length === 0 && editing === null ? (
+      {transactions?.length === 0 && opening === null ? (
         <p className="text-sm text-sf-text-muted">{t('holdings.transactions.empty')}</p>
       ) : null}
 
-      {editing !== null ? (
+      {opening !== null ? (
         <TransactionForm
-          key={editing === 'new' ? 'new' : editing.id}
+          key={
+            preset !== null
+              ? `preset-${preset.instrument.id}-${preset.accountId ?? 'none'}`
+              : opening === 'new'
+                ? 'new'
+                : opening.id
+          }
           portfolioId={portfolioId}
           accounts={openAccounts}
           instruments={instruments}
           quickPicks={quickPicks(transactions, holdings, instruments)}
-          initial={editing === 'new' ? null : editing}
+          preset={preset}
+          formRef={formRef}
+          initial={opening === 'new' ? null : opening}
           onSaved={saved}
-          onCancel={() => setEditing(null)}
+          onCancel={() => {
+            setEditing(null)
+            onPresetCleared()
+          }}
         />
       ) : readOnly ? null : (
         <div className="mb-4">
@@ -165,8 +194,7 @@ export function TransactionsSection({
             </thead>
             <tbody>
               {rows.map((row) => {
-                const accountClosed =
-                  accounts?.find((account) => account.id === row.account_id)?.closed_at != null
+                const accountClosed = isAccountClosed(accounts, row.account_id)
                 return (
                   <tr key={row.id} className="border-t border-sf-divider align-top">
                     <td className="py-2 pr-3 whitespace-nowrap">{formatDate(row.date)}</td>
@@ -203,7 +231,10 @@ export function TransactionsSection({
                               variant="ghost"
                               disabled={busy}
                               aria-label={actionLabel('edit', row)}
-                              onClick={() => setEditing(row)}
+                              onClick={() => {
+                                onPresetCleared()
+                                setEditing(row)
+                              }}
                             >
                               {t('holdings.transactions.edit')}
                             </Button>

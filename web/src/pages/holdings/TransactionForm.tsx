@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ErrorText } from '@/components/Feedback'
 import { Field, SelectField } from '@/components/Field'
@@ -35,6 +35,8 @@ interface TransactionFormProps {
   /** The instruments offered before the search in the picker. */
   quickPicks: PickedInstrument[]
   preset?: TransactionPreset | null
+  /** Lets a host bring the form into view when it opens from elsewhere. */
+  formRef?: Ref<HTMLFormElement>
   initial: Transaction | null
   onSaved: (message: string) => void
   onCancel: () => void
@@ -47,6 +49,7 @@ export function TransactionForm({
   instruments,
   quickPicks,
   preset = null,
+  formRef,
   initial,
   onSaved,
   onCancel,
@@ -140,6 +143,8 @@ export function TransactionForm({
 
   return (
     <form
+      ref={formRef}
+      tabIndex={-1}
       onSubmit={submit}
       aria-label={
         initial ? t('holdings.transactions.editTitle') : t('holdings.transactions.addTitle')

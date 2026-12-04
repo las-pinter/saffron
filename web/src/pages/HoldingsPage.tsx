@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Card } from '@/components/Card'
 import { ErrorText } from '@/components/Feedback'
@@ -7,12 +8,15 @@ import { CreatePortfolioForm } from '@/portfolio/CreatePortfolioForm'
 import { AccountsSection } from './holdings/AccountsSection'
 import { PositionsSection } from './holdings/PositionsSection'
 import { TransactionsSection } from './holdings/TransactionsSection'
+import type { TransactionPreset } from './holdings/TransactionForm'
 import { useBook } from './holdings/useBook'
 
 /** One portfolio's book; the page keys it by portfolio id so a switch starts clean. */
 function BookView({ portfolio }: { portfolio: Portfolio }) {
   const book = useBook(portfolio.id)
   const readOnly = portfolio.role === 'viewer'
+  const [preset, setPreset] = useState<TransactionPreset | null>(null)
+  const presetCleared = useCallback(() => setPreset(null), [])
 
   if (book.error) return <ErrorText>{book.error}</ErrorText>
 
@@ -29,6 +33,8 @@ function BookView({ portfolio }: { portfolio: Portfolio }) {
         accounts={book.accounts}
         holdings={book.holdings}
         instruments={book.instruments}
+        canWrite={!readOnly}
+        onAdd={setPreset}
       />
       <TransactionsSection
         portfolioId={portfolio.id}
@@ -37,6 +43,8 @@ function BookView({ portfolio }: { portfolio: Portfolio }) {
         holdings={book.holdings}
         instruments={book.instruments}
         readOnly={readOnly}
+        preset={preset}
+        onPresetCleared={presetCleared}
         reload={book.reload}
       />
     </>
