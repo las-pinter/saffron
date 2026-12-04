@@ -1,4 +1,4 @@
-/** Dates as the interface shows them, through Intl so every locale works. */
+/** Dates as the interface shows them: DD/MM/YYYY for a day, the locale for a time. */
 
 /** Today's date in the browser's own time zone, as YYYY-MM-DD. */
 export function todayIso(): string {
@@ -58,13 +58,23 @@ export function formatScore(text: string | null | undefined): string {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(value)
 }
 
-/** A calendar day (YYYY-MM-DD) in the interface's locale. */
+/** Days in DD/MM/YYYY; the decision is recorded in docs/design/DESIGN.md. */
+const DAY = new Intl.DateTimeFormat('en-GB', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+})
+
+/** A calendar day (YYYY-MM-DD) as DD/MM/YYYY; an unparsable day is left alone. */
 export function formatDate(day: string): string {
   const [year = Number.NaN, month = Number.NaN, date = Number.NaN] = day.split('-').map(Number)
   if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(date)) return day
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(
-    new Date(year, month - 1, date),
-  )
+  return DAY.format(new Date(year, month - 1, date))
+}
+
+/** A date's day in the browser's own calendar, in the interface's day format. */
+function localDay(date: Date): string {
+  return DAY.format(date)
 }
 
 /** Whether a decimal text is above, below, or at zero. */
@@ -93,7 +103,7 @@ export function formatAxisTick(value: number, step: number): string {
 export function formatInstantDay(iso: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso.slice(0, 10)
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date)
+  return localDay(date)
 }
 
 /** The time of an instant, without its day. */
@@ -106,7 +116,5 @@ export function formatTime(iso: string): string {
 export function formatDateTime(iso: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    date,
-  )
+  return `${localDay(date)} ${formatTime(iso)}`
 }

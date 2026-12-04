@@ -18,7 +18,7 @@ import {
   type TransactionKind,
 } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
-import { todayIso } from '@/lib/format'
+import { formatDate, todayIso } from '@/lib/format'
 import { InstrumentPicker, type PickedInstrument } from './InstrumentPicker'
 
 /** Seeds a new row from the surface that opened the form. */
@@ -196,6 +196,7 @@ export function TransactionForm({
           name="date"
           type="date"
           required
+          hint={formatDate(date)}
           value={date}
           onChange={(event) => setDate(event.target.value)}
         />

@@ -217,6 +217,9 @@ describe('TransactionsSection', () => {
     )
     // The account can move; the row keeps its currency when it does.
     expect(await screen.findByLabelText('Account')).toBeEnabled()
+    // The native date input follows the browser; the hint states the day as DD/MM/YYYY.
+    const editForm = within(await screen.findByRole('form', { name: 'Edit transaction' }))
+    expect(editForm.getByText(editDate)).toBeInTheDocument()
     const price = await screen.findByLabelText('Price')
     expect(price).toHaveValue('50')
     await userEvent.clear(price)
