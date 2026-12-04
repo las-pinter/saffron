@@ -13,8 +13,9 @@ stocks, UCITS ETFs, US stocks, and a Finnish capital-income estimate — but
 nothing country-specific is hard-coded: currencies, exchanges, and data
 providers are configuration.
 
-> **Status:** v1.1.0 — the light theme, MCP write tools, the Finnish tax suite,
-> chart readouts, and on-demand refreshes. See the
+> **Status:** v1.2.0 — OpenCode Go as an AI provider, grouped settings, recent
+> and held instruments in the transaction form, and add shortcuts on the
+> holding page and position rows. See the
 > [release notes](https://github.com/las-pinter/saffron/releases).
 > Saffron never places orders and is not financial advice.
 
@@ -72,7 +73,7 @@ curl -fO https://raw.githubusercontent.com/las-pinter/saffron/main/compose.yaml
 ```
 
 The compose file pulls `ghcr.io/las-pinter/saffron:latest` (pin a version such
-as `:1.1.0` for a release) and keeps your data in the `saffron-data` volume. If
+as `:1.2.0` for a release) and keeps your data in the `saffron-data` volume. If
 the GitHub package is private on your account, run `docker login ghcr.io`
 first.
 
