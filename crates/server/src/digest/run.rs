@@ -193,6 +193,7 @@ async fn brief(state: &AppState, portfolio: &Portfolio) -> ApiResult<ChatRequest
     };
     Ok(ChatRequest {
         system: Some(saffron_ai::digest::DIGEST_SYSTEM.to_owned()),
+        session: None,
         messages: vec![Message::user(digest_message(&facts))],
         tools: Vec::new(),
         max_tokens: MAX_TOKENS,

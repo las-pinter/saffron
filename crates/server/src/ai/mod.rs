@@ -1,9 +1,9 @@
 //! LLM calls: the configured provider, the monthly cap, and the privacy mode.
 //!
-//! An administrator configures Anthropic and an OpenAI-compatible endpoint side
-//! by side with one default; every call is logged with its tokens and EUR cost,
-//! and the monthly cap refuses calls once it is spent. A user may switch privacy
-//! mode on, which keeps EUR amounts out of that user's prompts.
+//! An administrator configures Anthropic, an OpenAI-compatible endpoint, or
+//! `OpenCode` Go, with one default; every call is logged with its tokens and
+//! EUR cost, and the monthly cap refuses calls once it is spent. A user may
+//! switch privacy mode on, which keeps EUR amounts out of that user's prompts.
 
 mod call;
 pub mod endpoint;
@@ -34,7 +34,7 @@ use crate::{
     users::record_audit,
 };
 
-/// The chosen provider: `anthropic` or `openai`.
+/// The chosen provider: `anthropic`, `openai`, or `opencode-go`.
 pub const PROVIDER: &str = "ai.provider";
 /// The Anthropic model id.
 pub const ANTHROPIC_MODEL: &str = "ai.anthropic_model";
@@ -46,6 +46,12 @@ pub const OPENAI_BASE: &str = "ai.openai_base";
 pub const OPENAI_MODEL: &str = "ai.openai_model";
 /// The sealed OpenAI-compatible API key; a local Ollama needs none.
 pub const OPENAI_KEY: &str = "ai.openai_key";
+/// The `OpenCode` Go endpoint root.
+pub const OPENCODE_BASE: &str = "ai.opencode_base";
+/// The `OpenCode` Go model id.
+pub const OPENCODE_MODEL: &str = "ai.opencode_model";
+/// The sealed `OpenCode` Go API key.
+pub const OPENCODE_KEY: &str = "ai.opencode_key";
 /// The monthly budget in EUR.
 pub const CAP_EUR: &str = "ai.cap_eur";
 /// Price overrides as JSON, in EUR per million tokens.
@@ -67,10 +73,14 @@ pub const ANTHROPIC_BASE: &str = "https://api.anthropic.com";
 pub const ANTHROPIC_BASE_SETTING: &str = "ai.anthropic_base";
 /// The `OpenAI` endpoint root, replaced for Ollama.
 pub const DEFAULT_OPENAI_BASE: &str = "https://api.openai.com/v1";
+/// The `OpenCode` Go endpoint root.
+pub const DEFAULT_OPENCODE_BASE: &str = "https://opencode.ai/inference/go/openai/v1";
 /// The sealing purpose of the Anthropic key.
 pub const ANTHROPIC_KEY_PURPOSE: &str = "ai.anthropic_key";
 /// The sealing purpose of the OpenAI-compatible key.
 pub const OPENAI_KEY_PURPOSE: &str = "ai.openai_key";
+/// The sealing purpose of the `OpenCode` Go key.
+pub const OPENCODE_KEY_PURPOSE: &str = "ai.opencode_key";
 /// How long a call is kept in the log.
 pub const KEEP_DAYS: i64 = 365;
 /// How many calls a read returns without a limit.
@@ -78,8 +88,9 @@ const DEFAULT_LIMIT: i64 = 50;
 /// The largest read the call log answers.
 const MAX_LIMIT: i64 = 200;
 
-/// The configured provider, or `None` until one is set up (Anthropic needs a
-/// key; an OpenAI-compatible endpoint needs a model id).
+/// The configured provider, or `None` until one is set up (Anthropic and
+/// `OpenCode` Go need a key; `OpenCode` Go and an OpenAI-compatible endpoint
+/// need a model id).
 pub async fn config(state: &AppState) -> ApiResult<Option<Config>> {
     let kind = Kind::parse(&text_or(state, PROVIDER, DEFAULT_PROVIDER).await?)
         .ok_or_else(|| ApiError::internal("the stored AI provider is unknown"))?;
@@ -109,6 +120,21 @@ pub async fn config(state: &AppState) -> ApiResult<Option<Config>> {
                 base: openai_endpoint(state).await?,
                 model,
                 key: open_key(state, OPENAI_KEY, OPENAI_KEY_PURPOSE).await?,
+            }
+        }
+        Kind::OpenCodeGo => {
+            let Some(key) = open_key(state, OPENCODE_KEY, OPENCODE_KEY_PURPOSE).await? else {
+                return Ok(None);
+            };
+            let model = text_or(state, OPENCODE_MODEL, "").await?;
+            if model.is_empty() {
+                return Ok(None);
+            }
+            Config {
+                kind,
+                base: endpoint::url(&text_or(state, OPENCODE_BASE, DEFAULT_OPENCODE_BASE).await?)?,
+                model,
+                key: Some(key),
             }
         }
     };
@@ -291,6 +317,7 @@ pub async fn status(
         Some(config) => config.model.clone(),
         None => match Kind::parse(&provider) {
             Some(Kind::OpenAiCompatible) => text_or(&state, OPENAI_MODEL, "").await?,
+            Some(Kind::OpenCodeGo) => text_or(&state, OPENCODE_MODEL, "").await?,
             _ => text_or(&state, ANTHROPIC_MODEL, DEFAULT_ANTHROPIC_MODEL).await?,
         },
     };

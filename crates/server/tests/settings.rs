@@ -81,6 +81,9 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
                     "openai_base": "https://api.openai.com/v1",
                     "openai_model": "",
                     "openai_key_set": false,
+                    "opencode_base": "https://opencode.ai/inference/go/openai/v1",
+                    "opencode_model": "",
+                    "opencode_key_set": false,
                     "cap_eur": "10",
                     "prices": "",
                 },
@@ -141,6 +144,51 @@ async fn the_ai_provider_is_stored_and_its_key_is_sealed() {
         .await
         .expect("the sealed key");
     assert_ne!(stored, "sk-ant-secret");
+}
+
+#[tokio::test]
+async fn the_opencode_go_settings_are_stored_and_its_key_is_sealed() {
+    let market = market().await;
+
+    let saved = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({
+            "ai_provider": "opencode-go",
+            "ai_opencode_base": "http://127.0.0.1:11434/openai/v1",
+            "ai_opencode_model": "a-go-model",
+            "ai_opencode_key": "go-secret",
+        }))
+        .send()
+        .await;
+
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    let ai = &saved.json()["ai"];
+    assert_eq!(ai["provider"], json!("opencode-go"));
+    assert_eq!(
+        ai["opencode_base"],
+        json!("http://127.0.0.1:11434/openai/v1")
+    );
+    assert_eq!(ai["opencode_model"], json!("a-go-model"));
+    assert_eq!(ai["opencode_key_set"], json!(true));
+    assert!(ai.get("opencode_key").is_none(), "the key never comes back");
+    let stored: String = sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+        .bind("ai.opencode_key")
+        .fetch_one(&market.app.state.pool)
+        .await
+        .expect("the sealed key");
+    assert_ne!(stored, "go-secret");
+
+    let cleared = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({ "ai_opencode_key": "" }))
+        .send()
+        .await;
+    assert_eq!(cleared.status, StatusCode::OK, "{:?}", cleared.json());
+    assert_eq!(cleared.json()["ai"]["opencode_key_set"], json!(false));
 }
 
 #[tokio::test]

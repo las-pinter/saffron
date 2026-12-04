@@ -19,7 +19,7 @@ use super as ai;
 /// The LLM provider configuration; keys are never returned.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiView {
-    /// The chosen provider: `anthropic` or `openai`.
+    /// The chosen provider: `anthropic`, `openai`, or `opencode-go`.
     pub provider: String,
     /// The Anthropic model id.
     pub anthropic_model: String,
@@ -33,6 +33,12 @@ pub struct AiView {
     pub openai_model: String,
     /// Whether an OpenAI-compatible key is stored.
     pub openai_key_set: bool,
+    /// The `OpenCode` Go endpoint root.
+    pub opencode_base: String,
+    /// The `OpenCode` Go model id.
+    pub opencode_model: String,
+    /// Whether an `OpenCode` Go key is stored.
+    pub opencode_key_set: bool,
     /// The monthly budget in EUR.
     pub cap_eur: String,
     /// Price overrides as JSON.
@@ -52,6 +58,11 @@ pub(crate) async fn view(state: &AppState) -> ApiResult<AiView> {
         openai_base: ai::text_or(state, ai::OPENAI_BASE, ai::DEFAULT_OPENAI_BASE).await?,
         openai_model: ai::text_or(state, ai::OPENAI_MODEL, "").await?,
         openai_key_set: settings::get(&state.pool, ai::OPENAI_KEY).await?.is_some(),
+        opencode_base: ai::text_or(state, ai::OPENCODE_BASE, ai::DEFAULT_OPENCODE_BASE).await?,
+        opencode_model: ai::text_or(state, ai::OPENCODE_MODEL, "").await?,
+        opencode_key_set: settings::get(&state.pool, ai::OPENCODE_KEY)
+            .await?
+            .is_some(),
         cap_eur: ai::text_or(state, ai::CAP_EUR, ai::DEFAULT_CAP_EUR).await?,
         prices: ai::text_or(state, ai::PRICES, "").await?,
     })
@@ -78,6 +89,9 @@ pub(crate) struct Changes {
     pub openai_base: Option<String>,
     pub openai_model: Option<String>,
     pub openai_key: KeyChange,
+    pub opencode_base: Option<String>,
+    pub opencode_model: Option<String>,
+    pub opencode_key: KeyChange,
     pub cap: Option<Decimal>,
     pub prices: Option<String>,
 }
@@ -118,6 +132,20 @@ pub(crate) fn prepare(state: &AppState, patch: &SettingsPatch) -> ApiResult<Chan
             patch.ai_openai_key.as_deref(),
             ai::OPENAI_KEY_PURPOSE,
         )?,
+        opencode_base: patch
+            .ai_opencode_base
+            .as_deref()
+            .map(|text| ai::endpoint::stored(text.trim()))
+            .transpose()?,
+        opencode_model: patch
+            .ai_opencode_model
+            .as_deref()
+            .map(|text| text.trim().to_owned()),
+        opencode_key: seal_field(
+            state,
+            patch.ai_opencode_key.as_deref(),
+            ai::OPENCODE_KEY_PURPOSE,
+        )?,
         cap: patch
             .ai_cap_eur
             .as_deref()
@@ -148,6 +176,12 @@ pub(crate) async fn apply(state: &AppState, user_id: i64, changes: &Changes) -> 
     if let Some(model) = &changes.openai_model {
         store(state, ai::OPENAI_MODEL, model, user_id, "model").await?;
     }
+    if let Some(base) = &changes.opencode_base {
+        store(state, ai::OPENCODE_BASE, base, user_id, "base").await?;
+    }
+    if let Some(model) = &changes.opencode_model {
+        store(state, ai::OPENCODE_MODEL, model, user_id, "model").await?;
+    }
     if let Some(cap) = changes.cap {
         store(state, ai::CAP_EUR, &cap.to_string(), user_id, "cap_eur").await?;
     }
@@ -157,6 +191,7 @@ pub(crate) async fn apply(state: &AppState, user_id: i64, changes: &Changes) -> 
     for (key, change) in [
         (ai::ANTHROPIC_KEY, &changes.anthropic_key),
         (ai::OPENAI_KEY, &changes.openai_key),
+        (ai::OPENCODE_KEY, &changes.opencode_key),
     ] {
         let set = match change {
             KeyChange::Keep => continue,
@@ -196,7 +231,7 @@ fn check_provider(text: &str) -> ApiResult<String> {
     }
     Err(ApiError::bad_request(
         "invalid_provider",
-        "the AI provider is `anthropic` or `openai`",
+        "the AI provider is `anthropic`, `openai`, or `opencode-go`",
     ))
 }
 

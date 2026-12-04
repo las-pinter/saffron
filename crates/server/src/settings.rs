@@ -90,6 +90,12 @@ pub struct SettingsPatch {
     #[serde(default)]
     pub(crate) ai_openai_key: Option<String>,
     #[serde(default)]
+    pub(crate) ai_opencode_base: Option<String>,
+    #[serde(default)]
+    pub(crate) ai_opencode_model: Option<String>,
+    #[serde(default)]
+    pub(crate) ai_opencode_key: Option<String>,
+    #[serde(default)]
     pub(crate) ai_cap_eur: Option<String>,
     #[serde(default)]
     pub(crate) ai_prices: Option<String>,

@@ -69,6 +69,7 @@ pub(super) async fn read_item(
     };
     let request = ChatRequest {
         system: Some(prompt::NEWS_IMPACT_SYSTEM.to_owned()),
+        session: None,
         messages: vec![Message::user(prompt::news_impact_message(
             &reading,
             &named,

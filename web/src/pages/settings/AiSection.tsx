@@ -22,6 +22,9 @@ export function AiSection() {
   const [openaiBase, setOpenaiBase] = useState('')
   const [openaiModel, setOpenaiModel] = useState('')
   const [openaiKey, setOpenaiKey] = useState('')
+  const [opencodeBase, setOpencodeBase] = useState('')
+  const [opencodeModel, setOpencodeModel] = useState('')
+  const [opencodeKey, setOpencodeKey] = useState('')
   const [cap, setCap] = useState('')
   const [prices, setPrices] = useState('')
   const [busy, setBusy] = useState(false)
@@ -42,6 +45,8 @@ export function AiSection() {
         setAnthropicBase(loadedSettings.ai.anthropic_base)
         setOpenaiBase(loadedSettings.ai.openai_base)
         setOpenaiModel(loadedSettings.ai.openai_model)
+        setOpencodeBase(loadedSettings.ai.opencode_base)
+        setOpencodeModel(loadedSettings.ai.opencode_model)
         setCap(loadedSettings.ai.cap_eur)
         setPrices(loadedSettings.ai.prices)
       })
@@ -59,10 +64,14 @@ export function AiSection() {
     setNotice(false)
   }
 
-  async function removeKey(which: 'anthropic' | 'openai') {
+  async function removeKey(which: 'anthropic' | 'openai' | 'opencode') {
     reset()
     try {
-      const body = which === 'anthropic' ? { ai_anthropic_key: '' } : { ai_openai_key: '' }
+      const body = {
+        anthropic: { ai_anthropic_key: '' },
+        openai: { ai_openai_key: '' },
+        opencode: { ai_opencode_key: '' },
+      }[which]
       const updated = await api.patch<SettingsView>('/settings', body)
       setSettings(updated)
       // A removed key changes what the shared status says, as a save does.
@@ -70,6 +79,7 @@ export function AiSection() {
       // A key typed but not saved must not ride along with the next save.
       setAnthropicKey('')
       setOpenaiKey('')
+      setOpencodeKey('')
       setNotice(true)
     } catch (failure) {
       setError(messageOf(failure))
@@ -88,11 +98,14 @@ export function AiSection() {
         ai_anthropic_base: anthropicBase,
         ai_openai_base: openaiBase,
         ai_openai_model: openaiModel,
+        ai_opencode_base: opencodeBase,
+        ai_opencode_model: opencodeModel,
         ai_cap_eur: cap,
         ai_prices: prices,
       }
       if (anthropicKey !== '') body.ai_anthropic_key = anthropicKey
       if (openaiKey !== '') body.ai_openai_key = openaiKey
+      if (opencodeKey !== '') body.ai_opencode_key = opencodeKey
       const updated = await api.patch<SettingsView>('/settings', body)
       setSettings(updated)
       setProvider(updated.ai.provider)
@@ -100,6 +113,8 @@ export function AiSection() {
       setAnthropicBase(updated.ai.anthropic_base)
       setOpenaiBase(updated.ai.openai_base)
       setOpenaiModel(updated.ai.openai_model)
+      setOpencodeBase(updated.ai.opencode_base)
+      setOpencodeModel(updated.ai.opencode_model)
       setCap(updated.ai.cap_eur)
       setPrices(updated.ai.prices)
       // The stored endpoint may now be usable (or not), so the shared status is
@@ -107,6 +122,7 @@ export function AiSection() {
       await refresh()
       setAnthropicKey('')
       setOpenaiKey('')
+      setOpencodeKey('')
       setNotice(true)
     } catch (failure) {
       setError(messageOf(failure))
@@ -146,6 +162,7 @@ export function AiSection() {
             >
               <option value="anthropic">{t('settings.ai.providerAnthropic')}</option>
               <option value="openai">{t('settings.ai.providerOpenai')}</option>
+              <option value="opencode-go">{t('settings.ai.providerOpenCodeGo')}</option>
             </SelectField>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
@@ -226,6 +243,47 @@ export function AiSection() {
                   {t('settings.ai.removeKeyOpenai')}
                 </Button>
               ) : null}
+              <Field
+                label={t('settings.ai.opencodeBase')}
+                value={opencodeBase}
+                placeholder="https://opencode.ai/inference/go/openai/v1"
+                hint={t('settings.ai.opencodeBaseHint')}
+                disabled={busy}
+                autoComplete="off"
+                onChange={(event) => setOpencodeBase(event.target.value)}
+              />
+              <Field
+                label={t('settings.ai.opencodeModel')}
+                value={opencodeModel}
+                disabled={busy}
+                autoComplete="off"
+                onChange={(event) => setOpencodeModel(event.target.value)}
+              />
+              <Field
+                label={t('settings.ai.opencodeKey')}
+                type="password"
+                value={opencodeKey}
+                placeholder={settings.ai.opencode_key_set ? '••••••••' : ''}
+                hint={
+                  settings.ai.opencode_key_set ? t('settings.ai.keySet') : t('settings.ai.keyUnset')
+                }
+                disabled={busy}
+                autoComplete="new-password"
+                onChange={(event) => setOpencodeKey(event.target.value)}
+              />
+              {settings.ai.opencode_key_set ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => removeKey('opencode')}
+                >
+                  {t('settings.ai.removeKeyOpenCode')}
+                </Button>
+              ) : null}
+              <p className="text-xs text-sf-text-muted sm:col-span-2">
+                {t('settings.ai.opencodeHint')}
+              </p>
               <Field
                 label={t('settings.ai.cap')}
                 value={cap}

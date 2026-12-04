@@ -46,7 +46,7 @@ providers are configuration.
   position.
 - **AI that shows its work.** A daily digest, a buy/hold/sell/watch opinion with
   a measured track record, and an ask box that answers from your own data.
-  Works with Anthropic, OpenAI, or a local Ollama.
+  Works with Anthropic, OpenAI, a local Ollama, or OpenCode Go.
 - **Discovery.** A curated, editable universe and a daily scan ranked by fit to
   your portfolio.
 - **Agents with bounded access.** An MCP endpoint with read-only tokens by

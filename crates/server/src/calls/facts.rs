@@ -71,6 +71,7 @@ pub(super) async fn fact_sheet(
     };
     Ok(ChatRequest {
         system: Some(saffron_ai::call::CALL_SYSTEM.to_owned()),
+        session: None,
         messages: vec![Message::user(saffron_ai::call::call_message(
             &facts,
             Some(&benchmark_facts),

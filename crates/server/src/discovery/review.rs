@@ -64,6 +64,7 @@ pub(crate) async fn run_portfolio(state: &AppState, portfolio: &Portfolio) -> Ap
     let allocation = allocation_text(&discovered.allocation);
     let request = ChatRequest {
         system: Some(DISCOVERY_SYSTEM.to_owned()),
+        session: None,
         messages: vec![Message::user(discovery_message(&DiscoveryFacts {
             portfolio: &portfolio.name,
             allocation: &allocation,
