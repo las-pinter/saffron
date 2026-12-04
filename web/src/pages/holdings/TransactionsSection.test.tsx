@@ -62,6 +62,100 @@ describe('TransactionsSection', () => {
     expect(amount(calls, '/instruments/lookup')[0]?.path).toBe('/instruments/lookup')
   })
 
+  it('fills the instrument from a quick pick without a search', async () => {
+    const calls = fakeApi({
+      ...book(),
+      'POST /portfolios/7/transactions': { body: { ...BUY, id: 22 } },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    const picks = within(form.getByRole('group', { name: 'Recent and held' }))
+    await userEvent.click(picks.getByRole('button', { name: /Nokia/ }))
+    expect(await screen.findByRole('button', { name: 'Change' })).toBeInTheDocument()
+
+    await userEvent.type(form.getByLabelText('Units'), '10')
+    await userEvent.type(form.getByLabelText('Price'), '4.50')
+    await userEvent.click(form.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Transaction recorded.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions', 'POST')[0]?.body).toMatchObject({
+      instrument_id: 3,
+      quantity: '10',
+      price: '4.50',
+    })
+    expect(amount(calls, '/instruments/lookup')).toHaveLength(0)
+  })
+
+  it('clears the previous search when a quick pick is chosen', async () => {
+    fakeApi({
+      ...book(),
+      'GET /instruments/lookup': { body: { isin: null, results: [HIT] } },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    await userEvent.type(form.getByLabelText('Find an instrument'), 'Nokia')
+    await userEvent.click(form.getByRole('button', { name: 'Search' }))
+    expect(await form.findByRole('button', { name: /Nokia Oyj/ })).toBeInTheDocument()
+
+    const picks = within(form.getByRole('group', { name: 'Recent and held' }))
+    await userEvent.click(picks.getByRole('button', { name: /Nokia/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Change' }))
+
+    expect(screen.getByLabelText('Find an instrument')).toHaveValue('')
+    expect(screen.queryByRole('button', { name: /Nokia Oyj/ })).toBeNull()
+  })
+
+  it('offers a held instrument that has no trade yet', async () => {
+    const calls = fakeApi({
+      ...book(),
+      'GET /portfolios/7/transactions': { body: [] },
+      'GET /portfolios/7/holdings': {
+        body: [
+          {
+            account_id: 11,
+            currency: 'EUR',
+            cash: '0',
+            realized: '0',
+            holdings: [
+              {
+                instrument_id: 4,
+                quantity: '2',
+                cost_basis: '20',
+                average_cost: '10',
+                lots: [],
+              },
+            ],
+          },
+        ],
+      },
+      'GET /instruments/4': { body: { ...NOKIA, id: 4, name: 'Nordea' } },
+      'POST /portfolios/7/transactions': { body: { ...BUY, id: 23, instrument_id: 4 } },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    const picks = within(form.getByRole('group', { name: 'Recent and held' }))
+    await userEvent.click(picks.getByRole('button', { name: /Nordea/ }))
+    expect(await screen.findByRole('button', { name: 'Change' })).toBeInTheDocument()
+
+    await userEvent.type(form.getByLabelText('Units'), '1')
+    await userEvent.type(form.getByLabelText('Price'), '10')
+    await userEvent.click(form.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Transaction recorded.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions', 'POST')[0]?.body).toMatchObject({
+      instrument_id: 4,
+    })
+  })
+
   it('records an unpaired transfer in with its price', async () => {
     const calls = fakeApi({
       ...book(),

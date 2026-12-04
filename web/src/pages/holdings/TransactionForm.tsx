@@ -26,6 +26,8 @@ interface TransactionFormProps {
   /** Open accounts only; a closed account takes no new row or edit. */
   accounts: Account[]
   instruments: Map<number, Instrument>
+  /** The instruments offered before the search in the picker. */
+  quickPicks: PickedInstrument[]
   initial: Transaction | null
   onSaved: (message: string) => void
   onCancel: () => void
@@ -36,6 +38,7 @@ export function TransactionForm({
   portfolioId,
   accounts,
   instruments,
+  quickPicks,
   initial,
   onSaved,
   onCancel,
@@ -230,7 +233,7 @@ export function TransactionForm({
         ) : null}
       </div>
       {kindNeedsInstrument(kind) ? (
-        <InstrumentPicker value={instrument} onPick={setInstrument} />
+        <InstrumentPicker value={instrument} quickPicks={quickPicks} onPick={setInstrument} />
       ) : null}
       <Field
         label={t('holdings.transactions.note')}

@@ -10,17 +10,20 @@ import {
   formatMoney,
   formatQuantity,
   type Account,
+  type AccountHoldings,
   type Instrument,
   type Transaction,
 } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
+import { quickPicks } from './quickPicks'
 import { TransactionForm } from './TransactionForm'
 
 interface TransactionsSectionProps {
   portfolioId: number
   accounts: Account[] | null
   transactions: Transaction[] | null
+  holdings: AccountHoldings[] | null
   instruments: Map<number, Instrument>
   readOnly: boolean
   reload: () => Promise<void>
@@ -31,6 +34,7 @@ export function TransactionsSection({
   portfolioId,
   accounts,
   transactions,
+  holdings,
   instruments,
   readOnly,
   reload,
@@ -102,6 +106,7 @@ export function TransactionsSection({
           portfolioId={portfolioId}
           accounts={openAccounts}
           instruments={instruments}
+          quickPicks={quickPicks(transactions, holdings, instruments)}
           initial={editing === 'new' ? null : editing}
           onSaved={saved}
           onCancel={() => setEditing(null)}

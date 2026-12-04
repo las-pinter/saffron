@@ -264,6 +264,7 @@
     },
     "instrument": {
       "change": "Change",
+      "quickPicks": "Recent and held",
       "search": "Find an instrument",
       "searchHint": "Ticker, ISIN, or name.",
       "find": "Search",

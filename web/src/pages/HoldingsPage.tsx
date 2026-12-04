@@ -34,6 +34,7 @@ function BookView({ portfolio }: { portfolio: Portfolio }) {
         portfolioId={portfolio.id}
         accounts={book.accounts}
         transactions={book.transactions}
+        holdings={book.holdings}
         instruments={book.instruments}
         readOnly={readOnly}
         reload={book.reload}
