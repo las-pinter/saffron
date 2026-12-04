@@ -21,6 +21,12 @@ import { useErrorMessage } from '@/lib/errors'
 import { todayIso } from '@/lib/format'
 import { InstrumentPicker, type PickedInstrument } from './InstrumentPicker'
 
+/** Seeds a new row from the surface that opened the form. */
+export interface TransactionPreset {
+  instrument: PickedInstrument
+  accountId?: number
+}
+
 interface TransactionFormProps {
   portfolioId: number
   /** Open accounts only; a closed account takes no new row or edit. */
@@ -28,6 +34,7 @@ interface TransactionFormProps {
   instruments: Map<number, Instrument>
   /** The instruments offered before the search in the picker. */
   quickPicks: PickedInstrument[]
+  preset?: TransactionPreset | null
   initial: Transaction | null
   onSaved: (message: string) => void
   onCancel: () => void
@@ -39,6 +46,7 @@ export function TransactionForm({
   accounts,
   instruments,
   quickPicks,
+  preset = null,
   initial,
   onSaved,
   onCancel,
@@ -46,7 +54,14 @@ export function TransactionForm({
   const { t } = useTranslation()
   const messageOf = useErrorMessage()
   const [kind, setKind] = useState<TransactionKind>(initial?.kind ?? 'buy')
-  const [accountId, setAccountId] = useState(initial?.account_id ?? accounts[0]?.id ?? 0)
+  // An unlisted preset account would show a different option than it sends.
+  const presetAccountId =
+    preset !== null && accounts.some((row) => row.id === preset.accountId)
+      ? preset.accountId
+      : undefined
+  const [accountId, setAccountId] = useState(
+    initial?.account_id ?? presetAccountId ?? accounts[0]?.id ?? 0,
+  )
   const [date, setDate] = useState(initial?.date ?? todayIso())
   const initialInstrument = initial?.instrument_id
     ? instruments.get(initial.instrument_id)
@@ -60,7 +75,7 @@ export function TransactionForm({
         }
       : initial?.instrument_id
         ? { id: initial.instrument_id, name: `#${initial.instrument_id}`, currency: 'EUR' }
-        : null,
+        : (preset?.instrument ?? null),
   )
   const [quantity, setQuantity] = useState(initial?.quantity ?? '')
   const [price, setPrice] = useState(initial?.price ?? '')

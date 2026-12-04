@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatMoney, formatQuantity } from '@/lib/book'
 import { formatDate, formatShare } from '@/lib/format'
 import { rangeQuery } from '@/lib/performance'
-import { ACCOUNT, BUY, DIVIDEND, PORTFOLIO, STATE } from '@/test/bookFixtures'
+import { ACCOUNT, BUY, DIVIDEND, PORTFOLIO, STATE, amount } from '@/test/bookFixtures'
 import { fakeApi } from '@/test/fakeApi'
 import { renderApp } from '@/test/renderApp'
 import { POSITIONS, report } from '@/test/reportFixtures'
@@ -58,6 +58,52 @@ describe('HoldingPage', () => {
     expect(transactions.getByText('Dividend')).toBeInTheDocument()
     // The fee names no instrument, so it does not belong here.
     expect(transactions.queryByText('Fee')).toBeNull()
+  })
+
+  it('adds a transaction for this instrument from its page', async () => {
+    let rows = [BUY, DIVIDEND]
+    const calls = fakeApi({
+      ...report(),
+      // A second open account, listed first, must not win over the one holding it.
+      'GET /portfolios/7/accounts': {
+        body: [{ ...ACCOUNT, id: 12, name: 'Broker' }, ACCOUNT],
+      },
+      'GET /portfolios/7/transactions': () => ({ body: rows }),
+      'POST /portfolios/7/transactions': () => {
+        const created = { ...BUY, id: 23, date: '2026-11-30' }
+        rows = [...rows, created]
+        return { body: created }
+      },
+    })
+    renderApp('/holdings/3')
+
+    const transactions = within(await screen.findByRole('region', { name: 'Transactions' }))
+    await userEvent.click(await transactions.findByRole('button', { name: 'Add transaction' }))
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    expect(form.getByRole('button', { name: 'Change' })).toBeInTheDocument()
+    expect(form.getByLabelText('Account')).toHaveValue('11')
+
+    await userEvent.type(form.getByLabelText('Units'), '2')
+    await userEvent.type(form.getByLabelText('Price'), '60')
+    await userEvent.click(form.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Transaction recorded.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions', 'POST')[0]?.body).toMatchObject({
+      instrument_id: 3,
+      account_id: 11,
+      quantity: '2',
+      price: '60',
+    })
+    expect(await transactions.findByText(formatDate('2026-11-30'))).toBeInTheDocument()
+  })
+
+  it('hides the add action from a viewer', async () => {
+    fakeApi({ ...report(), 'GET /portfolios': { body: [{ ...PORTFOLIO, role: 'viewer' }] } })
+    renderApp('/holdings/3')
+
+    const transactions = within(await screen.findByRole('region', { name: 'Transactions' }))
+    expect(await transactions.findByText('Buy')).toBeInTheDocument()
+    expect(transactions.queryByRole('button', { name: 'Add transaction' })).toBeNull()
   })
 
   it('quotes the unrealised gain in the account currency, not the price currency', async () => {
