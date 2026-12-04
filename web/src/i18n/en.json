@@ -183,7 +183,7 @@
       "opencodeBaseHint": "The default is https://opencode.ai/inference/go/openai/v1. It needs https unless it is on this machine or a private network.",
       "opencodeModel": "OpenCode Go model",
       "opencodeKey": "OpenCode Go API key",
-      "opencodeHint": "OpenCode Go bills a subscription, but Saffron still prices its tokens: a priced model counts against the monthly EUR budget, and an unpriced one is logged at zero cost. Saffron sends the session and User-Agent headers Go expects.",
+      "opencodeHint": "OpenCode Go bills a subscription, but Saffron still prices its tokens: a priced model counts against the monthly EUR budget, and an unpriced one is logged at zero cost. Saffron sends the client, session, and User-Agent headers Go expects.",
       "keySet": "A key is stored; type a new one to replace it.",
       "keyUnset": "No key stored yet.",
       "cap": "Monthly budget (EUR)",

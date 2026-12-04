@@ -275,6 +275,8 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 const ERROR_CHARS: usize = 200;
 /// The hex digits of an `OpenCode` session id.
 const HEX: &[u8; 16] = b"0123456789abcdef";
+/// The client name `OpenCode` Go attributes a request to.
+const OPENCODE_CLIENT: &str = "saffron";
 
 /// Calls the configured provider once.
 pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResponse, AiError> {
@@ -311,6 +313,7 @@ pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResp
                     reqwest::header::USER_AGENT,
                     concat!("saffron/", env!("CARGO_PKG_VERSION")),
                 )
+                .header("x-opencode-client", OPENCODE_CLIENT)
                 .header("x-opencode-session", opencode_session(request))
         }
     };

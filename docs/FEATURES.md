@@ -321,8 +321,8 @@ AI prompts and leaves only weights.
 OpenCode Go is a third provider with its own model, key, and
 `ai_opencode_base` (default `https://opencode.ai/inference/go/openai/v1`). It
 speaks the OpenAI chat format through Go's gateway and sends the
-`x-opencode-session` and client User-Agent headers Go asks for; the session id
-is stable across the tool rounds of one question. Go bills a subscription, but
+`x-opencode-client`, `x-opencode-session`, and client User-Agent headers Go
+asks for; the session id is stable across the tool rounds of one question. Go bills a subscription, but
 Saffron still prices its tokens from the table: a priced Go model counts against
 the EUR monthly budget, an unpriced one is logged at zero cost, and the cap
 gates Go calls like any other provider. The provider documents Go for

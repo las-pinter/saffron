@@ -22,9 +22,9 @@ use serde_json::{Value, json};
 /// The request bodies the mock provider received.
 type Seen = Arc<Mutex<Vec<String>>>;
 
-/// The session and User-Agent headers a mock `OpenCode` Go provider received,
-/// beside each body.
-type SeenGo = Arc<Mutex<Vec<(Option<String>, Option<String>, String)>>>;
+/// The session, client, and User-Agent headers a mock `OpenCode` Go provider
+/// received, beside each body.
+type SeenGo = Arc<Mutex<Vec<(Option<String>, Option<String>, Option<String>, String)>>>;
 
 const REPLY: &str = r#"{"model":"gpt-4.1",
   "choices":[{"message":{"role":"assistant","content":"Buy less."}}],
@@ -54,6 +54,7 @@ async fn chat_go(
     };
     seen.lock().unwrap_or_else(PoisonError::into_inner).push((
         header_text("x-opencode-session"),
+        header_text("x-opencode-client"),
         header_text("user-agent"),
         body,
     ));
@@ -273,7 +274,8 @@ async fn opencode_go_sends_its_session_and_user_agent() {
 
     let seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
     assert_eq!(seen.len(), 3);
-    let (session, user_agent, _) = &seen[0];
+    let (session, client, user_agent, _) = &seen[0];
+    assert_eq!(client.as_deref(), Some("saffron"));
     assert!(
         user_agent
             .as_deref()
