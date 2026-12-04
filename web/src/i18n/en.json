@@ -328,7 +328,8 @@
       "note": "Note",
       "actions": "Actions",
       "accountNeeded": "Choose an account.",
-      "instrumentNeeded": "Choose an instrument."
+      "instrumentNeeded": "Choose an instrument.",
+      "fxRateNeeded": "A transaction moved to an account in another currency needs the FX rate."
     }
   },
   "accountKind": {
