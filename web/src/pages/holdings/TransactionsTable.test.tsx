@@ -2,8 +2,8 @@ import { render, screen } from '@testing-library/react'
 import { I18nextProvider } from 'react-i18next'
 import { describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n'
-import type { Transaction } from '@/lib/book'
-import { ACCOUNT, BUY, NOKIA } from '@/test/bookFixtures'
+import { formatMoney, transactionAmount, type Transaction } from '@/lib/book'
+import { ACCOUNT, BUY, DIVIDEND, NOKIA } from '@/test/bookFixtures'
 import { TransactionsTable, type BookTableControls } from './TransactionsTable'
 
 const CONTROLS: BookTableControls = {
@@ -15,10 +15,10 @@ const CONTROLS: BookTableControls = {
   actionLabel: () => 'edit transaction',
 }
 
-function draw(book?: BookTableControls) {
+function draw(book?: BookTableControls, rows: Transaction[] = [BUY]) {
   render(
     <I18nextProvider i18n={i18n}>
-      <TransactionsTable rows={[BUY]} accounts={[ACCOUNT]} book={book} />
+      <TransactionsTable rows={rows} accounts={[ACCOUNT]} book={book} />
     </I18nextProvider>,
   )
 }
@@ -27,11 +27,31 @@ function headers() {
   return screen.getAllByRole('columnheader').map((cell) => cell.textContent)
 }
 
+describe('transactionAmount', () => {
+  it('keeps a stored cash amount', () => {
+    expect(transactionAmount(DIVIDEND)).toBe('12')
+  })
+
+  it('values a unit trade from its units and price', () => {
+    expect(transactionAmount(BUY)).toBe('500')
+  })
+
+  it('is null without an amount or a price', () => {
+    expect(transactionAmount({ ...BUY, price: null })).toBeNull()
+  })
+})
+
 describe('TransactionsTable', () => {
   it('renders the common columns without the book extras', () => {
     draw()
 
     expect(headers()).toEqual(['Date', 'Account', 'Kind', 'Units', 'Price', 'Amount'])
+  })
+
+  it('shows the trade value when no amount is stored', () => {
+    draw()
+
+    expect(screen.getByText(formatMoney('500', 'EUR'))).toBeInTheDocument()
   })
 
   it('adds the book columns and its actions', () => {
