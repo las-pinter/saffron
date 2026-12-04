@@ -12,6 +12,7 @@ pub mod digest;
 pub mod discovery;
 pub mod error;
 pub mod exports;
+pub mod formulas;
 pub mod fx_refresh;
 mod health;
 pub mod healthcheck;

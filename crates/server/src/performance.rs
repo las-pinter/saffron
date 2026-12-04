@@ -319,22 +319,22 @@ fn classifications(
 ) -> BTreeMap<i64, performance::InstrumentInfo> {
     summaries
         .iter()
-        .map(|summary| {
-            (
-                summary.id,
-                performance::InstrumentInfo {
-                    asset_class: summary
-                        .asset_class
-                        .clone()
-                        .unwrap_or_else(|| default_asset_class(summary.kind).to_owned()),
-                    region: summary
-                        .region
-                        .clone()
-                        .unwrap_or_else(|| default_region(summary.symbol.as_deref()).to_owned()),
-                },
-            )
-        })
+        .map(|summary| (summary.id, classification(summary)))
         .collect()
+}
+
+/// One instrument's classification, stored or derived.
+pub(crate) fn classification(summary: &instruments::Summary) -> performance::InstrumentInfo {
+    performance::InstrumentInfo {
+        asset_class: summary
+            .asset_class
+            .clone()
+            .unwrap_or_else(|| default_asset_class(summary.kind).to_owned()),
+        region: summary
+            .region
+            .clone()
+            .unwrap_or_else(|| default_region(summary.symbol.as_deref()).to_owned()),
+    }
 }
 
 /// The stored targets, or `None` when the portfolio sets none.
@@ -352,7 +352,7 @@ async fn targets_of(
     }))
 }
 
-fn view(
+pub(crate) fn view(
     report: &performance::Report,
     benchmark: Option<i64>,
     from: Date,
