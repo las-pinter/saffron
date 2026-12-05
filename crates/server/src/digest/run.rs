@@ -15,8 +15,6 @@ use crate::{
 
 /// What a digest request is logged under.
 pub const PURPOSE: &str = "digest";
-/// The answer length one digest may take.
-const MAX_TOKENS: u32 = 600;
 /// How many news items the brief carries.
 const NEWS_ITEMS: i64 = 5;
 /// How many alerts the brief carries.
@@ -196,7 +194,7 @@ async fn brief(state: &AppState, portfolio: &Portfolio) -> ApiResult<ChatRequest
         session: None,
         messages: vec![Message::user(digest_message(&facts))],
         tools: Vec::new(),
-        max_tokens: MAX_TOKENS,
+        max_tokens: crate::ai::reply_budget(state, crate::ai::Job::Digest).await?,
         web_search: false,
     })
 }

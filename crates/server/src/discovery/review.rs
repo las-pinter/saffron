@@ -12,7 +12,7 @@ use saffron_db::{audit, discovery as store, portfolios::Portfolio, time};
 use serde::Deserialize;
 
 use crate::{
-    ai::{Call, complete},
+    ai::{Call, Job, complete, reply_budget},
     error::{ApiError, ApiResult},
     performance::ShareView,
     state::AppState,
@@ -23,8 +23,6 @@ use super::view::{self, CandidateView};
 
 /// What a review is logged under in the call log.
 pub const PURPOSE: &str = "discovery";
-/// The answer length one review may take.
-const MAX_TOKENS: u32 = 1200;
 /// The longest a stored note may be.
 const MAX_NOTE_CHARS: usize = 500;
 
@@ -71,7 +69,7 @@ pub(crate) async fn run_portfolio(state: &AppState, portfolio: &Portfolio) -> Ap
             candidates: &named,
         }))],
         tools: Vec::new(),
-        max_tokens: MAX_TOKENS,
+        max_tokens: reply_budget(state, Job::Discovery).await?,
         web_search: false,
     };
     let reply = complete(

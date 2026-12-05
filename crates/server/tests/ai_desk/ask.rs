@@ -206,3 +206,23 @@ async fn another_user_cannot_ask() {
 
     assert_eq!(reply.status, StatusCode::NOT_FOUND, "{:?}", reply.json());
 }
+
+#[tokio::test]
+async fn an_ask_sends_its_stored_reply_budget() {
+    let f = fixture().await;
+    let saved = f
+        .app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_reply_budget_ask": "1900" }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    script(&f, vec![answer("A short answer.")]);
+
+    ask(&f, "How much Nokia do I hold?").await;
+
+    let body: serde_json::Value =
+        serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert_eq!(body["max_tokens"], json!(1900));
+}

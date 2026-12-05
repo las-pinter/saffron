@@ -20,7 +20,7 @@ use saffron_db::{
 
 use crate::{ai, error::ApiResult, performance::DEFAULT_BENCHMARK_ISIN, state::AppState};
 
-use super::{LOOKBACK_MONTHS, MAX_TOKENS, NEWS_ITEMS};
+use super::{LOOKBACK_MONTHS, NEWS_ITEMS};
 
 /// The prompt one call asks with.
 #[allow(clippy::too_many_arguments)]
@@ -82,7 +82,7 @@ pub(super) async fn fact_sheet(
             &portfolio.base_currency,
         ))],
         tools: Vec::new(),
-        max_tokens: MAX_TOKENS,
+        max_tokens: ai::reply_budget(state, ai::Job::Call).await?,
         web_search: false,
     })
 }

@@ -19,8 +19,6 @@ use crate::{
 
 /// What an ask request is logged under.
 pub const PURPOSE: &str = "ask";
-/// The answer length one ask may take.
-const MAX_TOKENS: u32 = 1000;
 /// How many rounds of tool calls the model may make.
 const ROUNDS: usize = 3;
 /// How many tool calls one question may spend.
@@ -93,6 +91,7 @@ pub async fn ask(
         portfolio.id,
     ))];
     let tools = crate::tools::definitions();
+    let max_tokens = ai::reply_budget(&state, ai::Job::Ask).await?;
     // One id for the whole question, so every tool round shares one session.
     let conversation = Uuid::new_v4().simple().to_string();
     let mut used: Vec<String> = Vec::new();
@@ -108,7 +107,7 @@ pub async fn ask(
                     session: Some(conversation.clone()),
                     messages: messages.clone(),
                     tools: tools.clone(),
-                    max_tokens: MAX_TOKENS,
+                    max_tokens,
                     // One searched turn per question: a later turn cannot carry the
                     // search blocks back, and a second search would cost again.
                     web_search: web_search && round == 0,
@@ -159,7 +158,7 @@ pub async fn ask(
                 session: Some(conversation),
                 messages,
                 tools: Vec::new(),
-                max_tokens: MAX_TOKENS,
+                max_tokens,
                 web_search: false,
             },
         },

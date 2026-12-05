@@ -45,9 +45,13 @@ async fn chat(State((seen, replies)): State<(Seen, Replies)>, body: String) -> i
         (None, Some(content)) => json!({ "role": "assistant", "content": content }),
         _ => json!({ "role": "assistant", "content": "" }),
     };
+    let mut choice = json!({ "message": message });
+    if let Some(finish) = reply.get("finish_reason") {
+        choice["finish_reason"] = finish.clone();
+    }
     let body = json!({
         "model": "gpt-4.1",
-        "choices": [{ "message": message }],
+        "choices": [choice],
         "usage": { "prompt_tokens": 100, "completion_tokens": 50 },
     })
     .to_string();

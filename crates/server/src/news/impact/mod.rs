@@ -39,8 +39,6 @@ pub const PURPOSE: &str = "news_impact";
 pub const BATCH: i64 = 20;
 /// How long a failed answer waits before it is asked again.
 const RETRY_AFTER: SignedDuration = SignedDuration::from_hours(24);
-/// The answer length one reading may take.
-const MAX_TOKENS: u32 = 400;
 
 /// What one portfolio's run did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

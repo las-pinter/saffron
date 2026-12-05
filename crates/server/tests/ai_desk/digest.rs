@@ -316,3 +316,92 @@ async fn the_digest_is_pushed_once() {
         .clone();
     assert_eq!(pushed, ["A pushed brief."]);
 }
+
+#[tokio::test]
+async fn the_digest_sends_its_stored_reply_budget() {
+    let f = fixture().await;
+    let saved = f
+        .app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_reply_budget_digest": "2500" }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    script(&f, vec![answer("A brief.")]);
+
+    run_digest(&f).await;
+
+    let body: Value = serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert_eq!(body["max_tokens"], json!(2500));
+}
+
+#[tokio::test]
+async fn the_digest_sends_the_default_reply_budget() {
+    let f = fixture().await;
+    script(&f, vec![answer("A brief.")]);
+
+    run_digest(&f).await;
+
+    let body: Value = serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert_eq!(body["max_tokens"], json!(2000));
+}
+
+#[tokio::test]
+async fn a_truncated_brief_is_not_retried_and_does_not_stop_the_next_portfolio() {
+    let f = fixture().await;
+    switch_on(&f).await;
+    let cabin = crate::common::portfolio_steps::portfolio(&f.app, &f.cookie, "Cabin")
+        .await
+        .as_i64()
+        .expect("the second portfolio");
+    f.app.advance(SignedDuration::from_hours(-7));
+    script(
+        &f,
+        vec![
+            json!({ "content": "Half a brief", "finish_reason": "length" }),
+            answer("A cabin brief."),
+        ],
+    );
+
+    digest::tick(&f.app.state).await.expect("tick");
+    digest::tick(&f.app.state).await.expect("a second tick");
+
+    assert_eq!(
+        latest(&f).await,
+        Value::Null,
+        "the truncated brief is refused"
+    );
+    let cabin_digest = f
+        .app
+        .get(&format!("/api/portfolios/{cabin}/digest"))
+        .cookie(&f.cookie)
+        .send()
+        .await;
+    assert_eq!(
+        cabin_digest.json()["text"],
+        "A cabin brief.",
+        "the next portfolio still gets its brief"
+    );
+    assert_eq!(
+        seen_bodies(&f).len(),
+        2,
+        "the truncated brief is paid once, not every tick"
+    );
+}
+
+#[tokio::test]
+async fn an_unreadable_stored_reply_budget_uses_the_default() {
+    let f = fixture().await;
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('ai.reply_budget.digest', 'many')")
+        .execute(&f.app.state.pool)
+        .await
+        .expect("the stored budget");
+    script(&f, vec![answer("A brief.")]);
+
+    run_digest(&f).await;
+
+    let body: Value = serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert_eq!(body["max_tokens"], json!(2000));
+    assert_eq!(latest(&f).await["text"], "A brief.");
+}

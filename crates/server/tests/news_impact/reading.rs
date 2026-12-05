@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::{
     Router,
+    extract::State,
     http::{StatusCode, header},
     response::IntoResponse,
     routing::post,
@@ -12,7 +13,7 @@ use saffron_server::news::impact;
 use serde_json::{Value, json};
 
 use crate::support::{
-    add_rule, fixture, fixture_against, inbox, news_list, reading, run, serve, story,
+    Reply, Seen, add_rule, fixture, fixture_against, inbox, news_list, reading, run, serve, story,
 };
 
 async fn unavailable() -> impl IntoResponse {
@@ -294,4 +295,67 @@ async fn two_runs_at_once_read_the_item_once() {
         f.seen.lock().unwrap_or_else(PoisonError::into_inner).len(),
         1
     );
+}
+
+#[tokio::test]
+async fn a_reading_sends_its_stored_reply_budget() {
+    let f = fixture().await;
+    let saved = f
+        .app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_reply_budget_news": "900" }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    run(&f).await;
+
+    let seen = f
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let body: Value = serde_json::from_str(&seen[0]).expect("the request body");
+    assert_eq!(body["max_tokens"], json!(900));
+}
+
+async fn truncated(State(seen): State<Seen>, body: String) -> impl IntoResponse {
+    seen.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(body);
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        r#"{"model":"gpt-4.1",
+            "choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}],
+            "usage":{"prompt_tokens":100,"completion_tokens":50}}"#,
+    )
+}
+
+#[tokio::test]
+async fn a_truncated_reading_stops_the_batch_and_counts_an_attempt() {
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let reply: Reply = Arc::new(Mutex::new(String::new()));
+    let base = serve(
+        Router::new()
+            .route("/chat/completions", post(truncated))
+            .with_state(Arc::clone(&seen)),
+    )
+    .await;
+    let f = fixture_against(&base, seen, reply).await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    let run = run(&f).await;
+
+    assert_eq!(run["analyzed"], json!(0), "{run}");
+    assert_eq!(run["stopped"], json!(true), "{run}");
+    let attempts: i64 = sqlx::query_scalar("SELECT attempts FROM news_analysis_attempts")
+        .fetch_one(&f.app.state.pool)
+        .await
+        .expect("the attempt is counted");
+    assert_eq!(attempts, 1);
 }

@@ -356,3 +356,22 @@ async fn the_benchmark_cannot_be_called() {
     );
     assert_eq!(seen_bodies(&f).len(), 0, "nothing is spent");
 }
+
+#[tokio::test]
+async fn a_call_sends_its_stored_reply_budget() {
+    let f = fixture().await;
+    let saved = f
+        .app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_reply_budget_call": "1500" }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+
+    ask(&f).await;
+
+    let body: serde_json::Value =
+        serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert_eq!(body["max_tokens"], json!(1500));
+}

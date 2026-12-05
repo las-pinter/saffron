@@ -179,3 +179,27 @@ async fn an_unreadable_review_is_refused() {
             .expect("the audit log");
     assert_eq!(recorded, 0);
 }
+
+#[tokio::test]
+async fn a_review_sends_its_stored_reply_budget() {
+    use axum::http::StatusCode;
+    use serde_json::json;
+
+    let f = fixture().await;
+    let saved = f
+        .app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_reply_budget_discovery": "1800" }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    let alpha = instrument(&f.app, "Alpha ETF", "ALPHA.DE", ALPHA).await;
+    universe(&f, alpha, Some("0")).await;
+    script(&f, vec![json!({ "content": r#"{"notes":[]}"# })]);
+
+    daily(&f).await;
+
+    let body: Value = serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert_eq!(body["max_tokens"], json!(1800));
+}
