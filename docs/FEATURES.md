@@ -10,6 +10,7 @@ HTTPS address, send that address in both the URL and the `Origin` header
 instead. Reads need no origin, and the MCP endpoint authenticates with its
 bearer token alone.
 
+- [Overview](#overview)
 - [Prices and exchange rates](#prices-and-exchange-rates)
 - [Alerts](#alerts)
 - [Alert pushes through ntfy](#alert-pushes-through-ntfy)
@@ -23,6 +24,18 @@ bearer token alone.
 - [MCP for AI agents](#mcp-for-ai-agents)
 - [AI provider](#ai-provider)
 - [Setting up without the browser](#setting-up-without-the-browser)
+
+## Overview
+
+The overview shows the portfolio's net worth, today's change, its TWR and XIRR
+over the chosen range, the gap to the benchmark, the indexed chart, the holdings
+table, and the allocation against your targets. Every figure carries an info
+button with a plain-language explanation of what it is and how it is computed;
+the text is static, needs no AI call, and closes on Escape or an outside click.
+
+The range picker (YTD, 1M, 3M, 1Y, all) sets the window for TWR, XIRR, the
+benchmark gap, and the chart; today's change always compares the latest close
+with the previous one.
 
 ## Prices and exchange rates
 

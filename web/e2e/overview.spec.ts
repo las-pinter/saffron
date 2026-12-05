@@ -275,3 +275,23 @@ test('every overview figure equals the API value', async ({ page }) => {
   await expect(page.getByRole('group', { name: /Nokia price/ })).toBeVisible()
   await expectNoSeriousViolations(page)
 })
+
+test('a figure explains itself in a popover', async ({ page }) => {
+  await stubApi(page, overviewStubs())
+  await page.goto('/')
+
+  const worth = page.getByRole('region', { name: 'Net worth' })
+  await worth.getByRole('button', { name: 'About TWR, range' }).click()
+  const note = page.getByRole('note')
+  await expect(note).toBeVisible()
+  await expect(note).toContainText('Time-weighted return over the selected range.')
+  await expectNoSeriousViolations(page)
+
+  await page.keyboard.press('Escape')
+  await expect(note).toBeHidden()
+
+  // The holdings header's explanation is fixed-positioned, so the table's scroll box cannot clip it.
+  const holdings = page.getByRole('region', { name: 'Holdings' })
+  await holdings.getByRole('button', { name: 'About Weight' }).click()
+  await expect(page.getByRole('note')).toContainText("share of the portfolio's net worth")
+})
