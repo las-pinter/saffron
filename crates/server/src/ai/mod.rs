@@ -5,11 +5,13 @@
 //! EUR cost, and the monthly cap refuses calls once it is spent. A user may
 //! switch privacy mode on, which keeps EUR amounts out of that user's prompts.
 
+mod agent;
 mod budget;
 mod call;
 pub mod endpoint;
 pub mod settings;
 
+pub use agent::{closing_system, run_tool, scheduled_search, search_tools};
 pub(crate) use budget::parse_reply_budget;
 pub use budget::{
     Job, MAX_REPLY_TOKENS, REPLY_BUDGET_ASK, REPLY_BUDGET_CALL, REPLY_BUDGET_DIGEST,

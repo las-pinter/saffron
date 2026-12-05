@@ -477,6 +477,17 @@ pub async fn call(
     input: &Value,
     scope: Scope,
 ) -> ApiResult<Answer> {
+    call_as(state, Some(user_id), name, input, scope).await
+}
+
+/// [`call`] for an unattended AI job, which has no user to scope a read by.
+pub async fn call_as(
+    state: &AppState,
+    user_id: Option<i64>,
+    name: &str,
+    input: &Value,
+    scope: Scope,
+) -> ApiResult<Answer> {
     let tool = visible(scope)
         .find(|tool| tool.name == name)
         .ok_or_else(|| {
@@ -493,13 +504,22 @@ pub async fn call(
 }
 
 /// The figures `tool` answers with.
-async fn run(state: &AppState, user_id: i64, tool: &Tool, input: &Value) -> ApiResult<Value> {
+async fn run(
+    state: &AppState,
+    user_id: Option<i64>,
+    tool: &Tool,
+    input: &Value,
+) -> ApiResult<Value> {
     match tool.runner {
-        Runner::Read(runner) => read::run(state, user_id, runner, input).await,
+        Runner::Read(runner) => read::run(state, user_id.unwrap_or_default(), runner, input).await,
         Runner::Search => web_search(state, user_id, input).await,
-        Runner::AddTransaction => write::add_transaction(state, user_id, input).await,
-        Runner::EditTransaction => write::edit_transaction(state, user_id, input).await,
-        Runner::EnterPrice => write::enter_price(state, user_id, input).await,
+        Runner::AddTransaction => {
+            write::add_transaction(state, user_id.unwrap_or_default(), input).await
+        }
+        Runner::EditTransaction => {
+            write::edit_transaction(state, user_id.unwrap_or_default(), input).await
+        }
+        Runner::EnterPrice => write::enter_price(state, user_id.unwrap_or_default(), input).await,
     }
 }
 
@@ -510,7 +530,7 @@ pub(super) fn to_value<T: Serialize>(value: T) -> ApiResult<Value> {
 }
 
 /// Runs one web search through Exa.
-async fn web_search(state: &AppState, user_id: i64, input: &Value) -> ApiResult<Value> {
+async fn web_search(state: &AppState, user_id: Option<i64>, input: &Value) -> ApiResult<Value> {
     let Some(key) = crate::search::settings::key(state).await? else {
         return Err(ApiError::bad_request(
             "search_not_configured",
@@ -523,18 +543,18 @@ async fn web_search(state: &AppState, user_id: i64, input: &Value) -> ApiResult<
         .get("query")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let price = crate::ai::check_search_cap(state, Some(user_id)).await?;
+    let price = crate::ai::check_search_cap(state, user_id).await?;
     let started = std::time::Instant::now();
     let outcome = exa.search(query).await;
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     match outcome {
         Ok(hits) => {
-            crate::ai::log_search(state, Some(user_id), price, duration_ms, None).await;
+            crate::ai::log_search(state, user_id, price, duration_ms, None).await;
             to_value(hits)
         }
         Err(error) => {
             let api = search_failure(error);
-            crate::ai::log_search(state, Some(user_id), price, duration_ms, Some(api.code())).await;
+            crate::ai::log_search(state, user_id, price, duration_ms, Some(api.code())).await;
             Err(api)
         }
     }

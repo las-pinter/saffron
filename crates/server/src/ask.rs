@@ -149,7 +149,7 @@ pub async fn ask(
     // Rounds spent: one last request without tools. The instruction rides in
     // the system prompt, so no user message follows the tool results; Anthropic
     // rejects two user turns in a row.
-    let system = closing_system();
+    let system = ai::closing_system(saffron_ai::ask::ASK_SYSTEM);
     let reply = complete(
         &state,
         AiCall {
@@ -169,14 +169,6 @@ pub async fn ask(
     gather(&mut sources, &reply.sources);
     let reply = saffron_ai::ChatResponse { sources, ..reply };
     finish(&state, session.user.id, portfolio, &used, reply).await
-}
-
-/// The system prompt of the closing turn, which asks for no more tools.
-fn closing_system() -> String {
-    format!(
-        "{}\n\nAnswer now with the facts you have; do not ask for more tools.",
-        saffron_ai::ask::ASK_SYSTEM
-    )
 }
 
 /// How a question may search.
@@ -228,15 +220,6 @@ fn gather(sources: &mut Vec<String>, found: &[String]) {
     }
 }
 
-/// Adds the URLs of one search answer to `sources`, each once.
-fn gather_search(sources: &mut Vec<String>, data: &serde_json::Value) {
-    for hit in data.as_array().into_iter().flatten() {
-        if let Some(url) = hit.get("url").and_then(serde_json::Value::as_str) {
-            saffron_ai::push_once(sources, url);
-        }
-    }
-}
-
 /// Runs one tool call, or reports the refusal back to the model; the call count
 /// covers the whole question, and a failure is flagged so the provider sees it.
 async fn tool_result(
@@ -275,30 +258,7 @@ async fn tool_result(
         *searches += 1;
     }
     used.push(call.name.clone());
-    match crate::tools::call(
-        state,
-        user_id,
-        &call.name,
-        &call.arguments,
-        crate::tools::Scope::Ai,
-    )
-    .await
-    {
-        Ok(answer) => {
-            if call.name == "web_search" {
-                gather_search(sources, &answer.data);
-            }
-            (
-                serde_json::to_string(&answer)
-                    .unwrap_or_else(|_| "{\"error\": \"the answer could not be read\"}".to_owned()),
-                false,
-            )
-        }
-        Err(error) => (
-            serde_json::json!({ "error": error.to_string() }).to_string(),
-            true,
-        ),
-    }
+    ai::run_tool(state, Some(user_id), call, sources).await
 }
 
 /// Records the question's tools in the audit log and returns the answer; a
