@@ -3,9 +3,12 @@
 
 mod common;
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicU16, AtomicUsize, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicU16, AtomicU64, AtomicUsize, Ordering},
+    },
+    time::Duration,
 };
 
 use axum::{
@@ -26,10 +29,16 @@ use tokio::{net::TcpListener, task::JoinHandle};
 struct Exa {
     calls: AtomicUsize,
     status: AtomicU16,
+    /// How long one search waits, so two of them can overlap.
+    delay_ms: AtomicU64,
 }
 
 async fn search(State(exa): State<Arc<Exa>>) -> impl IntoResponse {
     exa.calls.fetch_add(1, Ordering::SeqCst);
+    let delay = exa.delay_ms.load(Ordering::SeqCst);
+    if delay > 0 {
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+    }
     let status = StatusCode::from_u16(exa.status.load(Ordering::SeqCst)).expect("a status");
     let body = if status.is_success() {
         json!({ "results": [{
@@ -43,9 +52,10 @@ async fn search(State(exa): State<Arc<Exa>>) -> impl IntoResponse {
     (status, axum::Json(body))
 }
 
-async fn serve_exa(status: u16) -> (String, Arc<Exa>, JoinHandle<()>) {
+async fn serve_exa(status: u16, delay_ms: u64) -> (String, Arc<Exa>, JoinHandle<()>) {
     let exa = Arc::new(Exa::default());
     exa.status.store(status, Ordering::SeqCst);
+    exa.delay_ms.store(delay_ms, Ordering::SeqCst);
     let app = Router::new()
         .route("/search", post(search))
         .with_state(Arc::clone(&exa));
@@ -63,13 +73,21 @@ struct Fixture {
 }
 
 async fn fixture(cap: &str, status: u16) -> (Fixture, Arc<Exa>, JoinHandle<()>) {
+    fixture_with_delay(cap, status, 0).await
+}
+
+async fn fixture_with_delay(
+    cap: &str,
+    status: u16,
+    delay_ms: u64,
+) -> (Fixture, Arc<Exa>, JoinHandle<()>) {
     let app = TestApp::new().await;
     let cookie = app.setup_admin().await;
     let user: i64 = sqlx::query_scalar("SELECT id FROM users ORDER BY id LIMIT 1")
         .fetch_one(&app.state.pool)
         .await
         .expect("the setup user");
-    let (base, exa, server) = serve_exa(status).await;
+    let (base, exa, server) = serve_exa(status, delay_ms).await;
     let saved = app
         .call(Method::PATCH, "/api/settings")
         .cookie(&cookie)
@@ -175,4 +193,32 @@ async fn a_failed_search_costs_nothing_and_still_shows_in_the_log() {
     assert_eq!(status, "error");
     assert_eq!(cost, "0");
     assert_eq!(code.as_deref(), Some("search_unavailable"));
+}
+
+#[tokio::test]
+async fn two_searches_cannot_both_spend_the_last_of_the_cap() {
+    // One search fills the cap, and the stand-in answers slowly enough for both
+    // calls to pass the check unless the gate is held across the search.
+    let (f, exa, server) = fixture_with_delay("0.005", 200, 200).await;
+    let now = f.app.state.clock.now();
+    let input = search_input();
+
+    let first = tools::call(&f.app.state, f.user, "web_search", &input, tools::Scope::Ai);
+    let second = tools::call(&f.app.state, f.user, "web_search", &input, tools::Scope::Ai);
+    let (first, second) = tokio::join!(first, second);
+    server.abort();
+
+    assert_eq!(
+        [first.is_ok(), second.is_ok()],
+        [true, false],
+        "{first:?} {second:?}"
+    );
+    let refused = second.expect_err("the second search is refused");
+    assert_eq!(refused.code(), "ai_cap_reached");
+    assert_eq!(exa.calls.load(Ordering::SeqCst), 1, "one search runs");
+    assert_eq!(
+        ai::spent(&f.app.state, now).await.expect("the spend"),
+        Decimal::new(5, 3),
+        "the cap is not spent twice"
+    );
 }

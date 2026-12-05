@@ -95,6 +95,13 @@ impl Exa {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let base = Url::parse(base)
             .map_err(|error| SearchError::Unavailable(format!("bad Exa URL {base}: {error}")))?;
+        // `endpoint` appends a path segment, which an address without one
+        // cannot take; refusing here keeps the client from panicking.
+        if !matches!(base.scheme(), "http" | "https") || base.host().is_none() {
+            return Err(SearchError::Unavailable(format!(
+                "the Exa URL {base} is not an http or https address with a host"
+            )));
+        }
         let http = reqwest::Client::builder()
             .timeout(TIMEOUT)
             .build()
@@ -349,6 +356,18 @@ mod tests {
         assert!(matches!(
             Exa::new(LIVE_URL, "  "),
             Err(SearchError::NotConfigured)
+        ));
+    }
+
+    #[test]
+    fn a_base_that_cannot_take_a_path_is_refused() {
+        assert!(matches!(
+            Exa::new("mailto:nobody@example.test", "key"),
+            Err(SearchError::Unavailable(_))
+        ));
+        assert!(matches!(
+            Exa::new("file:///tmp", "key"),
+            Err(SearchError::Unavailable(_))
         ));
     }
 

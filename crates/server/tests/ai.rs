@@ -314,11 +314,16 @@ async fn the_startup_probe_finds_each_ai_key() {
             saffron_server::ai::OPENCODE_KEY,
             saffron_server::ai::OPENCODE_KEY_PURPOSE,
         ),
+        (
+            saffron_server::search::settings::EXA_KEY,
+            saffron_server::search::settings::EXA_KEY_PURPOSE,
+        ),
     ] {
-        sqlx::query("DELETE FROM settings WHERE key IN (?, ?, ?)")
+        sqlx::query("DELETE FROM settings WHERE key IN (?, ?, ?, ?)")
             .bind(saffron_server::ai::ANTHROPIC_KEY)
             .bind(saffron_server::ai::OPENAI_KEY)
             .bind(saffron_server::ai::OPENCODE_KEY)
+            .bind(saffron_server::search::settings::EXA_KEY)
             .execute(&app.state.pool)
             .await
             .expect("clear the AI keys");

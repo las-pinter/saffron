@@ -66,6 +66,14 @@ pub async fn converse(state: &AppState, task: Loop<'_>) -> ApiResult<ChatRespons
                 tool_error: false,
             });
             for call in reply.tool_calls {
+                // A call the job did not offer spends no search from its budget.
+                if !task.tools.iter().any(|tool| tool.name == call.name) {
+                    let result =
+                        json!({ "error": format!("the tool {:?} was not offered", call.name) })
+                            .to_string();
+                    messages.push(Message::tool_error(call.id, result));
+                    continue;
+                }
                 if searches >= task.searches {
                     messages.push(Message::tool_error(
                         call.id,

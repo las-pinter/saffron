@@ -236,6 +236,8 @@
       "webSearchNotice": "Web search preference updated.",
       "searchTitle": "Web search",
       "exaKey": "Exa API key",
+      "exaBase": "Exa endpoint",
+      "exaBaseHint": "For a proxy; the default is https://api.exa.ai. It needs https unless it is on this machine or a private network.",
       "removeKeyExa": "Remove the saved Exa key",
       "searchPrice": "Price per search (EUR)",
       "searchPriceHint": "Counts against the monthly budget. Empty uses the default of {{default}}; the most is {{max}}.",

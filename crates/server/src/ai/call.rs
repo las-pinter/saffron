@@ -161,13 +161,18 @@ const SEARCH_MODEL: &str = "search";
 pub const SEARCH_PURPOSE: &str = "search";
 
 /// Checks the month's budget for one more search and answers the price it
-/// costs. A spent budget is logged as a refusal and refused with the code a
-/// provider call uses.
-pub async fn check_search_cap(state: &AppState, user_id: Option<i64>) -> ApiResult<Decimal> {
+/// costs and the gate it holds. The caller keeps the gate across the search and
+/// its log, as a provider call does, so two searches cannot both pass the cap
+/// and then both spend. A spent budget is logged as a refusal and refused with
+/// the code a provider call uses.
+pub async fn check_search_cap(
+    state: &AppState,
+    user_id: Option<i64>,
+) -> ApiResult<(Decimal, tokio::sync::MutexGuard<'_, ()>)> {
     let price = crate::search::settings::price(state).await?;
     let budget = cap(state).await?;
     // The gate makes the check one step against the other AI calls.
-    let _gate = state.ai_calls.lock().await;
+    let gate = state.ai_calls.lock().await;
     let now = state.clock.now();
     let already = spent(state, now).await?;
     if already + price > budget {
@@ -196,7 +201,7 @@ pub async fn check_search_cap(state: &AppState, user_id: Option<i64>) -> ApiResu
             format!("the monthly AI budget is spent ({already:.2} of {budget:.2} EUR)"),
         ));
     }
-    Ok(price)
+    Ok((price, gate))
 }
 
 /// Records one finished search: its price when it answered, nothing when it

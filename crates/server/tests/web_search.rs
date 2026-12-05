@@ -334,6 +334,47 @@ async fn a_searched_answer_names_the_pages_it_used() {
     );
 }
 
+#[tokio::test]
+async fn an_anthropic_question_offers_one_search_tool() {
+    // The provider's own tool and Exa's function tool share the name
+    // `web_search`; one request may offer only one, or the API rejects it.
+    let f = anthropic().await;
+    let saved = f
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({
+            "ai_exa_key": "exa-test",
+            "ai_exa_base": "http://127.0.0.1:9",
+        }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    set_search(&f, true).await;
+
+    let reply = ask(&f, true).await;
+
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    let bodies = f
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let sent: Value = serde_json::from_str(&bodies[0]).expect("the request body");
+    let searches = sent["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter(|tool| {
+            tool["name"] == json!("web_search")
+                || tool["type"]
+                    .as_str()
+                    .is_some_and(|kind| kind.starts_with("web_search"))
+        })
+        .count();
+    assert_eq!(searches, 1, "one search route per question: {sent}");
+}
+
 /// What the ask calls of `f` cost, in call-log order.
 async fn costs(f: &Fixture) -> Vec<String> {
     sqlx::query_scalar("SELECT cost_eur FROM ai_calls WHERE purpose = 'ask' ORDER BY id")

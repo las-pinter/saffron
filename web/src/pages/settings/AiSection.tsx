@@ -30,6 +30,7 @@ export function AiSection() {
   const [opencodeModel, setOpencodeModel] = useState('')
   const [opencodeKey, setOpencodeKey] = useState('')
   const [exaKey, setExaKey] = useState('')
+  const [exaBase, setExaBase] = useState('')
   const [scheduledSearch, setScheduledSearch] = useState(false)
   const [searchPrice, setSearchPrice] = useState('')
   const [searchPriceInvalid, setSearchPriceInvalid] = useState(false)
@@ -61,6 +62,7 @@ export function AiSection() {
         setOpenaiModel(loadedSettings.ai.openai_model)
         setOpencodeBase(loadedSettings.ai.opencode_base)
         setOpencodeModel(loadedSettings.ai.opencode_model)
+        setExaBase(loadedSettings.ai.exa_base)
         setScheduledSearch(loadedSettings.ai.scheduled_search)
         setSearchPrice(loadedSettings.ai.search_price_eur)
         setCap(loadedSettings.ai.cap_eur)
@@ -142,6 +144,7 @@ export function AiSection() {
         ai_openai_model: openaiModel,
         ai_opencode_base: opencodeBase,
         ai_opencode_model: opencodeModel,
+        ai_exa_base: exaBase,
         ai_scheduled_search: scheduledSearch,
         ai_search_price_eur: searchPrice,
         ai_cap_eur: cap,
@@ -165,6 +168,7 @@ export function AiSection() {
       setOpenaiModel(updated.ai.openai_model)
       setOpencodeBase(updated.ai.opencode_base)
       setOpencodeModel(updated.ai.opencode_model)
+      setExaBase(updated.ai.exa_base)
       setScheduledSearch(updated.ai.scheduled_search)
       setSearchPrice(updated.ai.search_price_eur)
       setCap(updated.ai.cap_eur)
@@ -418,12 +422,14 @@ export function AiSection() {
                 busy={busy}
                 keySet={settings.ai.exa_key_set}
                 typedKey={exaKey}
+                base={exaBase}
                 price={searchPrice}
                 priceDefault={settings.ai.search_price_default}
                 priceMax={settings.ai.search_price_max}
                 priceInvalid={searchPriceInvalid}
                 scheduled={scheduledSearch}
                 onKey={setExaKey}
+                onBase={setExaBase}
                 onPrice={(value) => {
                   setSearchPrice(value)
                   setSearchPriceInvalid(false)

@@ -123,6 +123,7 @@ describe('AiSection', () => {
       ai_openai_model: 'llama3',
       ai_opencode_base: 'https://opencode.ai/inference/go/openai/v1',
       ai_opencode_model: '',
+      ai_exa_base: 'https://api.exa.ai',
       ai_scheduled_search: false,
       ai_search_price_eur: '0.005',
       ai_cap_eur: '5',
@@ -163,7 +164,7 @@ describe('AiSection', () => {
     })
   })
 
-  it('saves the Exa key, the scheduled switch, and the search price', async () => {
+  it('saves the Exa key, endpoint, scheduled switch, and search price', async () => {
     const calls = fakeApi(
       api(aiView(), status(), {
         'PATCH /settings': {
@@ -176,6 +177,9 @@ describe('AiSection', () => {
     const panel = await section()
 
     await userEvent.type(await panel.findByLabelText('Exa API key'), 'exa-secret')
+    const endpoint = panel.getByLabelText('Exa endpoint')
+    await userEvent.clear(endpoint)
+    await userEvent.type(endpoint, 'https://exa-proxy.test')
     await userEvent.click(panel.getByLabelText('Let the scheduled AI jobs search the web'))
     await userEvent.clear(panel.getByLabelText('Price per search (EUR)'))
     await userEvent.type(panel.getByLabelText('Price per search (EUR)'), '0.01')
@@ -186,6 +190,7 @@ describe('AiSection', () => {
       calls.filter((call) => call.path === '/settings' && call.method === 'PATCH')[0]?.body,
     ).toMatchObject({
       ai_exa_key: 'exa-secret',
+      ai_exa_base: 'https://exa-proxy.test',
       ai_scheduled_search: true,
       ai_search_price_eur: '0.01',
     })

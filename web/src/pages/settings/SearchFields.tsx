@@ -7,12 +7,14 @@ interface SearchFieldsProps {
   /** Whether a key is stored; the typed key replaces it on save. */
   keySet: boolean
   typedKey: string
+  base: string
   price: string
   priceDefault: string
   priceMax: string
   priceInvalid: boolean
   scheduled: boolean
   onKey: (value: string) => void
+  onBase: (value: string) => void
   onPrice: (value: string) => void
   onScheduled: (value: boolean) => void
   onRemoveKey: () => void
@@ -23,12 +25,14 @@ export function SearchFields({
   busy,
   keySet,
   typedKey,
+  base,
   price,
   priceDefault,
   priceMax,
   priceInvalid,
   scheduled,
   onKey,
+  onBase,
   onPrice,
   onScheduled,
   onRemoveKey,
@@ -56,6 +60,16 @@ export function SearchFields({
             {t('settings.ai.removeKeyExa')}
           </Button>
         ) : null}
+        <div className="sm:col-span-2">
+          <Field
+            label={t('settings.ai.exaBase')}
+            value={base}
+            hint={t('settings.ai.exaBaseHint')}
+            disabled={busy}
+            autoComplete="off"
+            onChange={(event) => onBase(event.target.value)}
+          />
+        </div>
         <div>
           <Field
             label={t('settings.ai.searchPrice')}

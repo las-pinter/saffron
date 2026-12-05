@@ -77,6 +77,41 @@ async fn an_item_searches_once_when_the_switch_is_on() {
 }
 
 #[tokio::test]
+async fn an_unoffered_call_spends_no_search_from_the_item() {
+    let (f, calls) = fixture_scripted(vec![
+        json!({ "tool_calls": [
+            {
+                "id": "call-1", "type": "function",
+                "function": {
+                    "name": "portfolio_summary",
+                    "arguments": json!({ "portfolio_id": 1 }).to_string(),
+                },
+            },
+            {
+                "id": "call-2", "type": "function",
+                "function": {
+                    "name": "web_search",
+                    "arguments": json!({ "query": "nokia order" }).to_string(),
+                },
+            },
+        ] }),
+        json!({ "content": reading("positive", 5) }),
+    ])
+    .await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    let run = run(&f).await;
+
+    assert_eq!(run["analyzed"], 1, "{run}");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "the refused call leaves the item its one search"
+    );
+}
+
+#[tokio::test]
 async fn an_item_carries_no_tools_when_the_switch_is_off() {
     let f = fixture().await;
     story(&f, "Nokia wins a network order").await;

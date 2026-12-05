@@ -48,7 +48,7 @@ pub struct AskBody {
 pub struct AskView {
     /// The answer text.
     pub answer: String,
-    /// The tools the model asked for, in order.
+    /// The tools that ran, in order.
     pub tools: Vec<String>,
     /// The pages a web search used.
     pub sources: Vec<String>,
@@ -184,6 +184,18 @@ struct SearchWays {
     exa: bool,
 }
 
+impl SearchWays {
+    /// The route for one question. The two routes share the name `web_search`,
+    /// so a request may offer only one: the provider's own tool wins, and Exa
+    /// is the fallback for a provider without one.
+    const fn choose(native: bool, has_exa_key: bool) -> Self {
+        Self {
+            native,
+            exa: !native && has_exa_key,
+        }
+    }
+}
+
 /// Whether `asked` may search, and how. A switch that is off refuses the ask;
 /// a switch that is on with nothing to search with is refused too.
 async fn search_ways(state: &AppState, user_id: i64, asked: bool) -> ApiResult<SearchWays> {
@@ -206,15 +218,17 @@ async fn search_ways(state: &AppState, user_id: i64, asked: bool) -> ApiResult<S
             "set an AI provider under Settings first",
         ));
     };
-    let native = ai::search_capable(&config);
-    let exa = crate::search::settings::key(state).await?.is_some();
-    if !native && !exa {
+    let ways = SearchWays::choose(
+        ai::search_capable(&config),
+        crate::search::settings::key(state).await?.is_some(),
+    );
+    if !ways.native && !ways.exa {
         return Err(ApiError::bad_request(
             "search_unavailable",
             "this provider has no web search and no Exa key is set; add one under Settings",
         ));
     }
-    Ok(SearchWays { native, exa })
+    Ok(ways)
 }
 
 /// Adds the pages `found` to `sources`, each once, in order.
