@@ -227,6 +227,8 @@ fn failure(error: &AiError) -> (&'static str, StatusCode) {
         AiError::Invalid(_) | AiError::Incomplete { .. } => {
             ("ai_invalid_reply", StatusCode::BAD_GATEWAY)
         }
+        AiError::Truncated { .. } => ("ai_reply_truncated", StatusCode::BAD_GATEWAY),
+        AiError::ReasoningOnly { .. } => ("ai_reasoning_only", StatusCode::BAD_GATEWAY),
         // The question asked for a search the chosen model cannot run; the ask
         // box names it for the owner rather than reporting a provider failure.
         AiError::SearchRefused(_) => ("search_unavailable", StatusCode::BAD_REQUEST),
@@ -238,5 +240,28 @@ fn failure(error: &AiError) -> (&'static str, StatusCode) {
 async fn log(state: &AppState, entry: Entry<'_>) {
     if let Err(error) = ai_calls::record(&state.pool, &entry).await {
         tracing::error!(%error, "the AI call log could not be written");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stopped_or_reasoning_only_reply_has_its_own_log_code() {
+        let truncated = failure(&AiError::Truncated {
+            max_tokens: 600,
+            usage: saffron_ai::Usage::default(),
+        });
+        let reasoning = failure(&AiError::ReasoningOnly {
+            usage: saffron_ai::Usage::default(),
+        });
+
+        assert_eq!(truncated.0, "ai_reply_truncated");
+        assert_eq!(reasoning.0, "ai_reasoning_only");
+        assert_eq!(
+            failure(&AiError::Invalid("the reply holds no text".to_owned())).0,
+            "ai_invalid_reply"
+        );
     }
 }

@@ -139,7 +139,7 @@ struct ServerToolUse {
     web_search_requests: u64,
 }
 
-pub(crate) fn parse_anthropic(text: &str) -> Result<ChatResponse, AiError> {
+pub(crate) fn parse_anthropic(text: &str, max_tokens: u32) -> Result<ChatResponse, AiError> {
     let reply: AnthropicReply =
         serde_json::from_str(text).map_err(|error| AiError::Invalid(error.to_string()))?;
     let answer: String = reply
@@ -174,6 +174,14 @@ pub(crate) fn parse_anthropic(text: &str) -> Result<ChatResponse, AiError> {
             .as_ref()
             .map_or(0, |tools| tools.web_search_requests),
     };
+    if reply.stop_reason.as_deref() == Some("max_tokens") {
+        // A stop at the limit is refused even when it left text: half a brief
+        // is worse than an error that names the budget.
+        return Err(AiError::Truncated {
+            max_tokens,
+            usage: billed,
+        });
+    }
     if reply.stop_reason.as_deref() == Some("pause_turn") {
         // The server-side search loop paused; the conversation cannot resume
         // without its tool blocks, so the call fails and the user asks again.
@@ -255,12 +263,52 @@ mod tests {
             r#"{"model":"a-model","content":[{"type":"text","text":"Hi"},
                 {"type":"text","text":"there"}],
                 "usage":{"input_tokens":12,"output_tokens":34}}"#,
+            64,
         )
         .expect("parse");
 
         assert_eq!(reply.text, "Hi\nthere");
         assert_eq!(reply.input_tokens, 12);
         assert_eq!(reply.output_tokens, 34);
+    }
+
+    #[test]
+    fn an_anthropic_reply_that_stops_at_the_limit_names_the_budget() {
+        let error = parse_anthropic(
+            r#"{"model":"a-model","stop_reason":"max_tokens",
+                "content":[{"type":"text","text":"Half a brief"}],
+                "usage":{"input_tokens":5,"output_tokens":64}}"#,
+            64,
+        )
+        .expect_err("a stopped reply is not an answer");
+
+        assert!(
+            matches!(error, AiError::Truncated { max_tokens: 64, .. }),
+            "{error:?}"
+        );
+        assert_eq!(error.usage().expect("billed").output_tokens, 64);
+        assert!(error.to_string().contains("all 64 reply tokens"), "{error}");
+    }
+
+    #[test]
+    fn an_anthropic_reply_that_stops_without_text_is_truncated() {
+        let error = parse_anthropic(
+            r#"{"model":"a-model","stop_reason":"max_tokens","content":[],
+                "usage":{"input_tokens":5,"output_tokens":600}}"#,
+            600,
+        )
+        .expect_err("a stopped reply is not an answer");
+
+        assert!(
+            matches!(
+                error,
+                AiError::Truncated {
+                    max_tokens: 600,
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
     }
 
     #[test]
@@ -292,6 +340,7 @@ mod tests {
                               {"type":"web_search_result_location",
                                "url":"https://example.com/two","title":"Two"}]}],
                 "usage":{"input_tokens":5,"output_tokens":6}}"#,
+            64,
         )
         .expect("parse");
 
@@ -307,6 +356,7 @@ mod tests {
             r#"{"model":"a-model","content":[{"type":"text","text":"One rose."}],
                 "usage":{"input_tokens":5,"output_tokens":6,
                          "server_tool_use":{"web_search_requests":1}}}"#,
+            64,
         )
         .expect("parse");
 
@@ -324,6 +374,7 @@ mod tests {
                     {"type":"web_search_result_location","url":"javascript:alert(1)"}]}],
                 "usage":{"input_tokens":5,"output_tokens":6,
                          "server_tool_use":{"web_search_requests":1}}}"#,
+            64,
         )
         .expect("parse");
 
@@ -337,6 +388,7 @@ mod tests {
                 "content":[{"type":"server_tool_use","id":"srv-1","name":"web_search"}],
                 "usage":{"input_tokens":5,"output_tokens":6,
                          "server_tool_use":{"web_search_requests":1}}}"#,
+            64,
         );
 
         let usage = paused
@@ -415,6 +467,7 @@ mod tests {
             r#"{"model":"a-model","content":[{"type":"text","text":"Checking"},
                 {"type":"tool_use","id":"call-1","name":"holdings","input":{"portfolio_id":1}}],
                 "usage":{"input_tokens":3,"output_tokens":4}}"#,
+            64,
         )
         .expect("parse");
 
@@ -426,6 +479,7 @@ mod tests {
     fn a_tool_only_reply_is_accepted() {
         let reply = parse_anthropic(
             r#"{"content":[{"type":"tool_use","id":"call-1","name":"holdings","input":{}}]}"#,
+            64,
         )
         .expect("parse");
 

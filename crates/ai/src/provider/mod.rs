@@ -225,6 +225,24 @@ pub enum AiError {
     /// The provider asked to be left alone for a while.
     #[error("the AI provider is rate limited; try again later")]
     RateLimited,
+    /// The model stopped at the reply limit before it could answer.
+    #[error(
+        "the model used all {max_tokens} reply tokens before finishing its answer; raise this job's reply budget in Settings"
+    )]
+    Truncated {
+        /// The reply limit the request sent.
+        max_tokens: u32,
+        /// What the provider billed for it.
+        usage: Usage,
+    },
+    /// The model wrote only its reasoning and no answer.
+    #[error(
+        "the model returned only reasoning and no answer; try another model or raise this job's reply budget in Settings"
+    )]
+    ReasoningOnly {
+        /// What the provider billed for it.
+        usage: Usage,
+    },
     /// The provider refused the call, such as a rejected API key.
     #[error("the AI provider refused the call: {0}")]
     Refused(String),
@@ -254,7 +272,9 @@ impl AiError {
     #[must_use]
     pub fn usage(&self) -> Option<Usage> {
         match self {
-            Self::Incomplete { usage, .. } => Some(*usage),
+            Self::Incomplete { usage, .. }
+            | Self::Truncated { usage, .. }
+            | Self::ReasoningOnly { usage } => Some(*usage),
             _ => None,
         }
     }
@@ -328,8 +348,8 @@ pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResp
         .map_err(|error| AiError::Unavailable(error.without_url().to_string()))?;
     if status.is_success() {
         return match config.kind {
-            Kind::Anthropic => parse_anthropic(&text),
-            Kind::OpenAiCompatible | Kind::OpenCodeGo => parse_openai(&text),
+            Kind::Anthropic => parse_anthropic(&text, request.max_tokens),
+            Kind::OpenAiCompatible | Kind::OpenCodeGo => parse_openai(&text, request.max_tokens),
         };
     }
     Err(failure(status, request.web_search, &text))
