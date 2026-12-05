@@ -97,7 +97,7 @@ export interface AiStatus {
   privacy: boolean
   /** Whether this user allows the provider's web search in the ask box. */
   web_search: boolean
-  /** Whether the configured provider offers web search at all. */
+  /** Whether any search route exists: the provider's own tool or an Exa key. */
   web_search_available: boolean
   /** Why the stored endpoint cannot be used (`insecure_url`, `invalid_url`), or null. */
   endpoint_error: string | null

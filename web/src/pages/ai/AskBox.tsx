@@ -21,7 +21,7 @@ interface Props {
   denial: string | null
   /** Whether the user allows the provider's web search. */
   searchAllowed: boolean
-  /** Whether the configured provider offers web search at all. */
+  /** Whether any search route exists: the provider's own tool or an Exa key. */
   searchAvailable: boolean
 }
 

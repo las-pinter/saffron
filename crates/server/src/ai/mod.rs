@@ -297,7 +297,7 @@ pub struct StatusView {
     pub privacy: bool,
     /// Whether the caller allows the provider's web search in the ask box.
     pub web_search: bool,
-    /// Whether the configured provider offers web search at all.
+    /// Whether any search route exists: the provider's own tool or an Exa key.
     pub web_search_available: bool,
     /// Why the stored endpoint cannot be used, when it cannot: `insecure_url`
     /// or `invalid_url`. Reported here rather than as a refusal, because the

@@ -45,7 +45,8 @@ impl Scope {
         }
     }
 
-    /// The scope as it is stored and shown.
+    /// The scope as it is stored and shown. `ai` is never stored on a token,
+    /// so [`Self::parse`] does not read it back.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
