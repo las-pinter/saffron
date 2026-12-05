@@ -318,6 +318,18 @@ until the next month or a higher cap. A user may turn on privacy mode
 (`PATCH /api/ai/privacy`), which keeps every EUR amount out of that user's
 AI prompts and leaves only weights.
 
+Each job has its own reply budget, in output tokens: the daily brief 2,000, an
+instrument call 1,200, a news reading 1,000, the ask box 2,000, and the
+discovery review 2,000. The matching field under Settings → AI assistant (or
+the `ai_reply_budget_*` settings) overrides it; an empty field uses the default,
+and a value outside 1 to 8,000 is refused as `invalid_reply_budget`. A reply
+that stops at its budget is refused with `ai_reply_truncated`, naming the
+budget, instead of being shown half-written; a model that answers with
+reasoning alone is refused with `ai_reasoning_only`. A truncated or
+reasoning-only brief is skipped for the day, so a deterministic failure never
+buys the same call every minute. Reasoning models usually need a larger budget
+than plain chat models, because their thinking counts against it.
+
 OpenCode Go is a third provider with its own model, key, and
 `ai_opencode_base` (default `https://opencode.ai/inference/go/openai/v1`). It
 speaks the OpenAI chat format through Go's gateway and sends the
