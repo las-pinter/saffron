@@ -174,6 +174,30 @@ test('the AI desk shows the digest, the calls, the record, and the spend', async
   await expectNoSeriousViolations(page)
 })
 
+test('a searched answer lists its sources', async ({ page }) => {
+  await stubApi(page, {
+    ...deskStubs,
+    '/ai/status': { body: { ...STATUS, web_search: true } },
+    'POST /portfolios/9/ask': {
+      body: {
+        answer: 'Nokia won an order, says the page.',
+        tools: ['web_search'],
+        sources: ['https://example.test/nokia'],
+      },
+    },
+  })
+  await page.goto('/ai')
+
+  await page.getByRole('textbox', { name: 'Ask about your portfolio' }).fill('What is Nokia doing?')
+  await page.getByRole('checkbox', { name: 'Search the web for this question' }).check()
+  await page.getByRole('button', { name: 'Ask' }).click()
+
+  await expect(page.getByText('Nokia won an order, says the page.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'https://example.test/nokia' })).toBeVisible()
+
+  await expectNoSeriousViolations(page)
+})
+
 test('the holding page shows the AI card and asks for a call', async ({ page }) => {
   let calls: unknown[] = [CALL]
   await stubApi(page, {

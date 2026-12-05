@@ -98,7 +98,9 @@ describe('AiDeskPage', () => {
     const box = within(await screen.findByRole('region', { name: 'Ask about your portfolio' }))
     const option = box.getByRole('checkbox', { name: 'Search the web for this question' })
     expect(option).toBeDisabled()
-    expect(box.getByText('The configured model offers no web search.')).toBeInTheDocument()
+    expect(
+      box.getByText('The configured model offers no web search; add an Exa key in Settings.'),
+    ).toBeInTheDocument()
   })
 
   it('shows the newest call when an instrument was called more than once', async () => {

@@ -266,15 +266,27 @@ curl -X PATCH http://localhost:8640/api/settings \
 
 ## AI web search
 
-Off by default. An administrator picks a provider that offers search (Anthropic;
-an OpenAI-compatible endpoint or OpenCode Go has none), each user switches it on
-under
-Settings, and every question in the ask box opts in once more. The pages an
-answer used are listed with it as links, and one search adds EUR 0.01 to the
-call log beside its tokens, inside the monthly cap. The scheduled digest never
-searches. A model that refuses the search tool answers 400
-`search_unavailable`, so a newer model or an alias on a proxy needs no setting
-change.
+Off by default. Search comes from one of two places: a provider with its own
+search (Anthropic; OpenAI-compatible endpoints and OpenCode Go have none), or
+Exa, which works with every provider. An administrator stores the Exa key under
+Settings and may point the endpoint at a proxy; the key is sealed at rest and
+never read back.
+
+In the ask box, each user switches search on under Settings and every question
+opts in once more. The daily brief and the news reading run without a signed-in
+user, so an administrator switch, "Let the scheduled AI jobs search the web",
+decides whether they may search. A question spends at most three searches, a
+brief at most three, and a news item at most one.
+
+The pages an answer used are listed with it as links. Every search is one `exa`
+row in the call log, costed at the stored price per search (default EUR 0.005,
+at most EUR 1) inside the monthly cap; a failed search costs nothing. The
+provider's own search keeps its own fee.
+
+The search tool belongs to the AI features: an MCP token lists the read tools
+alone and never `web_search`. Fetched page text is untrusted data and is
+defused like the stored news; a model that cannot call tools simply never
+searches.
 
 ## MCP for AI agents
 

@@ -670,7 +670,7 @@
       "suggestionMover": "Which holding moved the most yesterday?",
       "suggestionNews": "What did the news say about my holdings?",
       "search": "Search the web for this question",
-      "searchUnavailable": "The configured model offers no web search.",
+      "searchUnavailable": "The configured model offers no web search; add an Exa key in Settings.",
       "searchOff": "Turn on web search in Settings to use it.",
       "sources": "Sources"
     },
