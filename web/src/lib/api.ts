@@ -65,6 +65,19 @@ export interface SettingsView {
     opencode_key_set: boolean
     cap_eur: string
     prices: string
+    reply_budget_digest: string
+    reply_budget_call: string
+    reply_budget_news: string
+    reply_budget_ask: string
+    reply_budget_discovery: string
+    reply_budget_defaults: {
+      digest: number
+      call: number
+      news: number
+      ask: number
+      discovery: number
+    }
+    reply_budget_max: number
   }
 }
 

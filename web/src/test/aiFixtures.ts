@@ -79,6 +79,19 @@ export function aiView(overrides: Partial<SettingsView['ai']> = {}): SettingsVie
     opencode_key_set: false,
     cap_eur: '10',
     prices: '',
+    reply_budget_digest: '',
+    reply_budget_call: '',
+    reply_budget_news: '',
+    reply_budget_ask: '',
+    reply_budget_discovery: '',
+    reply_budget_defaults: {
+      digest: 2000,
+      call: 1200,
+      news: 1000,
+      ask: 2000,
+      discovery: 2000,
+    },
+    reply_budget_max: 8000,
     ...overrides,
   }
 }

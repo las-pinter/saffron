@@ -125,7 +125,75 @@ describe('AiSection', () => {
       ai_opencode_model: '',
       ai_cap_eur: '5',
       ai_prices: '',
+      ai_reply_budget_digest: '',
+      ai_reply_budget_call: '',
+      ai_reply_budget_news: '',
+      ai_reply_budget_ask: '',
+      ai_reply_budget_discovery: '',
     })
+  })
+
+  it('shows each reply budget and sends the stored values', async () => {
+    const calls = fakeApi(
+      api(aiView(), status(), {
+        'PATCH /settings': { body: settings(aiView({ reply_budget_digest: '2500' })) },
+      }),
+    )
+    const panel = await section()
+
+    const digest = await panel.findByLabelText('Daily brief budget')
+    expect(digest).toHaveValue('')
+    expect(digest).toHaveAttribute('placeholder', '2000')
+    expect(panel.getByLabelText('Instrument call budget')).toHaveAttribute('placeholder', '1200')
+    expect(panel.getByLabelText('News impact budget')).toHaveAttribute('placeholder', '1000')
+    expect(panel.getByLabelText('Ask box budget')).toHaveAttribute('placeholder', '2000')
+    expect(panel.getByLabelText('Discovery review budget')).toHaveAttribute('placeholder', '2000')
+
+    await userEvent.type(digest, '2500')
+    await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
+
+    expect(await panel.findByText('AI settings saved.')).toBeInTheDocument()
+    expect(
+      calls.filter((call) => call.path === '/settings' && call.method === 'PATCH')[0]?.body,
+    ).toMatchObject({
+      ai_reply_budget_digest: '2500',
+      ai_reply_budget_call: '',
+    })
+  })
+
+  it('refuses a reply budget out of range without saving', async () => {
+    const calls = fakeApi(api())
+    const panel = await section()
+
+    const news = await panel.findByLabelText('News impact budget')
+    await userEvent.type(news, '9000')
+    await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
+
+    expect(
+      await panel.findByText('A reply budget is a whole number from 1 to 8000 tokens.'),
+    ).toBeInTheDocument()
+    expect(news).toHaveAttribute('aria-invalid', 'true')
+    expect(
+      calls.filter((call) => call.path === '/settings' && call.method === 'PATCH'),
+    ).toHaveLength(0)
+  })
+
+  it('clears a budget error as soon as the value changes', async () => {
+    fakeApi(api())
+    const panel = await section()
+
+    const news = await panel.findByLabelText('News impact budget')
+    await userEvent.type(news, '9000')
+    await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
+    expect(
+      await panel.findByText('A reply budget is a whole number from 1 to 8000 tokens.'),
+    ).toBeInTheDocument()
+
+    await userEvent.clear(news)
+    await userEvent.type(news, '2500')
+
+    expect(news).not.toHaveAttribute('aria-invalid')
+    expect(panel.getByText('Empty uses the default of 1000 tokens.')).toBeInTheDocument()
   })
 
   it('keeps the form open when the stored endpoint is refused', async () => {
