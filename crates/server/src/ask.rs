@@ -62,13 +62,7 @@ pub async fn ask(
     access: PortfolioAccess,
     JsonBody(body): JsonBody<AskBody>,
 ) -> ApiResult<Json<AskView>> {
-    let question = body.question.trim().to_owned();
-    if question.is_empty() || question.chars().count() > QUESTION_CHARS {
-        return Err(ApiError::bad_request(
-            "invalid_question",
-            format!("a question of one to {QUESTION_CHARS} characters is expected"),
-        ));
-    }
+    let question = check_question(&body.question)?;
     // Privacy mode keeps amounts out of prompts; tool results would put them
     // back, so the box is refused instead.
     if ai::privacy(&state, session.user.id).await? {
@@ -93,6 +87,12 @@ pub async fn ask(
     let mut used: Vec<String> = Vec::new();
     let mut searches: usize = 0;
     let mut sources: Vec<String> = Vec::new();
+    let mut run = ToolRun {
+        tools: &tools,
+        used: &mut used,
+        searches: &mut searches,
+        sources: &mut sources,
+    };
     for round in 0..ROUNDS {
         let reply = complete(
             &state,
@@ -112,7 +112,7 @@ pub async fn ask(
             },
         )
         .await?;
-        gather(&mut sources, &reply.sources);
+        gather(run.sources, &reply.sources);
         if reply.tool_calls.is_empty() {
             let reply = saffron_ai::ChatResponse { sources, ..reply };
             return finish(&state, session.user.id, portfolio, &used, reply).await;
@@ -125,16 +125,8 @@ pub async fn ask(
             tool_error: false,
         });
         for call in reply.tool_calls {
-            let (result, failed) = tool_result(
-                &state,
-                session.user.id,
-                portfolio.id,
-                &call,
-                &mut used,
-                &mut searches,
-                &mut sources,
-            )
-            .await;
+            let (result, failed) =
+                tool_result(&state, session.user.id, portfolio.id, &call, &mut run).await;
             messages.push(if failed {
                 Message::tool_error(call.id, result)
             } else {
@@ -142,7 +134,7 @@ pub async fn ask(
             });
         }
         // A spent budget has nothing to ask for; go straight to the answer.
-        if used.len() >= TOOL_CALLS {
+        if run.used.len() >= TOOL_CALLS {
             break;
         }
     }
@@ -169,6 +161,18 @@ pub async fn ask(
     gather(&mut sources, &reply.sources);
     let reply = saffron_ai::ChatResponse { sources, ..reply };
     finish(&state, session.user.id, portfolio, &used, reply).await
+}
+
+/// A question trimmed to its text, refused when it is empty or too long.
+fn check_question(text: &str) -> ApiResult<String> {
+    let question = text.trim().to_owned();
+    if question.is_empty() || question.chars().count() > QUESTION_CHARS {
+        return Err(ApiError::bad_request(
+            "invalid_question",
+            format!("a question of one to {QUESTION_CHARS} characters is expected"),
+        ));
+    }
+    Ok(question)
 }
 
 /// How a question may search.
@@ -220,6 +224,14 @@ fn gather(sources: &mut Vec<String>, found: &[String]) {
     }
 }
 
+/// The mutable budget of one question's tool loop.
+struct ToolRun<'a> {
+    tools: &'a [saffron_ai::ToolDef],
+    used: &'a mut Vec<String>,
+    searches: &'a mut usize,
+    sources: &'a mut Vec<String>,
+}
+
 /// Runs one tool call, or reports the refusal back to the model; the call count
 /// covers the whole question, and a failure is flagged so the provider sees it.
 async fn tool_result(
@@ -227,17 +239,22 @@ async fn tool_result(
     user_id: i64,
     portfolio_id: i64,
     call: &ToolCall,
-    used: &mut Vec<String>,
-    searches: &mut usize,
-    sources: &mut Vec<String>,
+    run: &mut ToolRun<'_>,
 ) -> (String, bool) {
-    if used.len() >= TOOL_CALLS {
+    if !run.tools.iter().any(|tool| tool.name == call.name) {
+        return (
+            serde_json::json!({ "error": format!("the tool {:?} was not offered", call.name) })
+                .to_string(),
+            true,
+        );
+    }
+    if run.used.len() >= TOOL_CALLS {
         return (
             "{\"error\": \"the tool budget is spent; answer with what you have\"}".to_owned(),
             true,
         );
     }
-    if call.name == "web_search" && *searches >= SEARCHES {
+    if call.name == "web_search" && *run.searches >= SEARCHES {
         return (
             "{\"error\": \"the search budget is spent; answer with what you have\"}".to_owned(),
             true,
@@ -255,10 +272,10 @@ async fn tool_result(
         return (error.to_string(), true);
     }
     if call.name == "web_search" {
-        *searches += 1;
+        *run.searches += 1;
     }
-    used.push(call.name.clone());
-    ai::run_tool(state, Some(user_id), call, sources).await
+    run.used.push(call.name.clone());
+    ai::run_tool(state, Some(user_id), run.tools, call, run.sources).await
 }
 
 /// Records the question's tools in the audit log and returns the answer; a

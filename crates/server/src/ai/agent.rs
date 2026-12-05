@@ -74,7 +74,8 @@ pub async fn converse(state: &AppState, task: Loop<'_>) -> ApiResult<ChatRespons
                     continue;
                 }
                 searches += 1;
-                let (result, failed) = run_tool(state, task.user_id, &call, &mut sources).await;
+                let (result, failed) =
+                    run_tool(state, task.user_id, &task.tools, &call, &mut sources).await;
                 messages.push(if failed {
                     Message::tool_error(call.id, result)
                 } else {
@@ -105,14 +106,23 @@ pub async fn converse(state: &AppState, task: Loop<'_>) -> ApiResult<ChatRespons
     Ok(ChatResponse { sources, ..reply })
 }
 
-/// Runs one tool call for an AI feature; a search answer's URLs join
-/// `sources`. Answers the text the model sees and whether the call failed.
+/// Runs one offered tool call for an AI feature; a search answer's URLs join
+/// `sources`. Answers the text the model sees and whether the call failed. A
+/// call the feature did not offer is refused, so a model cannot reach a tool
+/// the user switched off.
 pub async fn run_tool(
     state: &AppState,
     user_id: Option<i64>,
+    allowed: &[ToolDef],
     call: &ToolCall,
     sources: &mut Vec<String>,
 ) -> (String, bool) {
+    if !allowed.iter().any(|tool| tool.name == call.name) {
+        return (
+            json!({ "error": format!("the tool {:?} was not offered", call.name) }).to_string(),
+            true,
+        );
+    }
     match crate::tools::call_as(
         state,
         user_id,

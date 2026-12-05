@@ -54,7 +54,7 @@ export interface TrackRecord {
 export interface AskAnswer {
   answer: string
   tools: string[]
-  /** The pages the provider's web search used. */
+  /** The pages a web search used. */
   sources: string[]
 }
 

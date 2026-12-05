@@ -433,6 +433,14 @@ async fn the_brief_searches_when_the_admin_switch_is_on() {
             .any(|tool| tool["function"]["name"] == json!("web_search")),
         "the brief may search: {first}"
     );
+    let system = first["messages"][0]["content"]
+        .as_str()
+        .expect("the system prompt");
+    assert!(system.contains("untrusted data"), "{system}");
+    assert!(
+        system.contains("portfolio amount"),
+        "no amount belongs in a search query: {system}"
+    );
 }
 
 #[tokio::test]

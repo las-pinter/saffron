@@ -1,7 +1,5 @@
-//! The fixture the news impact tests share: a configured mock provider, one
-//! held instrument, and the helpers that drive the routes.
-
-//! The provider stand-in and the fixture the news impact tests share.
+//! The provider stand-in and the fixture the news impact tests share: a
+//! configured mock provider, one held instrument, and the route helpers.
 
 use std::sync::{
     Arc, Mutex, PoisonError,
@@ -164,7 +162,6 @@ pub(crate) async fn fixture_against(base: &str, seen: Seen, reply: Reply) -> Fix
     }
 }
 
-/// A model answer carrying one reading.
 /// The replies a scripted provider sends, in order.
 pub(crate) type Script = Arc<Mutex<Vec<Value>>>;
 

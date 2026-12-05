@@ -19,8 +19,6 @@ use saffron_db::time;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use axum::http::StatusCode;
-
 use crate::{
     error::{ApiError, ApiResult},
     state::AppState,
@@ -512,7 +510,7 @@ async fn run(
 ) -> ApiResult<Value> {
     match tool.runner {
         Runner::Read(runner) => read::run(state, user_id.unwrap_or_default(), runner, input).await,
-        Runner::Search => web_search(state, user_id, input).await,
+        Runner::Search => crate::search::run(state, user_id, input).await,
         Runner::AddTransaction => {
             write::add_transaction(state, user_id.unwrap_or_default(), input).await
         }
@@ -527,69 +525,6 @@ async fn run(
 pub(super) fn to_value<T: Serialize>(value: T) -> ApiResult<Value> {
     serde_json::to_value(value)
         .map_err(|error| ApiError::internal(format!("the tool answer cannot be shown: {error}")))
-}
-
-/// Runs one web search through Exa.
-async fn web_search(state: &AppState, user_id: Option<i64>, input: &Value) -> ApiResult<Value> {
-    let Some(key) = crate::search::settings::key(state).await? else {
-        return Err(ApiError::bad_request(
-            "search_not_configured",
-            "the Exa search key is not set",
-        ));
-    };
-    let base = crate::search::settings::base(state).await?;
-    let exa = crate::search::Exa::new(&base, &key).map_err(search_failure)?;
-    let query = input
-        .get("query")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let price = crate::ai::check_search_cap(state, user_id).await?;
-    let started = std::time::Instant::now();
-    let outcome = exa.search(query).await;
-    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    match outcome {
-        Ok(hits) => {
-            crate::ai::log_search(state, user_id, price, duration_ms, None).await;
-            to_value(hits)
-        }
-        Err(error) => {
-            let api = search_failure(error);
-            crate::ai::log_search(state, user_id, price, duration_ms, Some(api.code())).await;
-            Err(api)
-        }
-    }
-}
-
-/// The API error a search failure stands for.
-fn search_failure(error: crate::search::SearchError) -> ApiError {
-    use crate::search::SearchError;
-
-    match error {
-        SearchError::NotConfigured => {
-            ApiError::bad_request("search_not_configured", "the Exa search key is not set")
-        }
-        SearchError::BadQuery(why) => ApiError::bad_request("invalid_search_query", why),
-        SearchError::RateLimited => ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "search_rate_limited",
-            "Exa is rate limited; try again later",
-        ),
-        SearchError::Refused(why) => ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "search_refused",
-            format!("Exa refused the search: {why}"),
-        ),
-        SearchError::Unavailable(why) => ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "search_unavailable",
-            format!("Exa could not be reached: {why}"),
-        ),
-        SearchError::BadResponse(why) => ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "search_invalid",
-            format!("Exa answered something unreadable: {why}"),
-        ),
-    }
 }
 
 /// Refuses an input that does not match the tool's schema.

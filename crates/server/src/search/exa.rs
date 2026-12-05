@@ -157,9 +157,9 @@ impl Exa {
     }
 }
 
-/// One hit, when it names a page.
+/// One hit, when it names an http or https page.
 fn hit(item: Item) -> Option<SearchHit> {
-    let url = item.url?;
+    let url = item.url.filter(|url| web_url(url))?;
     Some(SearchHit {
         title: item
             .title
@@ -169,6 +169,12 @@ fn hit(item: Item) -> Option<SearchHit> {
         published: item.published,
         text: truncate(&item.text.unwrap_or_default(), MAX_EXCERPT_CHARS),
     })
+}
+
+/// Whether `text` is an http or https URL; untrusted text must not become a
+/// `javascript:` link in an answer.
+fn web_url(text: &str) -> bool {
+    Url::parse(text).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
 }
 
 /// The first `max` characters of `text`.
@@ -399,6 +405,23 @@ mod tests {
         server.abort();
 
         assert!(matches!(error, SearchError::BadResponse(_)), "{error}");
+    }
+
+    #[test]
+    fn a_non_http_hit_is_dropped() {
+        let scripted = json!({
+            "results": [
+                { "title": "Script", "url": "javascript:alert(1)", "text": "x" },
+                { "title": "Local", "url": "file:///etc/passwd", "text": "x" },
+                { "title": "Page", "url": "https://example.test/page", "text": "x" },
+            ],
+        });
+
+        let parsed: Answer = serde_json::from_value(scripted).expect("an answer");
+        let hits: Vec<SearchHit> = parsed.results.into_iter().filter_map(hit).collect();
+
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].url, "https://example.test/page");
     }
 
     #[test]

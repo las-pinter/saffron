@@ -86,20 +86,27 @@ pub(crate) async fn serve(app: Router) -> String {
 
 /// A stand-in Exa that answers one fixed hit and counts its calls.
 pub(crate) async fn exa() -> (String, Arc<AtomicUsize>) {
-    async fn search(State(calls): State<Arc<AtomicUsize>>) -> axum::Json<serde_json::Value> {
+    exa_text("The order is the largest this year.").await
+}
+
+/// A stand-in Exa whose one hit carries `text`.
+pub(crate) async fn exa_text(text: &str) -> (String, Arc<AtomicUsize>) {
+    async fn search(
+        State((calls, text)): State<(Arc<AtomicUsize>, String)>,
+    ) -> axum::Json<serde_json::Value> {
         calls.fetch_add(1, Ordering::SeqCst);
         axum::Json(json!({
             "results": [{
                 "title": "Nokia wins an order",
                 "url": "https://example.test/nokia",
-                "text": "The order is the largest this year.",
+                "text": text,
             }],
         }))
     }
     let calls = Arc::new(AtomicUsize::new(0));
     let app = Router::new()
         .route("/search", post(search))
-        .with_state(Arc::clone(&calls));
+        .with_state((Arc::clone(&calls), text.to_owned()));
     (serve(app).await, calls)
 }
 
