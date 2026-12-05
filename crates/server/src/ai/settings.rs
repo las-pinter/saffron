@@ -43,6 +43,8 @@ pub struct AiView {
     pub opencode_key_set: bool,
     /// Whether an Exa search key is stored.
     pub exa_key_set: bool,
+    /// The Exa endpoint root.
+    pub exa_base: String,
     /// Whether the scheduled AI jobs may search.
     pub scheduled_search: bool,
     /// The price of one search in EUR.
@@ -108,6 +110,12 @@ pub(crate) async fn view(state: &AppState) -> ApiResult<AiView> {
         exa_key_set: settings::get(&state.pool, crate::search::settings::EXA_KEY)
             .await?
             .is_some(),
+        exa_base: ai::text_or(
+            state,
+            crate::search::settings::EXA_BASE,
+            crate::search::LIVE_URL,
+        )
+        .await?,
         scheduled_search: crate::search::settings::scheduled(state).await?,
         search_price_eur: ai::text_or(
             state,
@@ -167,6 +175,7 @@ pub(crate) struct Changes {
     pub reply_budget_ask: Option<String>,
     pub reply_budget_discovery: Option<String>,
     pub exa_key: KeyChange,
+    pub exa_base: Option<String>,
     pub scheduled_search: Option<bool>,
     pub search_price: Option<String>,
 }
@@ -261,6 +270,11 @@ pub(crate) fn prepare(state: &AppState, patch: &SettingsPatch) -> ApiResult<Chan
             patch.ai_exa_key.as_deref(),
             crate::search::settings::EXA_KEY_PURPOSE,
         )?,
+        exa_base: patch
+            .ai_exa_base
+            .as_deref()
+            .map(|text| ai::endpoint::stored(text.trim()))
+            .transpose()?,
         scheduled_search: patch.ai_scheduled_search,
         search_price: patch
             .ai_search_price_eur
@@ -317,6 +331,16 @@ pub(crate) async fn apply(state: &AppState, user_id: i64, changes: &Changes) -> 
             price,
             user_id,
             "search_price_eur",
+        )
+        .await?;
+    }
+    if let Some(base) = &changes.exa_base {
+        store(
+            state,
+            crate::search::settings::EXA_BASE,
+            base,
+            user_id,
+            "exa_base",
         )
         .await?;
     }

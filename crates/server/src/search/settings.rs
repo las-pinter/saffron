@@ -17,6 +17,8 @@ use crate::{
 pub const EXA_KEY: &str = "ai.exa_key";
 /// The sealing purpose of the Exa key.
 pub const EXA_KEY_PURPOSE: &str = "ai.exa_key";
+/// The Exa endpoint root, replaced for a proxy.
+pub const EXA_BASE: &str = "ai.exa_base";
 /// Whether the scheduled AI jobs may search; the ask box has its own switch.
 pub const SCHEDULED_SEARCH: &str = "ai.scheduled_search";
 /// The price of one search in EUR.
@@ -30,6 +32,18 @@ pub const MAX_SEARCH_PRICE: Decimal = Decimal::ONE;
 /// The sealed Exa key, opened, or `None` when none is stored.
 pub async fn key(state: &AppState) -> ApiResult<Option<String>> {
     ai::open_key(state, EXA_KEY, EXA_KEY_PURPOSE).await
+}
+
+/// The Exa endpoint root: the stored one, or the live endpoint.
+pub async fn base(state: &AppState) -> ApiResult<String> {
+    let stored = text(state, EXA_BASE).await?;
+    if stored.is_empty() {
+        return Ok(crate::search::LIVE_URL.to_owned());
+    }
+    // Checked on every read: a base stored by an older build must not send the
+    // key over plain http.
+    let url = ai::endpoint::url(&stored)?;
+    Ok(url.to_string().trim_end_matches('/').to_owned())
 }
 
 /// Whether the scheduled jobs may search.

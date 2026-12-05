@@ -85,6 +85,7 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
                     "opencode_model": "",
                     "opencode_key_set": false,
                     "exa_key_set": false,
+                    "exa_base": "https://api.exa.ai",
                     "scheduled_search": false,
                     "search_price_eur": "0.005",
                     "search_price_default": "0.005",

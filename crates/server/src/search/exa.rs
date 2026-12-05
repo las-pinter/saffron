@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use reqwest::StatusCode;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use url::Url;
 
@@ -23,7 +23,7 @@ const ERROR_CHARS: usize = 200;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// One page a search found.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SearchHit {
     /// The page's title, or its URL when it has none.
     pub title: String,

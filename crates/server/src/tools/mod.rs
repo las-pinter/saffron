@@ -19,6 +19,8 @@ use saffron_db::time;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use axum::http::StatusCode;
+
 use crate::{
     error::{ApiError, ApiResult},
     state::AppState,
@@ -29,6 +31,9 @@ use crate::{
 pub enum Scope {
     Read,
     Write,
+    /// The tools the AI features see: the read tools, and the ones that are
+    /// kept off the MCP surface.
+    Ai,
 }
 
 impl Scope {
@@ -48,6 +53,7 @@ impl Scope {
         match self {
             Self::Read => "read",
             Self::Write => "write",
+            Self::Ai => "ai",
         }
     }
 }
@@ -76,6 +82,8 @@ struct Tool {
     source: &'static str,
     /// The narrowest token scope that may call it.
     scope: Scope,
+    /// Whether only the AI features see it, never an MCP token.
+    ai_only: bool,
     /// What the tool does; the `run` dispatch matches on it, so a tool with no
     /// runner cannot be added.
     runner: Runner,
@@ -86,6 +94,7 @@ struct Tool {
 #[derive(Debug, Clone, Copy)]
 enum Runner {
     Read(ReadRunner),
+    Search,
     AddTransaction,
     EditTransaction,
     EnterPrice,
@@ -144,6 +153,13 @@ const LIMIT: Input = Input {
     required: false,
     // Keep the number equal to `NEWS_LIMIT_MAX`, which clamps the runner.
     description: "How many items, at most 50.",
+};
+
+const QUERY: Input = Input {
+    name: "query",
+    kind: Kind::Text,
+    required: true,
+    description: "What to search the public web for, at most 400 characters.",
 };
 
 const ACCOUNT: Input = Input {
@@ -245,6 +261,7 @@ const TOOLS: &[Tool] = &[
         description: "The portfolio's value today, in its own currency.",
         source: "saffron-book-and-prices",
         scope: Scope::Read,
+        ai_only: false,
         runner: Runner::Read(ReadRunner::Summary),
         inputs: &[PORTFOLIO],
     },
@@ -253,6 +270,7 @@ const TOOLS: &[Tool] = &[
         description: "Every account's cash, realized result, holdings, and lots.",
         source: "saffron-book",
         scope: Scope::Read,
+        ai_only: false,
         runner: Runner::Read(ReadRunner::Holdings),
         inputs: &[PORTFOLIO],
     },
@@ -261,6 +279,7 @@ const TOOLS: &[Tool] = &[
         description: "Time-weighted and money-weighted return over a date range.",
         source: "saffron-performance",
         scope: Scope::Read,
+        ai_only: false,
         runner: Runner::Read(ReadRunner::Performance),
         inputs: &[PORTFOLIO, PERFORMANCE_FROM, PERFORMANCE_TO],
     },
@@ -269,6 +288,7 @@ const TOOLS: &[Tool] = &[
         description: "The remaining FIFO lots of one instrument.",
         source: "saffron-book",
         scope: Scope::Read,
+        ai_only: false,
         runner: Runner::Read(ReadRunner::Lots),
         inputs: &[PORTFOLIO, INSTRUMENT],
     },
@@ -277,6 +297,7 @@ const TOOLS: &[Tool] = &[
         description: "Stored daily prices of one instrument, oldest first.",
         source: "saffron-price-store",
         scope: Scope::Read,
+        ai_only: false,
         runner: Runner::Read(ReadRunner::Prices),
         inputs: &[INSTRUMENT, FROM],
     },
@@ -285,14 +306,25 @@ const TOOLS: &[Tool] = &[
         description: "The newest news of the portfolio's held instruments.",
         source: "saffron-news",
         scope: Scope::Read,
+        ai_only: false,
         runner: Runner::Read(ReadRunner::News),
         inputs: &[PORTFOLIO, LIMIT],
+    },
+    Tool {
+        name: "web_search",
+        description: "Searches the public web for current information and returns page titles, URLs, and short excerpts.",
+        source: "exa",
+        scope: Scope::Read,
+        ai_only: true,
+        runner: Runner::Search,
+        inputs: &[QUERY],
     },
     Tool {
         name: "add_transaction",
         description: "Adds one transaction to an account of the portfolio.",
         source: "saffron-book",
         scope: Scope::Write,
+        ai_only: false,
         runner: Runner::AddTransaction,
         inputs: &[
             PORTFOLIO, ACCOUNT, KIND, DATE, SECURITY, QUANTITY, PRICE, AMOUNT, FEE, CURRENCY,
@@ -304,6 +336,7 @@ const TOOLS: &[Tool] = &[
         description: "Replaces every field of one stored transaction, as the editor does.",
         source: "saffron-book",
         scope: Scope::Write,
+        ai_only: false,
         runner: Runner::EditTransaction,
         inputs: &[
             PORTFOLIO,
@@ -326,6 +359,7 @@ const TOOLS: &[Tool] = &[
         description: "Enters the price of one day by hand, in the instrument's currency.",
         source: "saffron-price-store",
         scope: Scope::Write,
+        ai_only: false,
         runner: Runner::EnterPrice,
         inputs: &[INSTRUMENT, DATE, CLOSE],
     },
@@ -345,9 +379,11 @@ pub fn names_for(scope: Scope) -> Vec<&'static str> {
 
 /// The tools a token of `scope` may call.
 fn visible(scope: Scope) -> impl Iterator<Item = &'static Tool> {
-    TOOLS
-        .iter()
-        .filter(move |tool| scope == Scope::Write || tool.scope == Scope::Read)
+    TOOLS.iter().filter(move |tool| match scope {
+        Scope::Read => tool.scope == Scope::Read && !tool.ai_only,
+        Scope::Write => !tool.ai_only,
+        Scope::Ai => tool.scope == Scope::Read,
+    })
 }
 
 /// The read tools with their input schemas, as an AI provider reads them.
@@ -355,7 +391,6 @@ fn visible(scope: Scope) -> impl Iterator<Item = &'static Tool> {
 pub fn schemas() -> Value {
     Value::Array(visible(Scope::Read).map(schema_of).collect())
 }
-
 /// One tool's schema.
 fn schema_of(tool: &Tool) -> Value {
     let mut properties = Map::new();
@@ -389,10 +424,24 @@ fn schema_of(tool: &Tool) -> Value {
     })
 }
 
-/// The read tools as provider definitions, which the AI features use.
+/// The AI tools as provider definitions, without the web search.
 #[must_use]
 pub fn definitions() -> Vec<saffron_ai::ToolDef> {
-    definitions_for(Scope::Read)
+    definitions_with(false)
+}
+
+/// The AI tools as provider definitions; `search` adds the web search.
+#[must_use]
+pub fn definitions_with(search: bool) -> Vec<saffron_ai::ToolDef> {
+    visible(Scope::Ai)
+        .filter(|tool| search || !tool.ai_only)
+        .map(|tool| saffron_ai::ToolDef {
+            name: tool.name.to_owned(),
+            description: tool.description.to_owned(),
+            // The providers take the schema itself, not the registry entry.
+            input_schema: schema_of(tool)["input_schema"].clone(),
+        })
+        .collect()
 }
 
 /// The tools a token of `scope` may call, as provider definitions.
@@ -447,6 +496,7 @@ pub async fn call(
 async fn run(state: &AppState, user_id: i64, tool: &Tool, input: &Value) -> ApiResult<Value> {
     match tool.runner {
         Runner::Read(runner) => read::run(state, user_id, runner, input).await,
+        Runner::Search => web_search(state, input).await,
         Runner::AddTransaction => write::add_transaction(state, user_id, input).await,
         Runner::EditTransaction => write::edit_transaction(state, user_id, input).await,
         Runner::EnterPrice => write::enter_price(state, user_id, input).await,
@@ -457,6 +507,56 @@ async fn run(state: &AppState, user_id: i64, tool: &Tool, input: &Value) -> ApiR
 pub(super) fn to_value<T: Serialize>(value: T) -> ApiResult<Value> {
     serde_json::to_value(value)
         .map_err(|error| ApiError::internal(format!("the tool answer cannot be shown: {error}")))
+}
+
+/// Runs one web search through Exa.
+async fn web_search(state: &AppState, input: &Value) -> ApiResult<Value> {
+    let Some(key) = crate::search::settings::key(state).await? else {
+        return Err(ApiError::bad_request(
+            "search_not_configured",
+            "the Exa search key is not set",
+        ));
+    };
+    let base = crate::search::settings::base(state).await?;
+    let exa = crate::search::Exa::new(&base, &key).map_err(search_failure)?;
+    let query = input
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let hits = exa.search(query).await.map_err(search_failure)?;
+    to_value(hits)
+}
+
+/// The API error a search failure stands for.
+fn search_failure(error: crate::search::SearchError) -> ApiError {
+    use crate::search::SearchError;
+
+    match error {
+        SearchError::NotConfigured => {
+            ApiError::bad_request("search_not_configured", "the Exa search key is not set")
+        }
+        SearchError::BadQuery(why) => ApiError::bad_request("invalid_search_query", why),
+        SearchError::RateLimited => ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "search_rate_limited",
+            "Exa is rate limited; try again later",
+        ),
+        SearchError::Refused(why) => ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "search_refused",
+            format!("Exa refused the search: {why}"),
+        ),
+        SearchError::Unavailable(why) => ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "search_unavailable",
+            format!("Exa could not be reached: {why}"),
+        ),
+        SearchError::BadResponse(why) => ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "search_invalid",
+            format!("Exa answered something unreadable: {why}"),
+        ),
+    }
 }
 
 /// Refuses an input that does not match the tool's schema.

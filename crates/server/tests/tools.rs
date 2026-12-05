@@ -3,12 +3,40 @@
 
 mod common;
 
+use axum::{
+    Router,
+    extract::State,
+    http::{Method, StatusCode},
+    routing::post,
+};
 use common::{TestApp, book_steps, portfolio_steps::portfolio};
 use jiff::Timestamp;
 use saffron_core::instrument::InstrumentKind;
 use saffron_db::instruments::{self, NewInstrument, NewListing};
 use saffron_server::tools;
 use serde_json::{Value, json};
+use tokio::net::TcpListener;
+
+/// A stand-in Exa that answers one fixed hit for every search.
+async fn serve_exa() -> (String, tokio::task::JoinHandle<()>) {
+    async fn search(State(()): State<()>) -> axum::Json<Value> {
+        axum::Json(json!({
+            "results": [{
+                "title": "Nokia wins an order",
+                "url": "https://example.test/nokia",
+                "publishedDate": "2026-12-05",
+                "text": "The order is the largest this year.",
+            }],
+        }))
+    }
+    let app = Router::new().route("/search", post(search)).with_state(());
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("address");
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("serve");
+    });
+    (format!("http://{addr}"), task)
+}
 
 struct Fixture {
     app: TestApp,
@@ -279,6 +307,89 @@ async fn an_unknown_tool_is_refused() {
 
     let error = refused.expect_err("the refusal");
     assert_eq!(error.code(), "unknown_tool");
+}
+
+#[tokio::test]
+async fn the_search_tool_is_ai_only() {
+    assert!(
+        !tools::names().contains(&"web_search"),
+        "an MCP read token does not see it"
+    );
+    assert!(
+        !tools::names_for(tools::Scope::Write).contains(&"web_search"),
+        "an MCP write token does not see it"
+    );
+    let schemas = tools::schemas();
+    assert!(
+        schemas
+            .as_array()
+            .expect("schemas")
+            .iter()
+            .all(|schema| schema["name"] != json!("web_search")),
+        "the MCP schemas leave it out"
+    );
+    assert!(
+        tools::definitions()
+            .iter()
+            .all(|tool| tool.name != "web_search"),
+        "the AI tools leave it out until search is available"
+    );
+    assert!(
+        tools::definitions_with(true)
+            .iter()
+            .any(|tool| tool.name == "web_search"),
+        "the AI tools carry it when search is available"
+    );
+}
+
+#[tokio::test]
+async fn a_search_without_a_key_says_so() {
+    let f = fixture().await;
+
+    let refused = tools::call(
+        &f.app.state,
+        f.owner,
+        "web_search",
+        &json!({ "query": "nokia order" }),
+        tools::Scope::Ai,
+    )
+    .await;
+
+    let error = refused.expect_err("the refusal");
+    assert_eq!(error.code(), "search_not_configured");
+}
+
+#[tokio::test]
+async fn a_search_runs_through_exa() {
+    let f = fixture().await;
+    let (base, server) = serve_exa().await;
+    let saved = f
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_exa_key": "exa-test", "ai_exa_base": base }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+
+    let answer = tools::call(
+        &f.app.state,
+        f.owner,
+        "web_search",
+        &json!({ "query": "nokia order" }),
+        tools::Scope::Ai,
+    )
+    .await
+    .expect("the search");
+    server.abort();
+
+    assert_eq!(answer.source, "exa");
+    assert_eq!(answer.data[0]["title"], json!("Nokia wins an order"));
+    assert_eq!(answer.data[0]["url"], json!("https://example.test/nokia"));
+    assert_eq!(
+        answer.data[0]["text"],
+        json!("The order is the largest this year.")
+    );
 }
 
 /// Rewrites the schema snapshot; run with `--ignored` after a schema change.
