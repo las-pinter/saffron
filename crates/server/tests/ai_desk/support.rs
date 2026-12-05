@@ -1,7 +1,10 @@
 //! The fixture the digest and ask tests share: a mock provider whose replies are
 //! scripted, one held instrument, and the app.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{
+    Arc, Mutex, PoisonError,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use axum::{
     Router,
@@ -79,6 +82,25 @@ pub(crate) async fn serve(app: Router) -> String {
         let _ = axum::serve(listener, app).await;
     });
     format!("http://{address}")
+}
+
+/// A stand-in Exa that answers one fixed hit and counts its calls.
+pub(crate) async fn exa() -> (String, Arc<AtomicUsize>) {
+    async fn search(State(calls): State<Arc<AtomicUsize>>) -> axum::Json<serde_json::Value> {
+        calls.fetch_add(1, Ordering::SeqCst);
+        axum::Json(json!({
+            "results": [{
+                "title": "Nokia wins an order",
+                "url": "https://example.test/nokia",
+                "text": "The order is the largest this year.",
+            }],
+        }))
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    let app = Router::new()
+        .route("/search", post(search))
+        .with_state(Arc::clone(&calls));
+    (serve(app).await, calls)
 }
 
 pub(crate) struct Fixture {

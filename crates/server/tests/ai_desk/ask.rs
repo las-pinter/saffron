@@ -1,9 +1,45 @@
 //! The ask box: the tool loop, its budget, and the refusals.
 
-use axum::http::StatusCode;
-use serde_json::json;
+use std::sync::atomic::Ordering;
 
-use crate::support::{answer, ask, fixture, script, seen_bodies, tool_call};
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+
+use crate::support::{Fixture, answer, ask, exa, fixture, script, seen_bodies, tool_call};
+
+async fn configure_exa(f: &Fixture, base: &str) {
+    let saved = f
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_exa_key": "exa-test", "ai_exa_base": base }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+}
+
+async fn enable_search(f: &Fixture) {
+    let reply = f
+        .app
+        .call(Method::PATCH, "/api/ai/web_search")
+        .cookie(&f.cookie)
+        .json(json!({ "enabled": true }))
+        .send()
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+}
+
+async fn ask_searching(f: &Fixture) -> crate::common::Reply {
+    f.app
+        .call(
+            Method::POST,
+            &format!("/api/portfolios/{}/ask", f.portfolio),
+        )
+        .cookie(&f.cookie)
+        .json(json!({ "question": "What is Nokia doing?", "search": true }))
+        .send()
+        .await
+}
 
 #[tokio::test]
 async fn an_ask_is_answered_with_the_tools() {
@@ -107,6 +143,103 @@ async fn a_tool_refusal_is_reported_back_to_the_model() {
     assert_eq!(reply.json()["tools"], json!(["nonexistent"]));
     assert!(
         seen_bodies(&f)[1].contains("unknown_tool"),
+        "{:?}",
+        seen_bodies(&f)[1]
+    );
+}
+
+#[tokio::test]
+async fn a_question_searches_through_exa_when_the_switch_is_on() {
+    let f = fixture().await;
+    let (base, calls) = exa().await;
+    configure_exa(&f, &base).await;
+    enable_search(&f).await;
+    script(
+        &f,
+        vec![
+            tool_call("web_search", &json!({ "query": "nokia order" })),
+            answer("Nokia won an order, says the page."),
+        ],
+    );
+
+    let reply = ask_searching(&f).await;
+
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    assert_eq!(reply.json()["tools"], json!(["web_search"]));
+    assert_eq!(
+        reply.json()["sources"],
+        json!(["https://example.test/nokia"])
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let first: Value = serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert!(
+        first["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .any(|tool| tool["function"]["name"] == json!("web_search")),
+        "the tool is offered: {first}"
+    );
+}
+
+#[tokio::test]
+async fn the_search_tool_is_absent_when_the_switch_is_off() {
+    let f = fixture().await;
+    let (base, calls) = exa().await;
+    configure_exa(&f, &base).await;
+    script(&f, vec![answer("No search is allowed.")]);
+
+    ask(&f, "What is Nokia doing?").await;
+
+    let first: Value = serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert!(
+        first["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .all(|tool| tool["function"]["name"] != json!("web_search")),
+        "the tool stays away: {first}"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn the_search_budget_stops_at_three() {
+    let f = fixture().await;
+    let (base, calls) = exa().await;
+    configure_exa(&f, &base).await;
+    enable_search(&f).await;
+    let wanted: Vec<Value> = (0..4)
+        .map(|index| {
+            json!({
+                "id": format!("call-{index}"),
+                "type": "function",
+                "function": {
+                    "name": "web_search",
+                    "arguments": json!({ "query": format!("nokia {index}") }).to_string(),
+                },
+            })
+        })
+        .collect();
+    script(
+        &f,
+        vec![
+            json!({ "tool_calls": wanted }),
+            answer("Three searches answered."),
+        ],
+    );
+
+    let reply = ask_searching(&f).await;
+
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    assert_eq!(reply.json()["tools"].as_array().expect("tools").len(), 3);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        3,
+        "the fourth search never runs"
+    );
+    assert!(
+        seen_bodies(&f)[1].contains("the search budget is spent"),
         "{:?}",
         seen_bodies(&f)[1]
     );

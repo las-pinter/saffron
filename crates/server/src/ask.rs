@@ -23,6 +23,8 @@ pub const PURPOSE: &str = "ask";
 const ROUNDS: usize = 3;
 /// How many tool calls one question may spend.
 const TOOL_CALLS: usize = 6;
+/// How many web searches one question may spend.
+const SEARCHES: usize = 3;
 /// The longest question accepted.
 const QUESTION_CHARS: usize = 500;
 
@@ -36,7 +38,7 @@ pub fn routes() -> Router<AppState> {
 pub struct AskBody {
     /// What the owner asks.
     pub question: String,
-    /// Whether this question may use the provider's web search.
+    /// Whether this question may use the web search, the provider's or Exa's.
     #[serde(default)]
     pub search: bool,
 }
@@ -48,7 +50,7 @@ pub struct AskView {
     pub answer: String,
     /// The tools the model asked for, in order.
     pub tools: Vec<String>,
-    /// The pages the provider's web search used.
+    /// The pages a web search used.
     pub sources: Vec<String>,
 }
 
@@ -75,13 +77,7 @@ pub async fn ask(
             "privacy mode is on; turn it off to use the ask box",
         ));
     }
-    let web_search = body.search && search_allowed(&state, session.user.id).await?;
-    if body.search && !web_search {
-        return Err(ApiError::forbidden(
-            "search_not_enabled",
-            "turn on web search under Settings to use it",
-        ));
-    }
+    let ways = search_ways(&state, session.user.id, body.search).await?;
     let portfolio = &access.0.portfolio;
     let lines = crate::positions::sorted_holding_lines(&state, portfolio).await?;
     let mut messages = vec![Message::user(saffron_ai::ask::ask_message(
@@ -90,11 +86,12 @@ pub async fn ask(
         &portfolio.base_currency,
         portfolio.id,
     ))];
-    let tools = crate::tools::definitions();
+    let tools = crate::tools::definitions_with(ways.exa);
     let max_tokens = ai::reply_budget(&state, ai::Job::Ask).await?;
     // One id for the whole question, so every tool round shares one session.
     let conversation = Uuid::new_v4().simple().to_string();
     let mut used: Vec<String> = Vec::new();
+    let mut searches: usize = 0;
     let mut sources: Vec<String> = Vec::new();
     for round in 0..ROUNDS {
         let reply = complete(
@@ -110,7 +107,7 @@ pub async fn ask(
                     max_tokens,
                     // One searched turn per question: a later turn cannot carry the
                     // search blocks back, and a second search would cost again.
-                    web_search: web_search && round == 0,
+                    web_search: ways.native && round == 0,
                 },
             },
         )
@@ -128,8 +125,16 @@ pub async fn ask(
             tool_error: false,
         });
         for call in reply.tool_calls {
-            let (result, failed) =
-                tool_result(&state, session.user.id, portfolio.id, &call, &mut used).await;
+            let (result, failed) = tool_result(
+                &state,
+                session.user.id,
+                portfolio.id,
+                &call,
+                &mut used,
+                &mut searches,
+                &mut sources,
+            )
+            .await;
             messages.push(if failed {
                 Message::tool_error(call.id, result)
             } else {
@@ -144,10 +149,7 @@ pub async fn ask(
     // Rounds spent: one last request without tools. The instruction rides in
     // the system prompt, so no user message follows the tool results; Anthropic
     // rejects two user turns in a row.
-    let system = format!(
-        "{}\n\nAnswer now with the facts you have; do not ask for more tools.",
-        saffron_ai::ask::ASK_SYSTEM
-    );
+    let system = closing_system();
     let reply = complete(
         &state,
         AiCall {
@@ -169,17 +171,38 @@ pub async fn ask(
     finish(&state, session.user.id, portfolio, &used, reply).await
 }
 
-/// Adds the pages `found` to `sources`, each once, in order.
-fn gather(sources: &mut Vec<String>, found: &[String]) {
-    for url in found {
-        saffron_ai::push_once(sources, url);
-    }
+/// The system prompt of the closing turn, which asks for no more tools.
+fn closing_system() -> String {
+    format!(
+        "{}\n\nAnswer now with the facts you have; do not ask for more tools.",
+        saffron_ai::ask::ASK_SYSTEM
+    )
 }
 
-/// Whether `user_id` switched web search on and the configured provider offers it.
-async fn search_allowed(state: &AppState, user_id: i64) -> ApiResult<bool> {
-    if !ai::web_search(state, user_id).await? {
-        return Ok(false);
+/// How a question may search.
+#[derive(Debug, Clone, Copy)]
+struct SearchWays {
+    /// The provider's own web search is available.
+    native: bool,
+    /// Exa answers through the tool loop.
+    exa: bool,
+}
+
+/// Whether `asked` may search, and how. A switch that is off refuses the ask;
+/// a switch that is on with nothing to search with is refused too.
+async fn search_ways(state: &AppState, user_id: i64, asked: bool) -> ApiResult<SearchWays> {
+    let enabled = asked && ai::web_search(state, user_id).await?;
+    if asked && !enabled {
+        return Err(ApiError::forbidden(
+            "search_not_enabled",
+            "turn on web search under Settings to use it",
+        ));
+    }
+    if !enabled {
+        return Ok(SearchWays {
+            native: false,
+            exa: false,
+        });
     }
     let Some(config) = ai::config(state).await? else {
         return Err(ApiError::bad_request(
@@ -187,13 +210,31 @@ async fn search_allowed(state: &AppState, user_id: i64) -> ApiResult<bool> {
             "set an AI provider under Settings first",
         ));
     };
-    if !ai::search_capable(&config) {
+    let native = ai::search_capable(&config);
+    let exa = crate::search::settings::key(state).await?.is_some();
+    if !native && !exa {
         return Err(ApiError::bad_request(
             "search_unavailable",
-            "the configured provider offers no web search for this model",
+            "this provider has no web search and no Exa key is set; add one under Settings",
         ));
     }
-    Ok(true)
+    Ok(SearchWays { native, exa })
+}
+
+/// Adds the pages `found` to `sources`, each once, in order.
+fn gather(sources: &mut Vec<String>, found: &[String]) {
+    for url in found {
+        saffron_ai::push_once(sources, url);
+    }
+}
+
+/// Adds the URLs of one search answer to `sources`, each once.
+fn gather_search(sources: &mut Vec<String>, data: &serde_json::Value) {
+    for hit in data.as_array().into_iter().flatten() {
+        if let Some(url) = hit.get("url").and_then(serde_json::Value::as_str) {
+            saffron_ai::push_once(sources, url);
+        }
+    }
 }
 
 /// Runs one tool call, or reports the refusal back to the model; the call count
@@ -204,10 +245,18 @@ async fn tool_result(
     portfolio_id: i64,
     call: &ToolCall,
     used: &mut Vec<String>,
+    searches: &mut usize,
+    sources: &mut Vec<String>,
 ) -> (String, bool) {
     if used.len() >= TOOL_CALLS {
         return (
             "{\"error\": \"the tool budget is spent; answer with what you have\"}".to_owned(),
+            true,
+        );
+    }
+    if call.name == "web_search" && *searches >= SEARCHES {
+        return (
+            "{\"error\": \"the search budget is spent; answer with what you have\"}".to_owned(),
             true,
         );
     }
@@ -222,21 +271,29 @@ async fn tool_result(
         });
         return (error.to_string(), true);
     }
+    if call.name == "web_search" {
+        *searches += 1;
+    }
     used.push(call.name.clone());
     match crate::tools::call(
         state,
         user_id,
         &call.name,
         &call.arguments,
-        crate::tools::Scope::Read,
+        crate::tools::Scope::Ai,
     )
     .await
     {
-        Ok(answer) => (
-            serde_json::to_string(&answer)
-                .unwrap_or_else(|_| "{\"error\": \"the answer could not be read\"}".to_owned()),
-            false,
-        ),
+        Ok(answer) => {
+            if call.name == "web_search" {
+                gather_search(sources, &answer.data);
+            }
+            (
+                serde_json::to_string(&answer)
+                    .unwrap_or_else(|_| "{\"error\": \"the answer could not be read\"}".to_owned()),
+                false,
+            )
+        }
         Err(error) => (
             serde_json::json!({ "error": error.to_string() }).to_string(),
             true,
