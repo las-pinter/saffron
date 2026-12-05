@@ -9,6 +9,8 @@ import { formatMoney } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
 import { ReplyBudgetField } from './ReplyBudgetField'
 import { invalidBudget } from './aiBudgets'
+import { invalidSearchPrice } from './aiSearch'
+import { SearchFields } from './SearchFields'
 import { useAiStatus } from './useAiStatus'
 
 /** The model provider and the monthly budget. */
@@ -27,6 +29,10 @@ export function AiSection() {
   const [opencodeBase, setOpencodeBase] = useState('')
   const [opencodeModel, setOpencodeModel] = useState('')
   const [opencodeKey, setOpencodeKey] = useState('')
+  const [exaKey, setExaKey] = useState('')
+  const [scheduledSearch, setScheduledSearch] = useState(false)
+  const [searchPrice, setSearchPrice] = useState('')
+  const [searchPriceInvalid, setSearchPriceInvalid] = useState(false)
   const [cap, setCap] = useState('')
   const [prices, setPrices] = useState('')
   const [budgetDigest, setBudgetDigest] = useState('')
@@ -55,6 +61,8 @@ export function AiSection() {
         setOpenaiModel(loadedSettings.ai.openai_model)
         setOpencodeBase(loadedSettings.ai.opencode_base)
         setOpencodeModel(loadedSettings.ai.opencode_model)
+        setScheduledSearch(loadedSettings.ai.scheduled_search)
+        setSearchPrice(loadedSettings.ai.search_price_eur)
         setCap(loadedSettings.ai.cap_eur)
         setPrices(loadedSettings.ai.prices)
         setBudgetDigest(loadedSettings.ai.reply_budget_digest)
@@ -77,13 +85,14 @@ export function AiSection() {
     setNotice(false)
   }
 
-  async function removeKey(which: 'anthropic' | 'openai' | 'opencode') {
+  async function removeKey(which: 'anthropic' | 'openai' | 'opencode' | 'exa') {
     reset()
     try {
       const body = {
         anthropic: { ai_anthropic_key: '' },
         openai: { ai_openai_key: '' },
         opencode: { ai_opencode_key: '' },
+        exa: { ai_exa_key: '' },
       }[which]
       const updated = await api.patch<SettingsView>('/settings', body)
       setSettings(updated)
@@ -93,6 +102,7 @@ export function AiSection() {
       setAnthropicKey('')
       setOpenaiKey('')
       setOpencodeKey('')
+      setExaKey('')
       setNotice(true)
     } catch (failure) {
       setError(messageOf(failure))
@@ -116,13 +126,15 @@ export function AiSection() {
       if (invalidBudget(value, settings.ai.reply_budget_max)) errors[name] = true
     }
     setBudgetErrors(errors)
-    if (Object.keys(errors).length > 0) {
+    const badPrice = invalidSearchPrice(searchPrice, settings.ai.search_price_max)
+    setSearchPriceInvalid(badPrice)
+    if (Object.keys(errors).length > 0 || badPrice) {
       setNotice(false)
       return
     }
     reset()
     try {
-      const body: Record<string, string> = {
+      const body: Record<string, string | boolean> = {
         ai_provider: provider,
         ai_anthropic_model: anthropicModel,
         ai_anthropic_base: anthropicBase,
@@ -130,6 +142,8 @@ export function AiSection() {
         ai_openai_model: openaiModel,
         ai_opencode_base: opencodeBase,
         ai_opencode_model: opencodeModel,
+        ai_scheduled_search: scheduledSearch,
+        ai_search_price_eur: searchPrice,
         ai_cap_eur: cap,
         ai_prices: prices,
         ai_reply_budget_digest: budgetDigest,
@@ -141,6 +155,7 @@ export function AiSection() {
       if (anthropicKey !== '') body.ai_anthropic_key = anthropicKey
       if (openaiKey !== '') body.ai_openai_key = openaiKey
       if (opencodeKey !== '') body.ai_opencode_key = opencodeKey
+      if (exaKey !== '') body.ai_exa_key = exaKey
       const updated = await api.patch<SettingsView>('/settings', body)
       setSettings(updated)
       setProvider(updated.ai.provider)
@@ -150,6 +165,8 @@ export function AiSection() {
       setOpenaiModel(updated.ai.openai_model)
       setOpencodeBase(updated.ai.opencode_base)
       setOpencodeModel(updated.ai.opencode_model)
+      setScheduledSearch(updated.ai.scheduled_search)
+      setSearchPrice(updated.ai.search_price_eur)
       setCap(updated.ai.cap_eur)
       setPrices(updated.ai.prices)
       setBudgetDigest(updated.ai.reply_budget_digest)
@@ -163,6 +180,7 @@ export function AiSection() {
       setAnthropicKey('')
       setOpenaiKey('')
       setOpencodeKey('')
+      setExaKey('')
       setNotice(true)
     } catch (failure) {
       setError(messageOf(failure))
@@ -396,6 +414,23 @@ export function AiSection() {
                   />
                 </div>
               </fieldset>
+              <SearchFields
+                busy={busy}
+                keySet={settings.ai.exa_key_set}
+                typedKey={exaKey}
+                price={searchPrice}
+                priceDefault={settings.ai.search_price_default}
+                priceMax={settings.ai.search_price_max}
+                priceInvalid={searchPriceInvalid}
+                scheduled={scheduledSearch}
+                onKey={setExaKey}
+                onPrice={(value) => {
+                  setSearchPrice(value)
+                  setSearchPriceInvalid(false)
+                }}
+                onScheduled={setScheduledSearch}
+                onRemoveKey={() => removeKey('exa')}
+              />
             </div>
             <div>
               <label

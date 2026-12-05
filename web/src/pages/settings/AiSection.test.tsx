@@ -123,6 +123,8 @@ describe('AiSection', () => {
       ai_openai_model: 'llama3',
       ai_opencode_base: 'https://opencode.ai/inference/go/openai/v1',
       ai_opencode_model: '',
+      ai_scheduled_search: false,
+      ai_search_price_eur: '0.005',
       ai_cap_eur: '5',
       ai_prices: '',
       ai_reply_budget_digest: '',
@@ -159,6 +161,51 @@ describe('AiSection', () => {
       ai_reply_budget_digest: '2500',
       ai_reply_budget_call: '',
     })
+  })
+
+  it('saves the Exa key, the scheduled switch, and the search price', async () => {
+    const calls = fakeApi(
+      api(aiView(), status(), {
+        'PATCH /settings': {
+          body: settings(
+            aiView({ exa_key_set: true, scheduled_search: true, search_price_eur: '0.01' }),
+          ),
+        },
+      }),
+    )
+    const panel = await section()
+
+    await userEvent.type(await panel.findByLabelText('Exa API key'), 'exa-secret')
+    await userEvent.click(panel.getByLabelText('Let the scheduled AI jobs search the web'))
+    await userEvent.clear(panel.getByLabelText('Price per search (EUR)'))
+    await userEvent.type(panel.getByLabelText('Price per search (EUR)'), '0.01')
+    await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
+
+    expect(await panel.findByText('AI settings saved.')).toBeInTheDocument()
+    expect(
+      calls.filter((call) => call.path === '/settings' && call.method === 'PATCH')[0]?.body,
+    ).toMatchObject({
+      ai_exa_key: 'exa-secret',
+      ai_scheduled_search: true,
+      ai_search_price_eur: '0.01',
+    })
+  })
+
+  it('refuses a search price over the maximum without saving', async () => {
+    const calls = fakeApi(api())
+    const panel = await section()
+
+    const price = await panel.findByLabelText('Price per search (EUR)')
+    await userEvent.clear(price)
+    await userEvent.type(price, '1.5')
+    await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
+
+    expect(
+      await panel.findByText('The search price is an amount in EUR from 0 to 1.'),
+    ).toBeInTheDocument()
+    expect(
+      calls.filter((call) => call.path === '/settings' && call.method === 'PATCH'),
+    ).toHaveLength(0)
   })
 
   it('refuses a reply budget out of range without saving', async () => {

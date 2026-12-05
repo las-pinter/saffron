@@ -232,8 +232,16 @@
       "anthropicBaseHint": "For a proxy or a private gateway; the default is https://api.anthropic.com. It needs https unless it is on this machine or a private network.",
       "webSearch": "Allow web search in the ask box",
       "webSearchHint": "Off by default. Each question opts in once more, and the pages used are listed with the answer.",
-      "webSearchUnavailable": "The configured model offers no web search.",
+      "webSearchUnavailable": "The configured model offers no web search; add an Exa key to use it.",
       "webSearchNotice": "Web search preference updated.",
+      "searchTitle": "Web search",
+      "exaKey": "Exa API key",
+      "removeKeyExa": "Remove the saved Exa key",
+      "searchPrice": "Price per search (EUR)",
+      "searchPriceHint": "Counts against the monthly budget. Empty uses the default of {{default}}; the most is {{max}}.",
+      "searchPriceInvalid": "The search price is an amount in EUR from 0 to {{max}}.",
+      "scheduledSearch": "Let the scheduled AI jobs search the web",
+      "scheduledSearchHint": "The daily brief and the news reading. The ask box has its own switch. Queries go to Exa; page text returns as untrusted data.",
       "endpointRefused": "The stored AI endpoint cannot be used: it needs https unless it is local, and it must not carry a user name or password. Correct it below."
     }
   },

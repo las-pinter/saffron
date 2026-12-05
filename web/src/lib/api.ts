@@ -63,6 +63,12 @@ export interface SettingsView {
     opencode_base: string
     opencode_model: string
     opencode_key_set: boolean
+    exa_key_set: boolean
+    exa_base: string
+    scheduled_search: boolean
+    search_price_eur: string
+    search_price_default: string
+    search_price_max: string
     cap_eur: string
     prices: string
     reply_budget_digest: string

@@ -529,6 +529,19 @@ async fn a_provider_without_search_says_so() {
     let refused = ask(&f, true).await;
     assert_eq!(refused.status, StatusCode::BAD_REQUEST);
     assert_eq!(refused.json()["error"], "search_unavailable");
+
+    // An Exa key makes the switch available even though the provider has no
+    // search of its own.
+    let saved = f
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_exa_key": "exa-test" }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    let status = f.app.get("/api/ai/status").cookie(&f.cookie).send().await;
+    assert_eq!(status.json()["web_search_available"], json!(true));
 }
 
 #[tokio::test]

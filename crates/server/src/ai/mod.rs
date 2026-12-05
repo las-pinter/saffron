@@ -337,7 +337,9 @@ pub async fn status(
         spent_eur: spent(&state, now).await?,
         privacy: privacy(&state, session.user.id).await?,
         web_search: web_search(&state, session.user.id).await?,
-        web_search_available: configured.as_ref().is_some_and(search_capable),
+        // The provider's own search, or Exa through the tool loop.
+        web_search_available: crate::search::settings::key(&state).await?.is_some()
+            || configured.as_ref().is_some_and(search_capable),
         endpoint_error,
     }))
 }
