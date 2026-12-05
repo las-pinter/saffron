@@ -1,6 +1,6 @@
 //! One reading: what it takes, what it stores, and the alert it raises.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, atomic::Ordering};
 
 use axum::{
     Router,
@@ -13,7 +13,8 @@ use saffron_server::news::impact;
 use serde_json::{Value, json};
 
 use crate::support::{
-    Reply, Seen, add_rule, fixture, fixture_against, inbox, news_list, reading, run, serve, story,
+    Reply, Seen, add_rule, fixture, fixture_against, fixture_scripted, inbox, news_list, reading,
+    run, serve, story,
 };
 
 async fn unavailable() -> impl IntoResponse {
@@ -22,6 +23,77 @@ async fn unavailable() -> impl IntoResponse {
         [(header::CONTENT_TYPE, "application/json")],
         r#"{"error":{"message":"the model is busy"}}"#,
     )
+}
+
+#[tokio::test]
+async fn an_item_searches_once_when_the_switch_is_on() {
+    let (f, calls) = fixture_scripted(vec![
+        json!({ "tool_calls": [
+            {
+                "id": "call-1", "type": "function",
+                "function": {
+                    "name": "web_search",
+                    "arguments": json!({ "query": "nokia order" }).to_string(),
+                },
+            },
+            {
+                "id": "call-2", "type": "function",
+                "function": {
+                    "name": "web_search",
+                    "arguments": json!({ "query": "nokia more" }).to_string(),
+                },
+            },
+        ] }),
+        json!({ "content": reading("positive", 5) }),
+    ])
+    .await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    let run = run(&f).await;
+
+    assert_eq!(run["analyzed"], 1, "{run}");
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "one search per item");
+    let seen = f
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(seen.len(), 2, "the tool round and the closing answer");
+    let first: Value = serde_json::from_str(&seen[0]).expect("the first body");
+    assert!(
+        first["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .any(|tool| tool["function"]["name"] == json!("web_search")),
+        "the item may search: {first}"
+    );
+    let second: Value = serde_json::from_str(&seen[1]).expect("the second body");
+    assert!(
+        second["tools"].as_array().is_none_or(Vec::is_empty),
+        "the closing turn carries no tools: {second}"
+    );
+}
+
+#[tokio::test]
+async fn an_item_carries_no_tools_when_the_switch_is_off() {
+    let f = fixture().await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    run(&f).await;
+
+    let seen = f
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let first: Value = serde_json::from_str(&seen[0]).expect("the request body");
+    assert!(
+        first["tools"].as_array().is_none_or(Vec::is_empty),
+        "the item carries no tools: {first}"
+    );
 }
 
 #[tokio::test]

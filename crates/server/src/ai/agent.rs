@@ -1,10 +1,109 @@
-//! The parts of the tool loop the AI features share: one tool call, and the
-//! closing turn that asks for no more.
+//! The parts of the tool loop the AI features share: one tool call, the loop
+//! itself, and the closing turn that asks for no more.
 
-use saffron_ai::ToolCall;
+use saffron_ai::{ChatRequest, ChatResponse, Message, Role, ToolCall, ToolDef};
 use serde_json::json;
 
 use crate::{error::ApiResult, state::AppState};
+
+use super::{Call, complete};
+
+/// One run of the tool loop.
+#[derive(Debug)]
+pub struct Loop<'a> {
+    /// Who asked; `None` for a scheduled job.
+    pub user_id: Option<i64>,
+    /// What the run is logged under.
+    pub purpose: &'a str,
+    /// The system prompt.
+    pub system: String,
+    /// The provider session, when the run keeps one.
+    pub session: Option<String>,
+    /// The conversation so far.
+    pub messages: Vec<Message>,
+    /// The tools the model may call; empty skips the loop.
+    pub tools: Vec<ToolDef>,
+    /// The answer length limit.
+    pub max_tokens: u32,
+    /// How many searches the run may spend.
+    pub searches: usize,
+    /// How many tool rounds the run may take.
+    pub rounds: usize,
+}
+
+/// Runs the loop: tool rounds up to the budget, then one closing answer
+/// without tools. Search URLs join the reply's sources.
+pub async fn converse(state: &AppState, task: Loop<'_>) -> ApiResult<ChatResponse> {
+    let mut messages = task.messages;
+    let mut sources: Vec<String> = Vec::new();
+    let mut searches = 0;
+    if !task.tools.is_empty() {
+        for _ in 0..task.rounds {
+            let reply = complete(
+                state,
+                Call {
+                    user_id: task.user_id,
+                    purpose: task.purpose,
+                    request: ChatRequest {
+                        system: Some(task.system.clone()),
+                        session: task.session.clone(),
+                        messages: messages.clone(),
+                        tools: task.tools.clone(),
+                        max_tokens: task.max_tokens,
+                        web_search: false,
+                    },
+                },
+            )
+            .await?;
+            if reply.tool_calls.is_empty() {
+                return Ok(ChatResponse { sources, ..reply });
+            }
+            messages.push(Message {
+                role: Role::Assistant,
+                content: reply.text,
+                tool_calls: reply.tool_calls.clone(),
+                tool_call_id: None,
+                tool_error: false,
+            });
+            for call in reply.tool_calls {
+                if searches >= task.searches {
+                    messages.push(Message::tool_error(
+                        call.id,
+                        "the search budget is spent; answer with what you have",
+                    ));
+                    continue;
+                }
+                searches += 1;
+                let (result, failed) = run_tool(state, task.user_id, &call, &mut sources).await;
+                messages.push(if failed {
+                    Message::tool_error(call.id, result)
+                } else {
+                    Message::tool(call.id, result)
+                });
+            }
+            if searches >= task.searches {
+                break;
+            }
+        }
+    }
+    let reply = complete(
+        state,
+        Call {
+            user_id: task.user_id,
+            purpose: task.purpose,
+            request: ChatRequest {
+                system: Some(closing_system(&task.system)),
+                session: task.session,
+                messages,
+                tools: Vec::new(),
+                max_tokens: task.max_tokens,
+                web_search: false,
+            },
+        },
+    )
+    .await?;
+    Ok(ChatResponse { sources, ..reply })
+}
 
 /// Runs one tool call for an AI feature; a search answer's URLs join
 /// `sources`. Answers the text the model sees and whether the call failed.

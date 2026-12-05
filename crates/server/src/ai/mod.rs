@@ -11,7 +11,7 @@ mod call;
 pub mod endpoint;
 pub mod settings;
 
-pub use agent::{closing_system, run_tool, scheduled_search, search_tools};
+pub use agent::{Loop, closing_system, converse, run_tool, scheduled_search, search_tools};
 pub(crate) use budget::parse_reply_budget;
 pub use budget::{
     Job, MAX_REPLY_TOKENS, REPLY_BUDGET_ASK, REPLY_BUDGET_CALL, REPLY_BUDGET_DIGEST,

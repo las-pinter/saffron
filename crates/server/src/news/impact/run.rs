@@ -15,12 +15,7 @@ use saffron_db::{
     time,
 };
 
-use crate::{
-    ai::{Call, complete},
-    alerts::COOLDOWN_HOURS,
-    error::ApiResult,
-    state::AppState,
-};
+use crate::{alerts::COOLDOWN_HOURS, error::ApiResult, state::AppState};
 
 use super::{
     PURPOSE,
@@ -80,12 +75,22 @@ pub(super) async fn read_item(
         max_tokens: crate::ai::reply_budget(state, crate::ai::Job::News).await?,
         web_search: false,
     };
-    let reply = match complete(
+    let reply = match crate::ai::converse(
         state,
-        Call {
+        crate::ai::Loop {
             user_id: context.user_id,
             purpose: PURPOSE,
-            request,
+            system: request.system.clone().unwrap_or_default(),
+            session: request.session.clone(),
+            messages: request.messages,
+            tools: if crate::ai::scheduled_search(state).await? {
+                crate::ai::search_tools()
+            } else {
+                Vec::new()
+            },
+            max_tokens: request.max_tokens,
+            searches: 1,
+            rounds: 1,
         },
     )
     .await

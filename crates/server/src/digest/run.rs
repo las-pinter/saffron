@@ -8,7 +8,6 @@ use saffron_ai::{
 use saffron_db::{alerts, calls, digests, portfolios::Portfolio, settings, time};
 
 use crate::{
-    ai::{Call as AiCall, complete},
     error::{ApiError, ApiResult},
     state::AppState,
 };
@@ -109,97 +108,33 @@ const ROUNDS: usize = 3;
 /// How many searches one brief may spend.
 const SEARCHES: usize = 3;
 
-/// Writes the brief through the search loop: at most [`SEARCHES`] searches,
-/// then one closing answer without tools. The admin switch and an Exa key
-/// decide whether the loop runs at all.
+/// Writes the brief through the search loop when the admin switch and an Exa
+/// key allow it.
 async fn converse(
     state: &AppState,
     run: Run,
     request: ChatRequest,
 ) -> ApiResult<saffron_ai::ChatResponse> {
-    if !crate::ai::scheduled_search(state).await? {
-        return complete(
-            state,
-            AiCall {
-                user_id: run.user(),
-                purpose: PURPOSE,
-                request,
-            },
-        )
-        .await;
-    }
-    let system = request.system.clone().unwrap_or_default();
-    let max_tokens = request.max_tokens;
-    let session = request.session.clone();
-    let mut messages = request.messages;
-    let tools = crate::ai::search_tools();
-    let mut searches = 0;
-    let mut sources: Vec<String> = Vec::new();
-    for _ in 0..ROUNDS {
-        let reply = complete(
-            state,
-            AiCall {
-                user_id: run.user(),
-                purpose: PURPOSE,
-                request: ChatRequest {
-                    system: Some(system.clone()),
-                    session: session.clone(),
-                    messages: messages.clone(),
-                    tools: tools.clone(),
-                    max_tokens,
-                    web_search: false,
-                },
-            },
-        )
-        .await?;
-        if reply.tool_calls.is_empty() {
-            return Ok(saffron_ai::ChatResponse { sources, ..reply });
-        }
-        messages.push(Message {
-            role: saffron_ai::Role::Assistant,
-            content: reply.text,
-            tool_calls: reply.tool_calls.clone(),
-            tool_call_id: None,
-            tool_error: false,
-        });
-        for call in reply.tool_calls {
-            if searches >= SEARCHES {
-                messages.push(Message::tool_error(
-                    call.id,
-                    "the search budget is spent; answer with what you have",
-                ));
-                continue;
-            }
-            searches += 1;
-            let (result, failed) =
-                crate::ai::run_tool(state, run.user(), &call, &mut sources).await;
-            messages.push(if failed {
-                Message::tool_error(call.id, result)
-            } else {
-                Message::tool(call.id, result)
-            });
-        }
-        if searches >= SEARCHES {
-            break;
-        }
-    }
-    let reply = complete(
+    let tools = if crate::ai::scheduled_search(state).await? {
+        crate::ai::search_tools()
+    } else {
+        Vec::new()
+    };
+    crate::ai::converse(
         state,
-        AiCall {
+        crate::ai::Loop {
             user_id: run.user(),
             purpose: PURPOSE,
-            request: ChatRequest {
-                system: Some(crate::ai::closing_system(&system)),
-                session,
-                messages,
-                tools: Vec::new(),
-                max_tokens,
-                web_search: false,
-            },
+            system: request.system.clone().unwrap_or_default(),
+            session: request.session.clone(),
+            messages: request.messages,
+            tools,
+            max_tokens: request.max_tokens,
+            searches: SEARCHES,
+            rounds: ROUNDS,
         },
     )
-    .await?;
-    Ok(saffron_ai::ChatResponse { sources, ..reply })
+    .await
 }
 
 /// The prompt one digest is written from.

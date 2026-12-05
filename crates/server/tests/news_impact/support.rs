@@ -1,7 +1,12 @@
 //! The fixture the news impact tests share: a configured mock provider, one
 //! held instrument, and the helpers that drive the routes.
 
-use std::sync::{Arc, Mutex, PoisonError};
+//! The provider stand-in and the fixture the news impact tests share.
+
+use std::sync::{
+    Arc, Mutex, PoisonError,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use axum::{
     Router,
@@ -160,6 +165,90 @@ pub(crate) async fn fixture_against(base: &str, seen: Seen, reply: Reply) -> Fix
 }
 
 /// A model answer carrying one reading.
+/// The replies a scripted provider sends, in order.
+pub(crate) type Script = Arc<Mutex<Vec<Value>>>;
+
+async fn scripted_chat(
+    State((seen, script)): State<(Seen, Script)>,
+    body: String,
+) -> impl IntoResponse {
+    seen.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(body);
+    let reply = {
+        let mut script = script.lock().unwrap_or_else(PoisonError::into_inner);
+        if script.is_empty() {
+            json!({ "content": reading("positive", 5) })
+        } else {
+            script.remove(0)
+        }
+    };
+    let message = match (reply.get("tool_calls"), reply.get("content")) {
+        (Some(calls), _) => json!({
+            "role": "assistant", "content": null, "tool_calls": calls,
+        }),
+        (None, Some(content)) => json!({ "role": "assistant", "content": content }),
+        _ => json!({ "role": "assistant", "content": "" }),
+    };
+    let body = json!({
+        "model": "gpt-4.1",
+        "choices": [{ "message": message }],
+        "usage": { "prompt_tokens": 100, "completion_tokens": 50 },
+    })
+    .to_string();
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        body,
+    )
+}
+
+/// A stand-in Exa that answers one fixed hit and counts its calls.
+pub(crate) async fn exa() -> (String, Arc<AtomicUsize>) {
+    async fn search(State(calls): State<Arc<AtomicUsize>>) -> axum::Json<serde_json::Value> {
+        calls.fetch_add(1, Ordering::SeqCst);
+        axum::Json(json!({
+            "results": [{
+                "title": "Nokia wins an order",
+                "url": "https://example.test/nokia",
+                "text": "The order is the largest this year.",
+            }],
+        }))
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    let app = Router::new()
+        .route("/search", post(search))
+        .with_state(Arc::clone(&calls));
+    (serve(app).await, calls)
+}
+
+/// A fixture whose provider answers from `script`, with the admin search
+/// switch on and Exa pointed at a stand-in.
+pub(crate) async fn fixture_scripted(script: Vec<Value>) -> (Fixture, Arc<AtomicUsize>) {
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let reply: Reply = Arc::new(Mutex::new(String::new()));
+    let script: Script = Arc::new(Mutex::new(script));
+    let mock = Router::new()
+        .route("/chat/completions", post(scripted_chat))
+        .with_state((Arc::clone(&seen), script));
+    let base = serve(mock).await;
+    let f = fixture_against(&base, seen, reply).await;
+    let (exa_base, calls) = exa().await;
+    let saved = f
+        .app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({
+            "ai_exa_key": "exa-test",
+            "ai_exa_base": exa_base,
+            "ai_scheduled_search": true,
+        }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    (f, calls)
+}
+
 pub(crate) fn reading(sentiment: &str, impact: i64) -> String {
     format!(
         "{{\"summary\": \"The order lifts the outlook.\", \"sentiment\": \
