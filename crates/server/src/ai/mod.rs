@@ -15,7 +15,7 @@ pub use budget::{
     Job, MAX_REPLY_TOKENS, REPLY_BUDGET_ASK, REPLY_BUDGET_CALL, REPLY_BUDGET_DIGEST,
     REPLY_BUDGET_DISCOVERY, REPLY_BUDGET_NEWS, reply_budget,
 };
-pub use call::{Call, complete, note_unreadable};
+pub use call::{Call, check_search_cap, complete, log_search, note_unreadable};
 pub use saffron_ai::prompt::HoldingLine;
 
 use std::{collections::BTreeMap, str::FromStr};
