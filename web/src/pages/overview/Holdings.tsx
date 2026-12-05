@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Card } from '@/components/Card'
+import { FigureInfo } from '@/components/FigureInfo'
 import { accountName, formatMoney, type Account } from '@/lib/book'
 import { directionOf, formatPercent, formatShare } from '@/lib/format'
 import type { Positions } from '@/lib/performance'
@@ -35,13 +36,28 @@ export function Holdings({
                   {t('overview.holdings.account')}
                 </th>
                 <th scope="col" className="py-2 pr-3 text-right font-medium">
-                  {t('overview.holdings.value')}
+                  <span className="inline-flex items-center gap-1.5">
+                    {t('overview.holdings.value')}
+                    <FigureInfo label={t('overview.holdings.value')}>
+                      {t('overview.info.value')}
+                    </FigureInfo>
+                  </span>
                 </th>
                 <th scope="col" className="py-2 pr-3 text-right font-medium">
-                  {t('overview.holdings.today')}
+                  <span className="inline-flex items-center gap-1.5">
+                    {t('overview.holdings.today')}
+                    <FigureInfo label={t('overview.holdings.today')}>
+                      {t('overview.info.todayRow')}
+                    </FigureInfo>
+                  </span>
                 </th>
                 <th scope="col" className="py-2 text-right font-medium">
-                  {t('overview.holdings.weight')}
+                  <span className="inline-flex items-center gap-1.5">
+                    {t('overview.holdings.weight')}
+                    <FigureInfo label={t('overview.holdings.weight')}>
+                      {t('overview.info.weight')}
+                    </FigureInfo>
+                  </span>
                 </th>
               </tr>
             </thead>
