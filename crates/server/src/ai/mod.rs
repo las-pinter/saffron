@@ -493,7 +493,11 @@ pub(crate) async fn text_or(state: &AppState, key: &str, fallback: &str) -> ApiR
 }
 
 /// The sealed key stored under `key`, opened.
-async fn open_key(state: &AppState, key: &str, purpose: &str) -> ApiResult<Option<String>> {
+pub(crate) async fn open_key(
+    state: &AppState,
+    key: &str,
+    purpose: &str,
+) -> ApiResult<Option<String>> {
     let Some(sealed) = stored::get(&state.pool, key).await? else {
         return Ok(None);
     };

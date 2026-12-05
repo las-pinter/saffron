@@ -110,6 +110,12 @@ pub struct SettingsPatch {
     #[serde(default)]
     pub(crate) ai_reply_budget_discovery: Option<String>,
     #[serde(default)]
+    pub(crate) ai_exa_key: Option<String>,
+    #[serde(default)]
+    pub(crate) ai_scheduled_search: Option<bool>,
+    #[serde(default)]
+    pub(crate) ai_search_price_eur: Option<String>,
+    #[serde(default)]
     digest_on: Option<bool>,
     #[serde(default)]
     discovery_on: Option<bool>,

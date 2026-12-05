@@ -17,6 +17,8 @@ use crate::{
 use super as ai;
 
 /// The LLM provider configuration; keys are never returned.
+// A flat mirror of the settings form, one field per control.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiView {
     /// The chosen provider: `anthropic`, `openai`, or `opencode-go`.
@@ -39,6 +41,16 @@ pub struct AiView {
     pub opencode_model: String,
     /// Whether an `OpenCode` Go key is stored.
     pub opencode_key_set: bool,
+    /// Whether an Exa search key is stored.
+    pub exa_key_set: bool,
+    /// Whether the scheduled AI jobs may search.
+    pub scheduled_search: bool,
+    /// The price of one search in EUR.
+    pub search_price_eur: String,
+    /// The built-in search price, shown as the form's hint.
+    pub search_price_default: String,
+    /// The largest search price the server accepts, in EUR.
+    pub search_price_max: String,
     /// The monthly budget in EUR.
     pub cap_eur: String,
     /// Price overrides as JSON.
@@ -93,6 +105,18 @@ pub(crate) async fn view(state: &AppState) -> ApiResult<AiView> {
         opencode_key_set: settings::get(&state.pool, ai::OPENCODE_KEY)
             .await?
             .is_some(),
+        exa_key_set: settings::get(&state.pool, crate::search::settings::EXA_KEY)
+            .await?
+            .is_some(),
+        scheduled_search: crate::search::settings::scheduled(state).await?,
+        search_price_eur: ai::text_or(
+            state,
+            crate::search::settings::SEARCH_PRICE_EUR,
+            &crate::search::settings::DEFAULT_SEARCH_PRICE.to_string(),
+        )
+        .await?,
+        search_price_default: crate::search::settings::DEFAULT_SEARCH_PRICE.to_string(),
+        search_price_max: crate::search::settings::MAX_SEARCH_PRICE.to_string(),
         cap_eur: ai::text_or(state, ai::CAP_EUR, ai::DEFAULT_CAP_EUR).await?,
         prices: ai::text_or(state, ai::PRICES, "").await?,
         reply_budget_digest: ai::text_or(state, ai::REPLY_BUDGET_DIGEST, "").await?,
@@ -142,6 +166,9 @@ pub(crate) struct Changes {
     pub reply_budget_news: Option<String>,
     pub reply_budget_ask: Option<String>,
     pub reply_budget_discovery: Option<String>,
+    pub exa_key: KeyChange,
+    pub scheduled_search: Option<bool>,
+    pub search_price: Option<String>,
 }
 
 /// Checks every AI field of `patch`; nothing is stored here.
@@ -229,6 +256,17 @@ pub(crate) fn prepare(state: &AppState, patch: &SettingsPatch) -> ApiResult<Chan
             .as_deref()
             .map(|text| check_reply_budget(text.trim()))
             .transpose()?,
+        exa_key: seal_field(
+            state,
+            patch.ai_exa_key.as_deref(),
+            crate::search::settings::EXA_KEY_PURPOSE,
+        )?,
+        scheduled_search: patch.ai_scheduled_search,
+        search_price: patch
+            .ai_search_price_eur
+            .as_deref()
+            .map(|text| check_search_price(text.trim()))
+            .transpose()?,
     })
 }
 
@@ -261,6 +299,27 @@ pub(crate) async fn apply(state: &AppState, user_id: i64, changes: &Changes) -> 
     if let Some(prices) = &changes.prices {
         store(state, ai::PRICES, prices, user_id, "prices").await?;
     }
+    if let Some(on) = changes.scheduled_search {
+        let value = if on { "on" } else { "off" };
+        store(
+            state,
+            crate::search::settings::SCHEDULED_SEARCH,
+            value,
+            user_id,
+            "scheduled_search",
+        )
+        .await?;
+    }
+    if let Some(price) = &changes.search_price {
+        store(
+            state,
+            crate::search::settings::SEARCH_PRICE_EUR,
+            price,
+            user_id,
+            "search_price_eur",
+        )
+        .await?;
+    }
     for (key, value) in [
         (ai::REPLY_BUDGET_DIGEST, &changes.reply_budget_digest),
         (ai::REPLY_BUDGET_CALL, &changes.reply_budget_call),
@@ -276,6 +335,7 @@ pub(crate) async fn apply(state: &AppState, user_id: i64, changes: &Changes) -> 
         (ai::ANTHROPIC_KEY, &changes.anthropic_key),
         (ai::OPENAI_KEY, &changes.openai_key),
         (ai::OPENCODE_KEY, &changes.opencode_key),
+        (crate::search::settings::EXA_KEY, &changes.exa_key),
     ] {
         let set = match change {
             KeyChange::Keep => continue,
@@ -355,4 +415,23 @@ fn check_reply_budget(text: &str) -> ApiResult<String> {
         )
     })?;
     Ok(tokens.to_string())
+}
+
+/// A search price: empty clears it to the default, otherwise an amount in EUR
+/// from zero to the accepted maximum.
+fn check_search_price(text: &str) -> ApiResult<String> {
+    if text.is_empty() {
+        return Ok(String::new());
+    }
+    crate::search::settings::parse_price(text)
+        .map(|price| price.to_string())
+        .ok_or_else(|| {
+            ApiError::bad_request(
+                "invalid_search_price",
+                format!(
+                    "the search price is an amount in EUR from 0 to {}",
+                    crate::search::settings::MAX_SEARCH_PRICE
+                ),
+            )
+        })
 }
