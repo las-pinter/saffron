@@ -3,6 +3,7 @@
 mod client;
 pub mod ecb;
 pub mod ft;
+pub mod op;
 pub mod yahoo;
 
 #[cfg(feature = "test-support")]
