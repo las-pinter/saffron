@@ -4,7 +4,7 @@
 
 use axum::{Json, extract::State, http::StatusCode};
 use saffron_core::{
-    instrument::Isin,
+    instrument::{InstrumentKind, Isin},
     performance::{ASSET_CLASSES, REGIONS},
 };
 use saffron_db::{
@@ -69,6 +69,9 @@ pub struct CreateRequest {
     symbol: String,
     #[serde(default)]
     isin: Option<String>,
+    /// The provider the listing comes from: `yahoo` (the default) or `op`.
+    #[serde(default)]
+    provider: Option<String>,
 }
 
 /// An instrument as the API shows it.
@@ -247,19 +250,34 @@ async fn op_hits(state: &AppState, text: &str) -> ApiResult<Vec<LookupHit>> {
         .collect())
 }
 
-/// `POST /api/instruments`: adds the Yahoo listing `symbol`. Answers 201 with a new
-/// instrument; 200 when the listing is already known, or when `isin` names an
-/// instrument Saffron has, which then gains the listing. Each listing keeps the
-/// currency it is quoted in, so a listing may differ from its instrument's currency.
-/// For a listing Saffron already has, `isin` is ignored: the stored instrument is
-/// returned as it is.
+/// `POST /api/instruments`: adds the listing `symbol` from `provider`, Yahoo
+/// unless the body names `op`. Answers 201 with a new instrument; 200 when the
+/// listing is already known, or when `isin` names an instrument Saffron has,
+/// which then gains the listing. Each listing keeps the currency it is quoted
+/// in, so a listing may differ from its instrument's currency. For a listing
+/// Saffron already has, `isin` is ignored: the stored instrument is returned as
+/// it is.
 pub async fn create(
     State(state): State<AppState>,
     CurrentUser(session): CurrentUser,
     JsonBody(request): JsonBody<CreateRequest>,
 ) -> ApiResult<(StatusCode, Json<InstrumentView>)> {
-    let symbol = validate_symbol(&request.symbol)?;
     let isin = request.isin.as_deref().map(validate_isin).transpose()?;
+    let provider = request
+        .provider
+        .as_deref()
+        .map(|name| name.trim().to_ascii_lowercase());
+    let provider = provider.as_deref().unwrap_or(yahoo::PROVIDER);
+    if provider == op::PROVIDER {
+        return create_op(&state, &request.symbol, isin.as_ref(), session.user.id).await;
+    }
+    if provider != yahoo::PROVIDER {
+        return Err(ApiError::bad_request(
+            "unknown_provider",
+            "the provider is `yahoo` or `op`",
+        ));
+    }
+    let symbol = validate_symbol(&request.symbol)?;
     if let Some(id) = instruments::id_by_listing(&state.pool, yahoo::PROVIDER, symbol).await? {
         return found(&state, StatusCode::OK, id).await;
     }
@@ -281,7 +299,90 @@ pub async fn create(
             ),
             error => provider_failure(&error),
         })?;
-    let (stored, id) = store(&state, &listing, isin.as_ref()).await?;
+    let (stored, id) = store(&state, yahoo::PROVIDER, &listing, isin.as_ref(), None).await?;
+    stored_reply(&state, session.user.id, stored, id, &listing.symbol).await
+}
+
+/// Adds the OP fund whose ISIN is `symbol`. The ISIN is checked against OP's
+/// list, so an instrument never carries another fund's ISIN.
+async fn create_op(
+    state: &AppState,
+    symbol: &str,
+    isin: Option<&Isin>,
+    user_id: i64,
+) -> ApiResult<(StatusCode, Json<InstrumentView>)> {
+    let code = Isin::parse(symbol)
+        .ok_or_else(|| ApiError::bad_request("unknown_symbol", "OP's fund list carries ISINs"))?;
+    if let Some(id) = instruments::id_by_listing(&state.pool, op::PROVIDER, code.as_str()).await? {
+        return found(state, StatusCode::OK, id).await;
+    }
+    if !crate::settings::op_funds(state).await? {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "op_disabled",
+            "OP fund data is turned off",
+        ));
+    }
+    let Some(funds) = state.op_list.funds(state).await else {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "op_unavailable",
+            "OP's fund list cannot be read now; try again later",
+        ));
+    };
+    let fund = funds
+        .iter()
+        .find(|fund| fund.isin == code.as_str())
+        .ok_or_else(|| {
+            ApiError::bad_request("unknown_symbol", "OP's fund list does not carry this ISIN")
+        })?;
+    if isin.is_some_and(|isin| isin.as_str() != fund.isin) {
+        return Err(ApiError::bad_request(
+            "isin_mismatch",
+            "the ISIN does not belong to this OP fund",
+        ));
+    }
+    let listing = Listing {
+        symbol: fund.isin.clone(),
+        name: fund.name.clone(),
+        kind: InstrumentKind::Fund,
+        currency: op::CURRENCY.to_owned(),
+        quote_currency: op::CURRENCY.to_owned(),
+        exchange: None,
+        timezone: None,
+    };
+    // A fund's region is where it invests, which OP names; its registration
+    // country says nothing about that. An owner's own classification wins.
+    let region = op_region(fund.region.as_deref());
+    let (stored, id) = store(state, op::PROVIDER, &listing, Some(&code), Some(region)).await?;
+    stored_reply(state, user_id, stored, id, &listing.symbol).await
+}
+
+/// The Saffron region an OP fund-region code names. A global fund is mixed, so
+/// it stays `other` rather than borrowing its registration country.
+fn op_region(code: Option<&str>) -> &'static str {
+    match code
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_uppercase()
+        .as_str()
+    {
+        "EUROPE" | "NORDIC" => "europe",
+        "NORTH-AMERICA" => "north_america",
+        "ASIA-DEVELOPING" => "emerging",
+        _ => "other",
+    }
+}
+
+/// The reply for a stored listing: its status, and an audit row when the store
+/// changed anything.
+async fn stored_reply(
+    state: &AppState,
+    user_id: i64,
+    stored: Stored,
+    id: i64,
+    symbol: &str,
+) -> ApiResult<(StatusCode, Json<InstrumentView>)> {
     let action = match stored {
         Stored::Created => Some("instrument.create"),
         Stored::Joined => Some("instrument.add_listing"),
@@ -292,16 +393,16 @@ pub async fn create(
     } else {
         StatusCode::OK
     };
-    let reply = found(&state, status, id).await?;
+    let reply = found(state, status, id).await?;
     if let Some(action) = action {
-        let detail = serde_json::json!({ "symbol": listing.symbol }).to_string();
+        let detail = serde_json::json!({ "symbol": symbol }).to_string();
         let entry = audit::Entry {
-            user_id: Some(session.user.id),
+            user_id: Some(user_id),
             action,
             target: Some(&reply.1.name),
             detail: Some(&detail),
         };
-        record_audit(&state, entry).await;
+        record_audit(state, entry).await;
     }
     Ok(reply)
 }
@@ -367,14 +468,17 @@ pub async fn classify(
 }
 
 /// Stores `listing`: on the instrument with `isin` when Saffron has one, or as a
-/// new instrument. A parallel request may store it first; that is not an error.
+/// new instrument, and sets `region` when the instrument has none, all in one
+/// transaction. A parallel request may store it first; that is not an error.
 async fn store(
     state: &AppState,
+    provider: &str,
     listing: &Listing,
     isin: Option<&Isin>,
+    region: Option<&str>,
 ) -> ApiResult<(Stored, i64)> {
     let new_listing = NewListing {
-        provider: yahoo::PROVIDER,
+        provider,
         symbol: &listing.symbol,
         exchange: listing.exchange.as_deref(),
         currency: &listing.quote_currency,
@@ -385,7 +489,7 @@ async fn store(
         None => None,
     };
     let stored = if let Some(id) = existing {
-        instruments::add_listing(&state.pool, id, new_listing)
+        instruments::add_listing_with_region(&state.pool, id, new_listing, region)
             .await
             .map(|()| (Stored::Joined, id))
     } else {
@@ -395,15 +499,18 @@ async fn store(
             isin: isin.map(Isin::as_str),
             currency: &listing.currency,
         };
-        instruments::create(&state.pool, new, new_listing, state.clock.now())
+        instruments::create_with_region(&state.pool, new, new_listing, region, state.clock.now())
             .await
             .map(|id| (Stored::Created, id))
     };
     match stored {
         Ok(stored) => Ok(stored),
         Err(error) if is_unique_violation(&error) => {
-            let id =
-                instruments::id_by_listing(&state.pool, yahoo::PROVIDER, &listing.symbol).await?;
+            // A parallel request committed the instrument first. If that was a
+            // create at another provider, this listing and its region are not
+            // stored yet; a retry adds both. The race cannot be reproduced in a
+            // test, so the branch answers the stored instrument as it is.
+            let id = instruments::id_by_listing(&state.pool, provider, &listing.symbol).await?;
             let id = match (id, isin) {
                 (Some(id), _) => Some(id),
                 (None, Some(isin)) => instruments::id_by_isin(&state.pool, isin.as_str()).await?,
@@ -515,4 +622,20 @@ fn validate_choice(raw: &str, allowed: &[&str], name: &str) -> ApiResult<String>
         ));
     }
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_op_region_code_names_the_investment_region() {
+        assert_eq!(op_region(Some("EUROPE")), "europe");
+        assert_eq!(op_region(Some(" nordic ")), "europe");
+        assert_eq!(op_region(Some("NORTH-AMERICA")), "north_america");
+        assert_eq!(op_region(Some("ASIA-DEVELOPING")), "emerging");
+        assert_eq!(op_region(Some("SOMETHING-NEW")), "other");
+        assert_eq!(op_region(Some("GLOBAL")), "other");
+        assert_eq!(op_region(None), "other");
+    }
 }

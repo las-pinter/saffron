@@ -6,9 +6,11 @@ mod common;
 use axum::http::{Method, StatusCode};
 use common::{
     USER_PASSWORD,
-    instrument_steps::{add, instrument_count, lookup, market},
+    instrument_steps::{Market, add, instrument_count, lookup, market},
     portfolio_steps::error,
 };
+use saffron_core::instrument::InstrumentKind;
+use saffron_db::instruments::{self, NewInstrument, NewListing};
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -233,6 +235,266 @@ async fn a_symbol_in_lower_case_finds_the_same_listing() {
             instrument_count(&market).await
         ),
         (StatusCode::OK, first["id"].clone(), 1)
+    );
+}
+
+#[tokio::test]
+async fn an_op_hit_creates_a_fund_with_its_isin() {
+    let market = market().await;
+
+    let reply = market
+        .app
+        .post("/api/instruments")
+        .cookie(&market.admin)
+        .json(json!({
+            "provider": "op",
+            "symbol": "FI4000108436",
+            "isin": "FI4000108436",
+        }))
+        .send()
+        .await;
+
+    assert_eq!(reply.status, StatusCode::CREATED);
+    let body = reply.json();
+    assert_eq!(body["name"], json!("OP-Metsänomistaja"));
+    assert_eq!(body["isin"], json!("FI4000108436"));
+    assert_eq!(body["kind"], json!("fund"));
+    assert_eq!(body["currency"], json!("EUR"));
+    assert_eq!(body["region"], json!("europe"));
+    assert_eq!(body["listings"][0]["provider"], json!("op"));
+    assert_eq!(body["listings"][0]["symbol"], json!("FI4000108436"));
+}
+
+#[tokio::test]
+async fn an_op_create_with_another_isin_is_refused() {
+    let market = market().await;
+
+    let reply = market
+        .app
+        .post("/api/instruments")
+        .cookie(&market.admin)
+        .json(json!({
+            "provider": "op",
+            "symbol": "FI4000108436",
+            "isin": "FI4000315700",
+        }))
+        .send()
+        .await;
+
+    assert_eq!(
+        (reply.status, reply.json()["error"].clone()),
+        (StatusCode::BAD_REQUEST, json!("isin_mismatch"))
+    );
+}
+
+#[tokio::test]
+async fn an_op_create_finds_a_lowercase_isin() {
+    let market = market().await;
+
+    let reply = market
+        .app
+        .post("/api/instruments")
+        .cookie(&market.admin)
+        .json(json!({ "provider": " OP ", "symbol": "fi4000108436" }))
+        .send()
+        .await;
+
+    assert_eq!(reply.status, StatusCode::CREATED);
+    assert_eq!(reply.json()["isin"], json!("FI4000108436"));
+}
+
+#[tokio::test]
+async fn an_op_create_twice_answers_the_same_fund() {
+    let market = market().await;
+
+    let first = add(
+        &market,
+        json!({ "provider": "op", "symbol": "FI4000108436" }),
+    )
+    .await;
+    let count = instrument_count(&market).await;
+    let again = add(
+        &market,
+        json!({ "provider": "op", "symbol": "FI4000108436" }),
+    )
+    .await;
+
+    assert_eq!(
+        (
+            first.status,
+            again.status,
+            again.json()["id"].clone(),
+            instrument_count(&market).await,
+        ),
+        (
+            StatusCode::CREATED,
+            StatusCode::OK,
+            first.json()["id"].clone(),
+            count
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_op_create_of_an_unlisted_isin_is_refused() {
+    let market = market().await;
+
+    let reply = market
+        .app
+        .post("/api/instruments")
+        .cookie(&market.admin)
+        .json(json!({ "provider": "op", "symbol": "FI4000315700" }))
+        .send()
+        .await;
+
+    assert_eq!(
+        (reply.status, reply.json()["error"].clone()),
+        (StatusCode::BAD_REQUEST, json!("unknown_symbol"))
+    );
+}
+
+#[tokio::test]
+async fn an_op_create_is_refused_when_the_switch_is_off() {
+    let market = market().await;
+    market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({ "op_funds": false }))
+        .send()
+        .await;
+
+    let reply = market
+        .app
+        .post("/api/instruments")
+        .cookie(&market.admin)
+        .json(json!({ "provider": "op", "symbol": "FI4000108436" }))
+        .send()
+        .await;
+
+    assert_eq!(
+        (reply.status, reply.json()["error"].clone()),
+        (StatusCode::CONFLICT, json!("op_disabled"))
+    );
+}
+
+#[tokio::test]
+async fn an_op_create_answers_when_op_cannot_be_read() {
+    let market = market().await;
+    market.yahoo.serve_challenge_page();
+
+    let reply = market
+        .app
+        .post("/api/instruments")
+        .cookie(&market.admin)
+        .json(json!({ "provider": "op", "symbol": "FI4000108436" }))
+        .send()
+        .await;
+
+    assert_eq!(
+        (reply.status, reply.json()["error"].clone()),
+        (StatusCode::BAD_GATEWAY, json!("op_unavailable"))
+    );
+}
+
+#[tokio::test]
+async fn an_op_create_joins_a_fund_that_already_has_its_isin() {
+    let market = market().await;
+    let id = seed_fund(&market, None).await;
+
+    let reply = add(
+        &market,
+        json!({ "provider": "op", "symbol": "FI4000108436" }),
+    )
+    .await;
+
+    let body = reply.json();
+    let listings: Vec<_> = body["listings"]
+        .as_array()
+        .expect("listings")
+        .iter()
+        .map(|listing| (listing["provider"].clone(), listing["symbol"].clone()))
+        .collect();
+    assert_eq!(
+        (
+            reply.status,
+            body["id"].clone(),
+            body["region"].clone(),
+            listings
+        ),
+        (
+            StatusCode::OK,
+            json!(id),
+            json!("europe"),
+            vec![
+                (json!("yahoo"), json!("LEGACY")),
+                (json!("op"), json!("FI4000108436")),
+            ]
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_op_create_leaves_the_owners_region_alone() {
+    let market = market().await;
+    let id = seed_fund(&market, Some("asia")).await;
+
+    let reply = add(
+        &market,
+        json!({ "provider": "op", "symbol": "FI4000108436" }),
+    )
+    .await;
+
+    let body = reply.json();
+    assert_eq!(
+        (reply.status, body["id"].clone(), body["region"].clone()),
+        (StatusCode::OK, json!(id), json!("asia"))
+    );
+}
+
+/// Stores the OP fund's ISIN under a Yahoo listing whose symbol falls back to
+/// another region, so a stored OP region is visible in the view.
+async fn seed_fund(market: &Market, region: Option<&str>) -> i64 {
+    let new = NewInstrument {
+        kind: InstrumentKind::Fund,
+        name: "OP-Metsänomistaja",
+        isin: Some("FI4000108436"),
+        currency: "EUR",
+    };
+    let listing = NewListing {
+        provider: "yahoo",
+        symbol: "LEGACY",
+        exchange: None,
+        currency: "EUR",
+        timezone: None,
+    };
+    let now = "2026-01-01T00:00:00Z".parse().expect("timestamp");
+    let id = instruments::create(&market.app.state.pool, new, listing, now)
+        .await
+        .expect("the seeded fund");
+    if let Some(region) = region {
+        instruments::set_classification(&market.app.state.pool, id, "equity", region)
+            .await
+            .expect("the owner's classification");
+    }
+    id
+}
+
+#[tokio::test]
+async fn an_unknown_provider_is_refused() {
+    let market = market().await;
+
+    let reply = market
+        .app
+        .post("/api/instruments")
+        .cookie(&market.admin)
+        .json(json!({ "provider": "bogus", "symbol": "NOKIA.HE" }))
+        .send()
+        .await;
+
+    assert_eq!(
+        (reply.status, reply.json()["error"].clone()),
+        (StatusCode::BAD_REQUEST, json!("unknown_provider"))
     );
 }
 

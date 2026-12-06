@@ -1,5 +1,5 @@
 //! The OP fund client against the local stand-in: one page read and one list
-//! read, reduced to name, ISIN, NAV, and NAV date.
+//! read, reduced to name, ISIN, NAV, NAV date, and investment region.
 
 use std::str::FromStr;
 
@@ -22,9 +22,11 @@ async fn one_page_and_one_list_answer_the_funds() {
         Decimal::from_str("319.96").expect("decimal")
     );
     assert_eq!(funds[0].date, date(2026, 12, 3));
+    assert_eq!(funds[0].region.as_deref(), Some("NORTH-AMERICA"));
     assert_eq!(funds[1].name, "OP-Metsänomistaja");
     assert_eq!(funds[1].isin, "FI4000108436");
     assert_eq!(funds[1].date, date(2026, 9, 30));
+    assert_eq!(funds[1].region.as_deref(), Some("NORDIC"));
     assert_eq!(market.requests(), 2, "one page and one list");
 }
 

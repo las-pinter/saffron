@@ -1,6 +1,6 @@
 //! OP fund data: the public all-funds page carries a session token, and the
 //! fund-list endpoint behind it answers every OP fund with its name, ISIN, NAV,
-//! and NAV date. The endpoints are undocumented and need no account.
+//! NAV date, and investment region. The endpoints are undocumented and need no account.
 
 use std::{str::FromStr, time::Duration};
 
@@ -45,6 +45,9 @@ pub struct OpFund {
     pub price: Decimal,
     /// The day that NAV belongs to.
     pub date: Date,
+    /// OP's code for the region the fund invests in, such as `EUROPE` or
+    /// `GLOBAL`.
+    pub region: Option<String>,
 }
 
 /// An OP funds client.
@@ -159,11 +162,14 @@ struct Entry {
     price: Option<String>,
     #[serde(default)]
     datetime_price: Option<String>,
+    #[serde(default)]
+    fund_region_code: Option<String>,
 }
 
 /// The funds whose name, ISIN, NAV, and NAV date all read. An entry that does
 /// not read is skipped; a list with no readable fund is an error, so a changed
-/// answer cannot look like OP having no funds.
+/// answer cannot look like OP having no funds. The region is optional: a fund
+/// without one is still readable.
 fn parse(list: &FundList) -> Result<Vec<OpFund>, MarketError> {
     let mut funds: Vec<OpFund> = list.inst.iter().filter_map(fund_of).collect();
     if funds.is_empty() {
@@ -191,6 +197,12 @@ fn fund_of(entry: &Entry) -> Option<OpFund> {
         isin: isin.as_str().to_owned(),
         price,
         date,
+        region: entry
+            .fund_region_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|code| !code.is_empty())
+            .map(ToOwned::to_owned),
     })
 }
 
@@ -294,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fund_is_reduced_to_name_isin_price_and_date() {
+    fn a_fund_is_reduced_to_its_fields() {
         let body = r#"{"header":{"day":"2026-12-03"},"inst":[
             {"name":"OP-Forest Owner","isin":"FI4000108436","price":"213.79","datetime_price":"1790726400","risk_level":6},
             {"name":"OP-America","isin":"FI4000088042","price":"319.96","datetime_price":"1796256000"}
@@ -312,6 +324,21 @@ mod tests {
         assert_eq!(funds[0].date, jiff::civil::date(2026, 12, 3));
         assert_eq!(funds[1].name, "OP-Forest Owner");
         assert_eq!(funds[1].date, jiff::civil::date(2026, 9, 30));
+    }
+
+    #[test]
+    fn the_region_code_is_read_when_it_is_there() {
+        let body = r#"{"inst":[
+            {"name":"A","isin":"FI4000088042","price":"1","datetime_price":"1796256000","fund_region_code":"NORDIC"},
+            {"name":"B","isin":"FI4000108436","price":"1","datetime_price":"1796256000","fund_region_code":"  "},
+            {"name":"C","isin":"FI4000315700","price":"1","datetime_price":"1796256000"}
+        ]}"#;
+
+        let funds = parse(&list(body)).expect("funds");
+
+        assert_eq!(funds[0].region.as_deref(), Some("NORDIC"));
+        assert_eq!(funds[1].region, None);
+        assert_eq!(funds[2].region, None);
     }
 
     #[test]

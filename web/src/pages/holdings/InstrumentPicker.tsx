@@ -55,6 +55,7 @@ export function InstrumentPicker({ value, quickPicks = [], onPick }: InstrumentP
         ? await api.get<Instrument>(`/instruments/${hit.instrument_id}`)
         : await api.post<Instrument>('/instruments', {
             symbol: hit.symbol,
+            provider: hit.provider,
             ...(isin ? { isin } : {}),
           })
       pick({ id: view.id, name: view.name, currency: view.currency })
