@@ -215,8 +215,11 @@ describe('TransactionsSection', () => {
     await userEvent.click(
       await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
     )
-    // Moving a stored row to another account would reinterpret its amounts.
-    expect(await screen.findByLabelText('Account')).toBeDisabled()
+    // The account can move; the row keeps its currency when it does.
+    expect(await screen.findByLabelText('Account')).toBeEnabled()
+    // The native date input follows the browser; the hint states the day as DD/MM/YYYY.
+    const editForm = within(await screen.findByRole('form', { name: 'Edit transaction' }))
+    expect(editForm.getByText(editDate)).toBeInTheDocument()
     const price = await screen.findByLabelText('Price')
     expect(price).toHaveValue('50')
     await userEvent.clear(price)
@@ -233,6 +236,130 @@ describe('TransactionsSection', () => {
       price: '4.60',
       fee: '0',
       note: 'first',
+    })
+  })
+
+  it('moves a stored transaction to another account', async () => {
+    const broker = { ...ACCOUNT, id: 12, name: 'Broker' }
+    const calls = fakeApi({
+      ...book(),
+      'GET /portfolios/7/accounts': { body: [ACCOUNT, broker] },
+      'PATCH /portfolios/7/transactions/21': { body: { ...BUY, account_id: 12 } },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(
+      await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
+    )
+    await userEvent.selectOptions(await screen.findByLabelText('Account'), '12')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Transaction updated.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions/21', 'PATCH')[0]?.body).toMatchObject({
+      account_id: 12,
+      instrument_id: 3,
+    })
+  })
+
+  it('keeps a foreign row currency and its rate on a same-currency move', async () => {
+    const broker = { ...ACCOUNT, id: 12, name: 'Broker' }
+    const usdBuy = { ...BUY, currency: 'USD', fx_rate: '0.9' }
+    const calls = fakeApi({
+      ...book(),
+      'GET /portfolios/7/accounts': { body: [ACCOUNT, broker] },
+      'GET /portfolios/7/transactions': { body: [usdBuy] },
+      'PATCH /portfolios/7/transactions/21': { body: usdBuy },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(
+      await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
+    )
+    await userEvent.selectOptions(await screen.findByLabelText('Account'), '12')
+    // The pair (EUR account, USD row) is unchanged, so the rate still applies.
+    expect(await screen.findByLabelText('FX rate')).toHaveValue('0.9')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Transaction updated.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions/21', 'PATCH')[0]?.body).toMatchObject({
+      account_id: 12,
+      currency: 'USD',
+      fx_rate: '0.9',
+    })
+  })
+
+  it('clears the rate when a cross-currency move changes the pair', async () => {
+    const dollars = { ...ACCOUNT, id: 12, name: 'US broker', currency: 'USD' }
+    const poundBuy = { ...BUY, currency: 'GBP', fx_rate: '0.9' }
+    const calls = fakeApi({
+      ...book(),
+      'GET /portfolios/7/accounts': { body: [ACCOUNT, dollars] },
+      'GET /portfolios/7/transactions': { body: [poundBuy] },
+      'PATCH /portfolios/7/transactions/21': { body: poundBuy },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(
+      await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
+    )
+    await userEvent.selectOptions(await screen.findByLabelText('Account'), '12')
+    // The pair changed from EUR/GBP to USD/GBP, so the old rate no longer applies.
+    expect(await screen.findByLabelText('FX rate')).toHaveValue('')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(
+      await screen.findByText(
+        'A transaction moved to an account in another currency needs the FX rate.',
+      ),
+    ).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions/21', 'PATCH')).toHaveLength(0)
+
+    await userEvent.type(screen.getByLabelText('FX rate'), '1.1')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Transaction updated.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions/21', 'PATCH')[0]?.body).toMatchObject({
+      account_id: 12,
+      currency: 'GBP',
+      fx_rate: '1.1',
+    })
+  })
+
+  it('asks for the FX rate when a move crosses currencies', async () => {
+    const dollars = { ...ACCOUNT, id: 12, name: 'US broker', currency: 'USD' }
+    const calls = fakeApi({
+      ...book(),
+      'GET /portfolios/7/accounts': { body: [ACCOUNT, dollars] },
+      'PATCH /portfolios/7/transactions/21': { body: BUY },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(
+      await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
+    )
+    await userEvent.selectOptions(await screen.findByLabelText('Account'), '12')
+    expect(await screen.findByLabelText('FX rate')).toHaveValue('')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(
+      await screen.findByText(
+        'A transaction moved to an account in another currency needs the FX rate.',
+      ),
+    ).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions/21', 'PATCH')).toHaveLength(0)
+
+    await userEvent.type(screen.getByLabelText('FX rate'), '0.9')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Transaction updated.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions/21', 'PATCH')[0]?.body).toMatchObject({
+      account_id: 12,
+      currency: 'EUR',
+      fx_rate: '0.9',
     })
   })
 

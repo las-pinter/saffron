@@ -123,9 +123,129 @@ describe('AiSection', () => {
       ai_openai_model: 'llama3',
       ai_opencode_base: 'https://opencode.ai/inference/go/openai/v1',
       ai_opencode_model: '',
+      ai_exa_base: 'https://api.exa.ai',
+      ai_scheduled_search: false,
+      ai_search_price_eur: '0.005',
       ai_cap_eur: '5',
       ai_prices: '',
+      ai_reply_budget_digest: '',
+      ai_reply_budget_call: '',
+      ai_reply_budget_news: '',
+      ai_reply_budget_ask: '',
+      ai_reply_budget_discovery: '',
     })
+  })
+
+  it('shows each reply budget and sends the stored values', async () => {
+    const calls = fakeApi(
+      api(aiView(), status(), {
+        'PATCH /settings': { body: settings(aiView({ reply_budget_digest: '2500' })) },
+      }),
+    )
+    const panel = await section()
+
+    const digest = await panel.findByLabelText('Daily brief budget')
+    expect(digest).toHaveValue('')
+    expect(digest).toHaveAttribute('placeholder', '2000')
+    expect(panel.getByLabelText('Instrument call budget')).toHaveAttribute('placeholder', '1200')
+    expect(panel.getByLabelText('News impact budget')).toHaveAttribute('placeholder', '1000')
+    expect(panel.getByLabelText('Ask box budget')).toHaveAttribute('placeholder', '2000')
+    expect(panel.getByLabelText('Discovery review budget')).toHaveAttribute('placeholder', '2000')
+
+    await userEvent.type(digest, '2500')
+    await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
+
+    expect(await panel.findByText('AI settings saved.')).toBeInTheDocument()
+    expect(
+      calls.filter((call) => call.path === '/settings' && call.method === 'PATCH')[0]?.body,
+    ).toMatchObject({
+      ai_reply_budget_digest: '2500',
+      ai_reply_budget_call: '',
+    })
+  })
+
+  it('saves the Exa key, endpoint, scheduled switch, and search price', async () => {
+    const calls = fakeApi(
+      api(aiView(), status(), {
+        'PATCH /settings': {
+          body: settings(
+            aiView({ exa_key_set: true, scheduled_search: true, search_price_eur: '0.01' }),
+          ),
+        },
+      }),
+    )
+    const panel = await section()
+
+    await userEvent.type(await panel.findByLabelText('Exa API key'), 'exa-secret')
+    const endpoint = panel.getByLabelText('Exa endpoint')
+    await userEvent.clear(endpoint)
+    await userEvent.type(endpoint, 'https://exa-proxy.test')
+    await userEvent.click(panel.getByLabelText('Let the scheduled AI jobs search the web'))
+    await userEvent.clear(panel.getByLabelText('Price per search (EUR)'))
+    await userEvent.type(panel.getByLabelText('Price per search (EUR)'), '0.01')
+    await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
+
+    expect(await panel.findByText('AI settings saved.')).toBeInTheDocument()
+    expect(
+      calls.filter((call) => call.path === '/settings' && call.method === 'PATCH')[0]?.body,
+    ).toMatchObject({
+      ai_exa_key: 'exa-secret',
+      ai_exa_base: 'https://exa-proxy.test',
+      ai_scheduled_search: true,
+      ai_search_price_eur: '0.01',
+    })
+  })
+
+  it('refuses a search price over the maximum without saving', async () => {
+    const calls = fakeApi(api())
+    const panel = await section()
+
+    const price = await panel.findByLabelText('Price per search (EUR)')
+    await userEvent.clear(price)
+    await userEvent.type(price, '1.5')
+    await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
+
+    expect(
+      await panel.findByText('The search price is an amount in EUR from 0 to 1.'),
+    ).toBeInTheDocument()
+    expect(
+      calls.filter((call) => call.path === '/settings' && call.method === 'PATCH'),
+    ).toHaveLength(0)
+  })
+
+  it('refuses a reply budget out of range without saving', async () => {
+    const calls = fakeApi(api())
+    const panel = await section()
+
+    const news = await panel.findByLabelText('News impact budget')
+    await userEvent.type(news, '9000')
+    await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
+
+    expect(
+      await panel.findByText('A reply budget is a whole number from 1 to 8000 tokens.'),
+    ).toBeInTheDocument()
+    expect(news).toHaveAttribute('aria-invalid', 'true')
+    expect(
+      calls.filter((call) => call.path === '/settings' && call.method === 'PATCH'),
+    ).toHaveLength(0)
+  })
+
+  it('clears a budget error as soon as the value changes', async () => {
+    fakeApi(api())
+    const panel = await section()
+
+    const news = await panel.findByLabelText('News impact budget')
+    await userEvent.type(news, '9000')
+    await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
+    expect(
+      await panel.findByText('A reply budget is a whole number from 1 to 8000 tokens.'),
+    ).toBeInTheDocument()
+
+    await userEvent.clear(news)
+    await userEvent.type(news, '2500')
+
+    expect(news).not.toHaveAttribute('aria-invalid')
+    expect(panel.getByText('Empty uses the default of 1000 tokens.')).toBeInTheDocument()
   })
 
   it('keeps the form open when the stored endpoint is refused', async () => {

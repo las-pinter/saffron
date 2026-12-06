@@ -74,7 +74,9 @@ describe('AiPrivacySection', () => {
     const section = within(await screen.findByRole('region', { name: 'AI privacy' }))
 
     expect(await section.findByLabelText('Allow web search in the ask box')).toBeDisabled()
-    expect(section.getByText('The configured model offers no web search.')).toBeInTheDocument()
+    expect(
+      section.getByText('The configured model offers no web search; add an Exa key to use it.'),
+    ).toBeInTheDocument()
   })
 
   it('says so when the status cannot be read', async () => {

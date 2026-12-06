@@ -8,15 +8,12 @@ use saffron_ai::{
 use saffron_db::{alerts, calls, digests, portfolios::Portfolio, settings, time};
 
 use crate::{
-    ai::{Call as AiCall, complete},
     error::{ApiError, ApiResult},
     state::AppState,
 };
 
 /// What a digest request is logged under.
 pub const PURPOSE: &str = "digest";
-/// The answer length one digest may take.
-const MAX_TOKENS: u32 = 600;
 /// How many news items the brief carries.
 const NEWS_ITEMS: i64 = 5;
 /// How many alerts the brief carries.
@@ -81,15 +78,7 @@ pub async fn run_portfolio(
         }
     }
     let request = brief(state, portfolio).await?;
-    let reply = complete(
-        state,
-        AiCall {
-            user_id: run.user(),
-            purpose: PURPOSE,
-            request,
-        },
-    )
-    .await?;
+    let reply = converse(state, run, request).await?;
     let text = reply.text.trim();
     if text.is_empty() {
         return Err(ApiError::new(
@@ -112,6 +101,40 @@ pub async fn run_portfolio(
     .await?;
     crate::notify::push_digest(state, &portfolio.name, &stored.text).await;
     Ok(Some(stored))
+}
+
+/// How many tool rounds the brief may take before its closing answer.
+const ROUNDS: usize = 3;
+/// How many searches one brief may spend.
+const SEARCHES: usize = 3;
+
+/// Writes the brief through the search loop when the admin switch and an Exa
+/// key allow it.
+async fn converse(
+    state: &AppState,
+    run: Run,
+    request: ChatRequest,
+) -> ApiResult<saffron_ai::ChatResponse> {
+    let tools = if crate::ai::scheduled_search(state).await? {
+        crate::ai::search_tools()
+    } else {
+        Vec::new()
+    };
+    crate::ai::converse(
+        state,
+        crate::ai::Loop {
+            user_id: run.user(),
+            purpose: PURPOSE,
+            system: request.system.clone().unwrap_or_default(),
+            session: request.session.clone(),
+            messages: request.messages,
+            tools,
+            max_tokens: request.max_tokens,
+            searches: SEARCHES,
+            rounds: ROUNDS,
+        },
+    )
+    .await
 }
 
 /// The prompt one digest is written from.
@@ -196,7 +219,7 @@ async fn brief(state: &AppState, portfolio: &Portfolio) -> ApiResult<ChatRequest
         session: None,
         messages: vec![Message::user(digest_message(&facts))],
         tools: Vec::new(),
-        max_tokens: MAX_TOKENS,
+        max_tokens: crate::ai::reply_budget(state, crate::ai::Job::Digest).await?,
         web_search: false,
     })
 }

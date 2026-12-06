@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::super::{AiError, ChatRequest, ChatResponse, Config, Role, ToolCall};
+use super::super::{AiError, ChatRequest, ChatResponse, Config, Role, ToolCall, Usage};
 
 /// The `OpenAI` request body; the system prompt is the first message.
 pub(crate) fn openai_body(config: &Config, request: &ChatRequest) -> Value {
@@ -84,12 +84,19 @@ struct OpenAiReply {
 #[derive(Deserialize)]
 struct OpenAiChoice {
     message: OpenAiMessage,
+    /// Why the reply ended; `length` means it stopped at the reply limit.
+    #[serde(default)]
+    finish_reason: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct OpenAiMessage {
     #[serde(default)]
     content: Option<String>,
+    /// The model's thinking, which some reasoning models return beside the
+    /// answer and most gateways count against the reply limit.
+    #[serde(default)]
+    reasoning_content: Option<String>,
     #[serde(default)]
     tool_calls: Vec<OpenAiToolCall>,
 }
@@ -115,18 +122,32 @@ struct OpenAiUsage {
     completion_tokens: u64,
 }
 
-pub(crate) fn parse_openai(text: &str) -> Result<ChatResponse, AiError> {
+pub(crate) fn parse_openai(text: &str, max_tokens: u32) -> Result<ChatResponse, AiError> {
     let reply: OpenAiReply =
         serde_json::from_str(text).map_err(|error| AiError::Invalid(error.to_string()))?;
-    let message = reply
-        .choices
-        .into_iter()
-        .next()
-        .map(|choice| choice.message);
+    let usage = reply.usage.map_or_else(Usage::default, |usage| Usage {
+        input_tokens: usage.prompt_tokens,
+        output_tokens: usage.completion_tokens,
+        searches: 0,
+    });
+    let choice = reply.choices.into_iter().next();
+    let finish = choice
+        .as_ref()
+        .and_then(|choice| choice.finish_reason.clone());
+    let message = choice.map(|choice| choice.message);
+    // A stop at the limit is refused even when it left text: half a brief is
+    // worse than an error that names the budget.
+    if finish.as_deref() == Some("length") {
+        return Err(AiError::Truncated { max_tokens, usage });
+    }
     let answer = message
         .as_ref()
         .and_then(|message| message.content.clone())
         .unwrap_or_default();
+    let reasoned = message
+        .as_ref()
+        .and_then(|message| message.reasoning_content.as_deref())
+        .is_some_and(|text| !text.trim().is_empty());
     let tool_calls = message
         .map(|message| message.tool_calls)
         .unwrap_or_default()
@@ -146,18 +167,17 @@ pub(crate) fn parse_openai(text: &str) -> Result<ChatResponse, AiError> {
         })
         .collect::<Result<Vec<_>, AiError>>()?;
     if answer.is_empty() && tool_calls.is_empty() {
+        if reasoned {
+            return Err(AiError::ReasoningOnly { usage });
+        }
         return Err(AiError::Invalid("the reply holds no text".to_owned()));
     }
-    let usage = reply.usage.unwrap_or(OpenAiUsage {
-        prompt_tokens: 0,
-        completion_tokens: 0,
-    });
     Ok(ChatResponse {
         model: reply.model.unwrap_or_default(),
         text: answer,
         tool_calls,
-        input_tokens: usage.prompt_tokens,
-        output_tokens: usage.completion_tokens,
+        input_tokens: usage.input_tokens,
+        output_tokens: usage.output_tokens,
         // The chat-completions API has no built-in search to cite.
         sources: Vec::new(),
         searches: 0,
@@ -186,6 +206,7 @@ mod tests {
         let reply = parse_openai(
             r#"{"model":"a-model","choices":[{"message":{"role":"assistant","content":"Hi"}}],
                 "usage":{"prompt_tokens":7,"completion_tokens":9}}"#,
+            64,
         )
         .expect("parse");
 
@@ -197,9 +218,75 @@ mod tests {
     #[test]
     fn a_reply_without_text_is_refused() {
         assert!(matches!(
-            parse_openai(r#"{"choices":[]}"#),
+            parse_openai(r#"{"choices":[]}"#, 64),
             Err(AiError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn a_whitespace_reply_is_left_to_the_caller() {
+        // The digest turns a blank brief into its own error; the wire must not
+        // pre-empt that with an unreadable-reply failure.
+        let reply = parse_openai(
+            r#"{"choices":[{"message":{"role":"assistant","content":"   "}}]}"#,
+            2_000,
+        )
+        .expect("parse");
+
+        assert_eq!(reply.text, "   ");
+    }
+
+    #[test]
+    fn a_reply_that_stops_at_the_limit_names_the_budget() {
+        let error = parse_openai(
+            r#"{"model":"a-model","choices":[{"message":{"content":"Half a brief"},
+                "finish_reason":"length"}],
+                "usage":{"prompt_tokens":5,"completion_tokens":64}}"#,
+            64,
+        )
+        .expect_err("a stopped reply is not an answer");
+
+        assert!(
+            matches!(error, AiError::Truncated { max_tokens: 64, .. }),
+            "{error:?}"
+        );
+        assert_eq!(error.usage().expect("billed").output_tokens, 64);
+        assert!(error.to_string().contains("all 64 reply tokens"), "{error}");
+    }
+
+    #[test]
+    fn a_reply_that_stops_without_text_is_truncated() {
+        let error = parse_openai(
+            r#"{"choices":[{"message":{"content":""},"finish_reason":"length"}]}"#,
+            600,
+        )
+        .expect_err("a stopped reply is not an answer");
+
+        assert!(
+            matches!(
+                error,
+                AiError::Truncated {
+                    max_tokens: 600,
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_reasoning_only_reply_is_named() {
+        let error = parse_openai(
+            r#"{"choices":[{"message":{"content":"","reasoning_content":"Weighing the book"},
+                "finish_reason":"stop"}],
+                "usage":{"prompt_tokens":7,"completion_tokens":12}}"#,
+            600,
+        )
+        .expect_err("reasoning alone is not an answer");
+
+        assert!(matches!(error, AiError::ReasoningOnly { .. }), "{error:?}");
+        assert_eq!(error.usage().expect("billed").output_tokens, 12);
+        assert!(error.to_string().contains("only reasoning"), "{error}");
     }
 
     #[test]
@@ -239,6 +326,7 @@ mod tests {
             r#"{"model":"a-model","choices":[{"message":{"role":"assistant","content":null,
                 "tool_calls":[{"id":"call-1","type":"function",
                 "function":{"name":"holdings","arguments":"{\"portfolio_id\":1}"}}]}}]}"#,
+            64,
         )
         .expect("parse");
 

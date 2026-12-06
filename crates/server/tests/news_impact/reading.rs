@@ -1,9 +1,10 @@
 //! One reading: what it takes, what it stores, and the alert it raises.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, atomic::Ordering};
 
 use axum::{
     Router,
+    extract::State,
     http::{StatusCode, header},
     response::IntoResponse,
     routing::post,
@@ -12,7 +13,8 @@ use saffron_server::news::impact;
 use serde_json::{Value, json};
 
 use crate::support::{
-    add_rule, fixture, fixture_against, inbox, news_list, reading, run, serve, story,
+    Reply, Seen, add_rule, fixture, fixture_against, fixture_scripted, inbox, news_list, reading,
+    run, serve, story,
 };
 
 async fn unavailable() -> impl IntoResponse {
@@ -21,6 +23,112 @@ async fn unavailable() -> impl IntoResponse {
         [(header::CONTENT_TYPE, "application/json")],
         r#"{"error":{"message":"the model is busy"}}"#,
     )
+}
+
+#[tokio::test]
+async fn an_item_searches_once_when_the_switch_is_on() {
+    let (f, calls) = fixture_scripted(vec![
+        json!({ "tool_calls": [
+            {
+                "id": "call-1", "type": "function",
+                "function": {
+                    "name": "web_search",
+                    "arguments": json!({ "query": "nokia order" }).to_string(),
+                },
+            },
+            {
+                "id": "call-2", "type": "function",
+                "function": {
+                    "name": "web_search",
+                    "arguments": json!({ "query": "nokia more" }).to_string(),
+                },
+            },
+        ] }),
+        json!({ "content": reading("positive", 5) }),
+    ])
+    .await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    let run = run(&f).await;
+
+    assert_eq!(run["analyzed"], 1, "{run}");
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "one search per item");
+    let seen = f
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(seen.len(), 2, "the tool round and the closing answer");
+    let first: Value = serde_json::from_str(&seen[0]).expect("the first body");
+    assert!(
+        first["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .any(|tool| tool["function"]["name"] == json!("web_search")),
+        "the item may search: {first}"
+    );
+    let second: Value = serde_json::from_str(&seen[1]).expect("the second body");
+    assert!(
+        second["tools"].as_array().is_none_or(Vec::is_empty),
+        "the closing turn carries no tools: {second}"
+    );
+}
+
+#[tokio::test]
+async fn an_unoffered_call_spends_no_search_from_the_item() {
+    let (f, calls) = fixture_scripted(vec![
+        json!({ "tool_calls": [
+            {
+                "id": "call-1", "type": "function",
+                "function": {
+                    "name": "portfolio_summary",
+                    "arguments": json!({ "portfolio_id": 1 }).to_string(),
+                },
+            },
+            {
+                "id": "call-2", "type": "function",
+                "function": {
+                    "name": "web_search",
+                    "arguments": json!({ "query": "nokia order" }).to_string(),
+                },
+            },
+        ] }),
+        json!({ "content": reading("positive", 5) }),
+    ])
+    .await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    let run = run(&f).await;
+
+    assert_eq!(run["analyzed"], 1, "{run}");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "the refused call leaves the item its one search"
+    );
+}
+
+#[tokio::test]
+async fn an_item_carries_no_tools_when_the_switch_is_off() {
+    let f = fixture().await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    run(&f).await;
+
+    let seen = f
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let first: Value = serde_json::from_str(&seen[0]).expect("the request body");
+    assert!(
+        first["tools"].as_array().is_none_or(Vec::is_empty),
+        "the item carries no tools: {first}"
+    );
 }
 
 #[tokio::test]
@@ -294,4 +402,67 @@ async fn two_runs_at_once_read_the_item_once() {
         f.seen.lock().unwrap_or_else(PoisonError::into_inner).len(),
         1
     );
+}
+
+#[tokio::test]
+async fn a_reading_sends_its_stored_reply_budget() {
+    let f = fixture().await;
+    let saved = f
+        .app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_reply_budget_news": "900" }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    run(&f).await;
+
+    let seen = f
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let body: Value = serde_json::from_str(&seen[0]).expect("the request body");
+    assert_eq!(body["max_tokens"], json!(900));
+}
+
+async fn truncated(State(seen): State<Seen>, body: String) -> impl IntoResponse {
+    seen.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(body);
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        r#"{"model":"gpt-4.1",
+            "choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}],
+            "usage":{"prompt_tokens":100,"completion_tokens":50}}"#,
+    )
+}
+
+#[tokio::test]
+async fn a_truncated_reading_stops_the_batch_and_counts_an_attempt() {
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let reply: Reply = Arc::new(Mutex::new(String::new()));
+    let base = serve(
+        Router::new()
+            .route("/chat/completions", post(truncated))
+            .with_state(Arc::clone(&seen)),
+    )
+    .await;
+    let f = fixture_against(&base, seen, reply).await;
+    story(&f, "Nokia wins a network order").await;
+    add_rule(&f, "4").await;
+
+    let run = run(&f).await;
+
+    assert_eq!(run["analyzed"], json!(0), "{run}");
+    assert_eq!(run["stopped"], json!(true), "{run}");
+    let attempts: i64 = sqlx::query_scalar("SELECT attempts FROM news_analysis_attempts")
+        .fetch_one(&f.app.state.pool)
+        .await
+        .expect("the attempt is counted");
+    assert_eq!(attempts, 1);
 }

@@ -27,6 +27,7 @@ pub mod positions;
 pub mod prices;
 pub mod refresh;
 pub mod request;
+pub mod search;
 pub mod secrets;
 pub mod security;
 pub mod settings;

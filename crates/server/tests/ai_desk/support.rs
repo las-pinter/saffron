@@ -1,7 +1,10 @@
 //! The fixture the digest and ask tests share: a mock provider whose replies are
 //! scripted, one held instrument, and the app.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{
+    Arc, Mutex, PoisonError,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use axum::{
     Router,
@@ -45,9 +48,13 @@ async fn chat(State((seen, replies)): State<(Seen, Replies)>, body: String) -> i
         (None, Some(content)) => json!({ "role": "assistant", "content": content }),
         _ => json!({ "role": "assistant", "content": "" }),
     };
+    let mut choice = json!({ "message": message });
+    if let Some(finish) = reply.get("finish_reason") {
+        choice["finish_reason"] = finish.clone();
+    }
     let body = json!({
         "model": "gpt-4.1",
-        "choices": [{ "message": message }],
+        "choices": [choice],
         "usage": { "prompt_tokens": 100, "completion_tokens": 50 },
     })
     .to_string();
@@ -75,6 +82,32 @@ pub(crate) async fn serve(app: Router) -> String {
         let _ = axum::serve(listener, app).await;
     });
     format!("http://{address}")
+}
+
+/// A stand-in Exa that answers one fixed hit and counts its calls.
+pub(crate) async fn exa() -> (String, Arc<AtomicUsize>) {
+    exa_text("The order is the largest this year.").await
+}
+
+/// A stand-in Exa whose one hit carries `text`.
+pub(crate) async fn exa_text(text: &str) -> (String, Arc<AtomicUsize>) {
+    async fn search(
+        State((calls, text)): State<(Arc<AtomicUsize>, String)>,
+    ) -> axum::Json<serde_json::Value> {
+        calls.fetch_add(1, Ordering::SeqCst);
+        axum::Json(json!({
+            "results": [{
+                "title": "Nokia wins an order",
+                "url": "https://example.test/nokia",
+                "text": text,
+            }],
+        }))
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    let app = Router::new()
+        .route("/search", post(search))
+        .with_state((Arc::clone(&calls), text.to_owned()));
+    (serve(app).await, calls)
 }
 
 pub(crate) struct Fixture {

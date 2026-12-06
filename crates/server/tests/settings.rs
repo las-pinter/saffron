@@ -84,8 +84,27 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
                     "opencode_base": "https://opencode.ai/inference/go/openai/v1",
                     "opencode_model": "",
                     "opencode_key_set": false,
+                    "exa_key_set": false,
+                    "exa_base": "https://api.exa.ai",
+                    "scheduled_search": false,
+                    "search_price_eur": "0.005",
+                    "search_price_default": "0.005",
+                    "search_price_max": "1",
                     "cap_eur": "10",
                     "prices": "",
+                    "reply_budget_digest": "",
+                    "reply_budget_call": "",
+                    "reply_budget_news": "",
+                    "reply_budget_ask": "",
+                    "reply_budget_discovery": "",
+                    "reply_budget_defaults": {
+                        "digest": 2000,
+                        "call": 1200,
+                        "news": 1000,
+                        "ask": 2000,
+                        "discovery": 2000,
+                    },
+                    "reply_budget_max": 8000,
                 },
             })
         )
@@ -253,4 +272,180 @@ async fn a_broken_ai_field_is_refused_without_touching_the_rest() {
         .await;
     assert_eq!(shown.json()["ai"]["cap_eur"], json!("7"));
     assert_eq!(shown.json()["ai"]["provider"], json!("anthropic"));
+}
+
+#[tokio::test]
+async fn the_reply_budgets_are_stored_per_job_and_defaulted_when_empty() {
+    let market = market().await;
+
+    let shown = market
+        .app
+        .get("/api/settings")
+        .cookie(&market.admin)
+        .send()
+        .await;
+    let ai = &shown.json()["ai"];
+    assert_eq!(ai["reply_budget_digest"], json!(""));
+    assert_eq!(ai["reply_budget_call"], json!(""));
+    assert_eq!(ai["reply_budget_news"], json!(""));
+    assert_eq!(ai["reply_budget_ask"], json!(""));
+    assert_eq!(ai["reply_budget_discovery"], json!(""));
+    assert_eq!(ai["reply_budget_defaults"]["digest"], json!(2000));
+    assert_eq!(ai["reply_budget_defaults"]["call"], json!(1200));
+    assert_eq!(ai["reply_budget_defaults"]["news"], json!(1000));
+    assert_eq!(ai["reply_budget_defaults"]["ask"], json!(2000));
+    assert_eq!(ai["reply_budget_defaults"]["discovery"], json!(2000));
+
+    let saved = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({
+            "ai_reply_budget_digest": "2500",
+            "ai_reply_budget_call": " 1500 ",
+        }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    assert_eq!(saved.json()["ai"]["reply_budget_digest"], json!("2500"));
+    assert_eq!(saved.json()["ai"]["reply_budget_call"], json!("1500"));
+
+    let cleared = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({ "ai_reply_budget_digest": "" }))
+        .send()
+        .await;
+    assert_eq!(cleared.status, StatusCode::OK, "{:?}", cleared.json());
+    assert_eq!(cleared.json()["ai"]["reply_budget_digest"], json!(""));
+    assert_eq!(
+        cleared.json()["ai"]["reply_budget_call"],
+        json!("1500"),
+        "clearing one job keeps the others"
+    );
+}
+
+#[tokio::test]
+async fn the_search_settings_are_stored_and_the_key_is_sealed() {
+    let market = market().await;
+
+    let saved = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({
+            "ai_exa_key": "exa-secret",
+            "ai_scheduled_search": true,
+            "ai_search_price_eur": " 0.01 ",
+        }))
+        .send()
+        .await;
+
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    let ai = &saved.json()["ai"];
+    assert_eq!(ai["exa_key_set"], json!(true));
+    assert_eq!(ai["scheduled_search"], json!(true));
+    assert_eq!(ai["search_price_eur"], json!("0.01"));
+    assert!(ai.get("exa_key").is_none(), "the key never comes back");
+    let stored: String = sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+        .bind("ai.exa_key")
+        .fetch_one(&market.app.state.pool)
+        .await
+        .expect("the sealed key");
+    assert_ne!(stored, "exa-secret");
+
+    let cleared = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({
+            "ai_exa_key": "",
+            "ai_scheduled_search": false,
+            "ai_search_price_eur": "",
+        }))
+        .send()
+        .await;
+    assert_eq!(cleared.status, StatusCode::OK, "{:?}", cleared.json());
+    let ai = &cleared.json()["ai"];
+    assert_eq!(ai["exa_key_set"], json!(false));
+    assert_eq!(ai["scheduled_search"], json!(false));
+    assert_eq!(ai["search_price_eur"], json!("0.005"));
+}
+
+#[tokio::test]
+async fn a_search_price_out_of_range_is_refused_without_touching_the_rest() {
+    let market = market().await;
+    let saved = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({ "ai_search_price_eur": "0.02" }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK);
+
+    for value in ["-0.01", "1.01", "free"] {
+        let refused = market
+            .app
+            .call(Method::PATCH, "/api/settings")
+            .cookie(&market.admin)
+            .json(json!({ "ai_search_price_eur": value }))
+            .send()
+            .await;
+        assert_eq!(
+            refused.status,
+            StatusCode::BAD_REQUEST,
+            "{value}: {:?}",
+            refused.json()
+        );
+        assert_eq!(refused.json()["error"], json!("invalid_search_price"));
+    }
+
+    let shown = market
+        .app
+        .get("/api/settings")
+        .cookie(&market.admin)
+        .send()
+        .await;
+    assert_eq!(shown.json()["ai"]["search_price_eur"], json!("0.02"));
+}
+
+#[tokio::test]
+async fn a_reply_budget_out_of_range_is_refused_without_touching_the_rest() {
+    let market = market().await;
+    let saved = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({ "ai_reply_budget_news": "2500" }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK);
+
+    for value in ["0", "8001", "many"] {
+        let refused = market
+            .app
+            .call(Method::PATCH, "/api/settings")
+            .cookie(&market.admin)
+            .json(json!({ "ai_reply_budget_digest": value }))
+            .send()
+            .await;
+        assert_eq!(
+            refused.status,
+            StatusCode::BAD_REQUEST,
+            "{value}: {:?}",
+            refused.json()
+        );
+        assert_eq!(refused.json()["error"], json!("invalid_reply_budget"));
+    }
+
+    let shown = market
+        .app
+        .get("/api/settings")
+        .cookie(&market.admin)
+        .send()
+        .await;
+    assert_eq!(shown.json()["ai"]["reply_budget_digest"], json!(""));
+    assert_eq!(shown.json()["ai"]["reply_budget_news"], json!("2500"));
 }

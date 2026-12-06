@@ -29,6 +29,9 @@ use crate::{
 pub enum Scope {
     Read,
     Write,
+    /// The tools the AI features see: the read tools, and the ones that are
+    /// kept off the MCP surface.
+    Ai,
 }
 
 impl Scope {
@@ -42,12 +45,14 @@ impl Scope {
         }
     }
 
-    /// The scope as it is stored and shown.
+    /// The scope as it is stored and shown. `ai` is never stored on a token,
+    /// so [`Self::parse`] does not read it back.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Read => "read",
             Self::Write => "write",
+            Self::Ai => "ai",
         }
     }
 }
@@ -76,6 +81,8 @@ struct Tool {
     source: &'static str,
     /// The narrowest token scope that may call it.
     scope: Scope,
+    /// Whether only the AI features see it, never an MCP token.
+    ai_only: bool,
     /// What the tool does; the `run` dispatch matches on it, so a tool with no
     /// runner cannot be added.
     runner: Runner,
@@ -86,6 +93,7 @@ struct Tool {
 #[derive(Debug, Clone, Copy)]
 enum Runner {
     Read(ReadRunner),
+    Search,
     AddTransaction,
     EditTransaction,
     EnterPrice,
@@ -144,6 +152,13 @@ const LIMIT: Input = Input {
     required: false,
     // Keep the number equal to `NEWS_LIMIT_MAX`, which clamps the runner.
     description: "How many items, at most 50.",
+};
+
+const QUERY: Input = Input {
+    name: "query",
+    kind: Kind::Text,
+    required: true,
+    description: "What to search the public web for, at most 400 characters.",
 };
 
 const ACCOUNT: Input = Input {
@@ -245,6 +260,7 @@ const TOOLS: &[Tool] = &[
         description: "The portfolio's value today, in its own currency.",
         source: "saffron-book-and-prices",
         scope: Scope::Read,
+        ai_only: false,
         runner: Runner::Read(ReadRunner::Summary),
         inputs: &[PORTFOLIO],
     },
@@ -253,6 +269,7 @@ const TOOLS: &[Tool] = &[
         description: "Every account's cash, realized result, holdings, and lots.",
         source: "saffron-book",
         scope: Scope::Read,
+        ai_only: false,
         runner: Runner::Read(ReadRunner::Holdings),
         inputs: &[PORTFOLIO],
     },
@@ -261,6 +278,7 @@ const TOOLS: &[Tool] = &[
         description: "Time-weighted and money-weighted return over a date range.",
         source: "saffron-performance",
         scope: Scope::Read,
+        ai_only: false,
         runner: Runner::Read(ReadRunner::Performance),
         inputs: &[PORTFOLIO, PERFORMANCE_FROM, PERFORMANCE_TO],
     },
@@ -269,6 +287,7 @@ const TOOLS: &[Tool] = &[
         description: "The remaining FIFO lots of one instrument.",
         source: "saffron-book",
         scope: Scope::Read,
+        ai_only: false,
         runner: Runner::Read(ReadRunner::Lots),
         inputs: &[PORTFOLIO, INSTRUMENT],
     },
@@ -277,6 +296,7 @@ const TOOLS: &[Tool] = &[
         description: "Stored daily prices of one instrument, oldest first.",
         source: "saffron-price-store",
         scope: Scope::Read,
+        ai_only: false,
         runner: Runner::Read(ReadRunner::Prices),
         inputs: &[INSTRUMENT, FROM],
     },
@@ -285,14 +305,25 @@ const TOOLS: &[Tool] = &[
         description: "The newest news of the portfolio's held instruments.",
         source: "saffron-news",
         scope: Scope::Read,
+        ai_only: false,
         runner: Runner::Read(ReadRunner::News),
         inputs: &[PORTFOLIO, LIMIT],
+    },
+    Tool {
+        name: "web_search",
+        description: "Searches the public web for current information and returns page titles, URLs, and short excerpts.",
+        source: "exa",
+        scope: Scope::Read,
+        ai_only: true,
+        runner: Runner::Search,
+        inputs: &[QUERY],
     },
     Tool {
         name: "add_transaction",
         description: "Adds one transaction to an account of the portfolio.",
         source: "saffron-book",
         scope: Scope::Write,
+        ai_only: false,
         runner: Runner::AddTransaction,
         inputs: &[
             PORTFOLIO, ACCOUNT, KIND, DATE, SECURITY, QUANTITY, PRICE, AMOUNT, FEE, CURRENCY,
@@ -304,6 +335,7 @@ const TOOLS: &[Tool] = &[
         description: "Replaces every field of one stored transaction, as the editor does.",
         source: "saffron-book",
         scope: Scope::Write,
+        ai_only: false,
         runner: Runner::EditTransaction,
         inputs: &[
             PORTFOLIO,
@@ -326,6 +358,7 @@ const TOOLS: &[Tool] = &[
         description: "Enters the price of one day by hand, in the instrument's currency.",
         source: "saffron-price-store",
         scope: Scope::Write,
+        ai_only: false,
         runner: Runner::EnterPrice,
         inputs: &[INSTRUMENT, DATE, CLOSE],
     },
@@ -345,9 +378,11 @@ pub fn names_for(scope: Scope) -> Vec<&'static str> {
 
 /// The tools a token of `scope` may call.
 fn visible(scope: Scope) -> impl Iterator<Item = &'static Tool> {
-    TOOLS
-        .iter()
-        .filter(move |tool| scope == Scope::Write || tool.scope == Scope::Read)
+    TOOLS.iter().filter(move |tool| match scope {
+        Scope::Read => tool.scope == Scope::Read && !tool.ai_only,
+        Scope::Write => !tool.ai_only,
+        Scope::Ai => tool.scope == Scope::Read,
+    })
 }
 
 /// The read tools with their input schemas, as an AI provider reads them.
@@ -355,7 +390,6 @@ fn visible(scope: Scope) -> impl Iterator<Item = &'static Tool> {
 pub fn schemas() -> Value {
     Value::Array(visible(Scope::Read).map(schema_of).collect())
 }
-
 /// One tool's schema.
 fn schema_of(tool: &Tool) -> Value {
     let mut properties = Map::new();
@@ -389,10 +423,24 @@ fn schema_of(tool: &Tool) -> Value {
     })
 }
 
-/// The read tools as provider definitions, which the AI features use.
+/// The AI tools as provider definitions, without the web search.
 #[must_use]
 pub fn definitions() -> Vec<saffron_ai::ToolDef> {
-    definitions_for(Scope::Read)
+    definitions_with(false)
+}
+
+/// The AI tools as provider definitions; `search` adds the web search.
+#[must_use]
+pub fn definitions_with(search: bool) -> Vec<saffron_ai::ToolDef> {
+    visible(Scope::Ai)
+        .filter(|tool| search || !tool.ai_only)
+        .map(|tool| saffron_ai::ToolDef {
+            name: tool.name.to_owned(),
+            description: tool.description.to_owned(),
+            // The providers take the schema itself, not the registry entry.
+            input_schema: schema_of(tool)["input_schema"].clone(),
+        })
+        .collect()
 }
 
 /// The tools a token of `scope` may call, as provider definitions.
@@ -428,6 +476,17 @@ pub async fn call(
     input: &Value,
     scope: Scope,
 ) -> ApiResult<Answer> {
+    call_as(state, Some(user_id), name, input, scope).await
+}
+
+/// [`call`] for an unattended AI job, which has no user to scope a read by.
+pub async fn call_as(
+    state: &AppState,
+    user_id: Option<i64>,
+    name: &str,
+    input: &Value,
+    scope: Scope,
+) -> ApiResult<Answer> {
     let tool = visible(scope)
         .find(|tool| tool.name == name)
         .ok_or_else(|| {
@@ -444,12 +503,22 @@ pub async fn call(
 }
 
 /// The figures `tool` answers with.
-async fn run(state: &AppState, user_id: i64, tool: &Tool, input: &Value) -> ApiResult<Value> {
+async fn run(
+    state: &AppState,
+    user_id: Option<i64>,
+    tool: &Tool,
+    input: &Value,
+) -> ApiResult<Value> {
     match tool.runner {
-        Runner::Read(runner) => read::run(state, user_id, runner, input).await,
-        Runner::AddTransaction => write::add_transaction(state, user_id, input).await,
-        Runner::EditTransaction => write::edit_transaction(state, user_id, input).await,
-        Runner::EnterPrice => write::enter_price(state, user_id, input).await,
+        Runner::Read(runner) => read::run(state, user_id.unwrap_or_default(), runner, input).await,
+        Runner::Search => crate::search::run(state, user_id, input).await,
+        Runner::AddTransaction => {
+            write::add_transaction(state, user_id.unwrap_or_default(), input).await
+        }
+        Runner::EditTransaction => {
+            write::edit_transaction(state, user_id.unwrap_or_default(), input).await
+        }
+        Runner::EnterPrice => write::enter_price(state, user_id.unwrap_or_default(), input).await,
     }
 }
 

@@ -77,6 +77,47 @@ describe('OverviewPage', () => {
     expect(worth.getByText('Benchmark')).toBeInTheDocument()
   })
 
+  it('explains each holding and allocation figure on demand', async () => {
+    fakeApi(report())
+    renderApp('/')
+    const holdings = within(await screen.findByRole('region', { name: 'Holdings' }))
+    const allocation = within(await screen.findByRole('region', { name: 'Allocation vs target' }))
+
+    const explanations = [
+      {
+        scope: holdings,
+        button: 'About Value',
+        text: "The holding's value in the portfolio currency, using the latest price and exchange rate.",
+      },
+      {
+        scope: holdings,
+        button: 'About Today',
+        text: "The holding's value change since the previous close.",
+      },
+      {
+        scope: holdings,
+        button: 'About Weight',
+        text: "The holding's share of the portfolio's net worth.",
+      },
+      {
+        scope: allocation,
+        button: 'About Allocation vs target',
+        text: "Each asset class's share of the invested value. The tick marks your target.",
+      },
+      {
+        scope: allocation,
+        button: 'About Regions',
+        text: "Each region's share of the invested value.",
+      },
+    ]
+    for (const { scope, button, text } of explanations) {
+      await userEvent.click(scope.getByRole('button', { name: button }))
+
+      expect(await screen.findByText(text)).toBeInTheDocument()
+      await userEvent.keyboard('{Escape}')
+    }
+  })
+
   it('warns about a valuation gap in the range', async () => {
     fakeApi({
       ...report(),
@@ -95,6 +136,12 @@ describe('OverviewPage', () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText('No exchange rate is known for USD, so those values counted as zero.'),
+    ).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'About Unpriced figures' }))
+    expect(
+      await screen.findByText(
+        'Holdings with no price, and currencies with no exchange rate, count as zero in these figures.',
+      ),
     ).toBeInTheDocument()
   })
 
@@ -123,6 +170,45 @@ describe('OverviewPage', () => {
 
     const asked = calls.filter((call) => call.path === '/portfolios/7/performance').at(-1)
     expect(asked?.query).toBe(rangeQuery('3M'))
+  })
+
+  it('explains each net worth figure on demand', async () => {
+    fakeApi(report())
+    renderApp('/')
+    const worth = within(await screen.findByRole('region', { name: 'Net worth' }))
+
+    const explanations: Array<[string, string]> = [
+      [
+        'About Net worth',
+        'Everything the portfolio holds at the latest close, in its own currency. Cash and savings count; a holding with no price counts as zero.',
+      ],
+      [
+        "About Today's change",
+        'How much the net worth moved since the previous close, in money and in percent.',
+      ],
+      [
+        'About TWR, range',
+        'Time-weighted return over the selected range. It removes deposits and withdrawals, so it measures how the investments did, not the timing of cash.',
+      ],
+      [
+        'About XIRR, range',
+        'Money-weighted annual return over the selected range. It counts when money went in and out, so a well-timed deposit lifts it.',
+      ],
+      [
+        'About vs benchmark',
+        "The gap in percentage points between the portfolio's TWR and the benchmark's return over the same range.",
+      ],
+      [
+        'About Chart',
+        'The portfolio and the benchmark, each indexed to 100 on the first valued day of the range, so their paths compare directly. The dashed line is the benchmark.',
+      ],
+    ]
+    for (const [button, text] of explanations) {
+      await userEvent.click(worth.getByRole('button', { name: button }))
+
+      expect(await screen.findByText(text)).toBeInTheDocument()
+      await userEvent.keyboard('{Escape}')
+    }
   })
 
   it('shows the failure instead of the figures', async () => {

@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { Card } from '@/components/Card'
+import { FigureInfo } from '@/components/FigureInfo'
 import { formatMoney } from '@/lib/book'
 import { directionOf, formatDate, formatPercent, formatPoints } from '@/lib/format'
 import { percentagePointGap, type Performance, type Positions } from '@/lib/performance'
@@ -23,38 +24,55 @@ export function NetWorth({
     <Card title={t('overview.netWorth')}>
       <div className="flex flex-wrap items-start justify-between gap-6">
         <div>
-          <p className="font-heading text-4xl font-semibold tracking-tight sm:text-5xl">
-            {formatMoney(positions.total, positions.base_currency)}
-          </p>
-          {performance.day_change_value === null ? null : (
-            <p className={`mt-2 text-sm font-semibold ${trend}`}>
-              {way === 'up' ? '▲ ' : way === 'down' ? '▼ ' : ''}
-              {performance.day_change_percent === null
-                ? t('overview.todayValue', {
-                    change: formatMoney(performance.day_change_value, positions.base_currency),
-                  })
-                : t('overview.today', {
-                    change: formatMoney(performance.day_change_value, positions.base_currency),
-                    percent: formatPercent(performance.day_change_percent),
-                  })}
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="font-heading text-4xl font-semibold tracking-tight sm:text-5xl">
+              {formatMoney(positions.total, positions.base_currency)}
             </p>
+            <FigureInfo label={t('overview.netWorth')}>{t('overview.info.netWorth')}</FigureInfo>
+          </div>
+          {performance.day_change_value === null ? null : (
+            <div className="mt-2 flex items-center gap-2">
+              <p className={`text-sm font-semibold ${trend}`}>
+                {way === 'up' ? '▲ ' : way === 'down' ? '▼ ' : ''}
+                {performance.day_change_percent === null
+                  ? t('overview.todayValue', {
+                      change: formatMoney(performance.day_change_value, positions.base_currency),
+                    })
+                  : t('overview.today', {
+                      change: formatMoney(performance.day_change_value, positions.base_currency),
+                      percent: formatPercent(performance.day_change_percent),
+                    })}
+              </p>
+              <FigureInfo label={t('overview.todayName')}>{t('overview.info.today')}</FigureInfo>
+            </div>
           )}
         </div>
         <dl className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-3">
           <div>
-            <dt className="text-xs text-sf-text-muted">{t('overview.twr')}</dt>
+            <dt className="flex items-center gap-1.5 text-xs text-sf-text-muted">
+              {t('overview.twr')}
+              <FigureInfo label={t('overview.twr')}>{t('overview.info.twr')}</FigureInfo>
+            </dt>
             <dd className="mt-0.5 text-lg font-semibold">
               {formatPercent(performance.twr_percent)}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-sf-text-muted">{t('overview.xirr')}</dt>
+            <dt className="flex items-center gap-1.5 text-xs text-sf-text-muted">
+              {t('overview.xirr')}
+              <FigureInfo label={t('overview.xirr')}>{t('overview.info.xirr')}</FigureInfo>
+            </dt>
             <dd className="mt-0.5 text-lg font-semibold">
               {formatPercent(performance.xirr_percent)}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-sf-text-muted">{t('overview.versusBenchmark')}</dt>
+            <dt className="flex items-center gap-1.5 text-xs text-sf-text-muted">
+              {t('overview.versusBenchmark')}
+              <FigureInfo label={t('overview.versusBenchmark')}>
+                {t('overview.info.benchmark')}
+              </FigureInfo>
+            </dt>
             <dd
               className={`mt-0.5 text-lg font-semibold ${
                 directionOf(gap) === 'up'
@@ -118,7 +136,10 @@ export function NetWorth({
             </li>
           )}
         </ul>
-        <p className="mt-2 text-xs text-sf-text-muted">{t('overview.indexed')}</p>
+        <div className="mt-2 flex items-start gap-2">
+          <p className="text-xs text-sf-text-muted">{t('overview.indexed')}</p>
+          <FigureInfo label={t('overview.chart')}>{t('overview.info.chart')}</FigureInfo>
+        </div>
       </div>
     </Card>
   )

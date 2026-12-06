@@ -43,10 +43,13 @@ pub async fn tick(state: &AppState) -> crate::error::ApiResult<()> {
             Err(error) => {
                 let code = error.code().to_owned();
                 tracing::warn!(%error, portfolio = id, "the daily digest failed");
-                // A blank brief is this portfolio's bad luck, not a reason to
-                // deny the others their brief; its own day mark keeps it from
-                // being paid for again. An unreadable reply stays transient.
-                if code == "ai_blank_brief" {
+                // A blank, truncated, or reasoning-only brief is this
+                // portfolio's bad luck, not a reason to deny the others their
+                // brief; its own day mark keeps it from being paid for again.
+                if matches!(
+                    code.as_str(),
+                    "ai_blank_brief" | "ai_reply_truncated" | "ai_reasoning_only"
+                ) {
                     settings::set(&state.pool, &skip_key(id), &day).await?;
                     continue;
                 }

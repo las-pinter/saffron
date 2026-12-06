@@ -40,8 +40,6 @@ pub use view::{BandView, CallView, ScoreView, TrackView};
 pub const PURPOSE: &str = "call";
 /// How many news items the fact sheet carries.
 const NEWS_ITEMS: i64 = 5;
-/// The answer length one call may take.
-const MAX_TOKENS: u32 = 500;
 /// How many calls a track record lists; calibration still reads every call.
 const TRACK_LIMIT: i64 = 200;
 /// How many months of history a change lookup may reach back.

@@ -7,6 +7,10 @@ import { Button } from '@/components/ui/button'
 import { api, type SettingsView } from '@/lib/api'
 import { formatMoney } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
+import { ReplyBudgetField } from './ReplyBudgetField'
+import { invalidBudget } from './aiBudgets'
+import { invalidSearchPrice } from './aiSearch'
+import { SearchFields } from './SearchFields'
 import { useAiStatus } from './useAiStatus'
 
 /** The model provider and the monthly budget. */
@@ -25,8 +29,19 @@ export function AiSection() {
   const [opencodeBase, setOpencodeBase] = useState('')
   const [opencodeModel, setOpencodeModel] = useState('')
   const [opencodeKey, setOpencodeKey] = useState('')
+  const [exaKey, setExaKey] = useState('')
+  const [exaBase, setExaBase] = useState('')
+  const [scheduledSearch, setScheduledSearch] = useState(false)
+  const [searchPrice, setSearchPrice] = useState('')
+  const [searchPriceInvalid, setSearchPriceInvalid] = useState(false)
   const [cap, setCap] = useState('')
   const [prices, setPrices] = useState('')
+  const [budgetDigest, setBudgetDigest] = useState('')
+  const [budgetCall, setBudgetCall] = useState('')
+  const [budgetNews, setBudgetNews] = useState('')
+  const [budgetAsk, setBudgetAsk] = useState('')
+  const [budgetDiscovery, setBudgetDiscovery] = useState('')
+  const [budgetErrors, setBudgetErrors] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState(false)
@@ -47,8 +62,16 @@ export function AiSection() {
         setOpenaiModel(loadedSettings.ai.openai_model)
         setOpencodeBase(loadedSettings.ai.opencode_base)
         setOpencodeModel(loadedSettings.ai.opencode_model)
+        setExaBase(loadedSettings.ai.exa_base)
+        setScheduledSearch(loadedSettings.ai.scheduled_search)
+        setSearchPrice(loadedSettings.ai.search_price_eur)
         setCap(loadedSettings.ai.cap_eur)
         setPrices(loadedSettings.ai.prices)
+        setBudgetDigest(loadedSettings.ai.reply_budget_digest)
+        setBudgetCall(loadedSettings.ai.reply_budget_call)
+        setBudgetNews(loadedSettings.ai.reply_budget_news)
+        setBudgetAsk(loadedSettings.ai.reply_budget_ask)
+        setBudgetDiscovery(loadedSettings.ai.reply_budget_discovery)
       })
       .catch((failure: unknown) => {
         if (live) setError(messageOf(failure))
@@ -64,13 +87,14 @@ export function AiSection() {
     setNotice(false)
   }
 
-  async function removeKey(which: 'anthropic' | 'openai' | 'opencode') {
+  async function removeKey(which: 'anthropic' | 'openai' | 'opencode' | 'exa') {
     reset()
     try {
       const body = {
         anthropic: { ai_anthropic_key: '' },
         openai: { ai_openai_key: '' },
         opencode: { ai_opencode_key: '' },
+        exa: { ai_exa_key: '' },
       }[which]
       const updated = await api.patch<SettingsView>('/settings', body)
       setSettings(updated)
@@ -80,6 +104,7 @@ export function AiSection() {
       setAnthropicKey('')
       setOpenaiKey('')
       setOpencodeKey('')
+      setExaKey('')
       setNotice(true)
     } catch (failure) {
       setError(messageOf(failure))
@@ -90,9 +115,28 @@ export function AiSection() {
 
   async function save(event: FormEvent) {
     event.preventDefault()
+    if (settings === null) return
+    const budgets: Array<[string, string]> = [
+      ['digest', budgetDigest],
+      ['call', budgetCall],
+      ['news', budgetNews],
+      ['ask', budgetAsk],
+      ['discovery', budgetDiscovery],
+    ]
+    const errors: Record<string, boolean> = {}
+    for (const [name, value] of budgets) {
+      if (invalidBudget(value, settings.ai.reply_budget_max)) errors[name] = true
+    }
+    setBudgetErrors(errors)
+    const badPrice = invalidSearchPrice(searchPrice, settings.ai.search_price_max)
+    setSearchPriceInvalid(badPrice)
+    if (Object.keys(errors).length > 0 || badPrice) {
+      setNotice(false)
+      return
+    }
     reset()
     try {
-      const body: Record<string, string> = {
+      const body: Record<string, string | boolean> = {
         ai_provider: provider,
         ai_anthropic_model: anthropicModel,
         ai_anthropic_base: anthropicBase,
@@ -100,12 +144,21 @@ export function AiSection() {
         ai_openai_model: openaiModel,
         ai_opencode_base: opencodeBase,
         ai_opencode_model: opencodeModel,
+        ai_exa_base: exaBase,
+        ai_scheduled_search: scheduledSearch,
+        ai_search_price_eur: searchPrice,
         ai_cap_eur: cap,
         ai_prices: prices,
+        ai_reply_budget_digest: budgetDigest,
+        ai_reply_budget_call: budgetCall,
+        ai_reply_budget_news: budgetNews,
+        ai_reply_budget_ask: budgetAsk,
+        ai_reply_budget_discovery: budgetDiscovery,
       }
       if (anthropicKey !== '') body.ai_anthropic_key = anthropicKey
       if (openaiKey !== '') body.ai_openai_key = openaiKey
       if (opencodeKey !== '') body.ai_opencode_key = opencodeKey
+      if (exaKey !== '') body.ai_exa_key = exaKey
       const updated = await api.patch<SettingsView>('/settings', body)
       setSettings(updated)
       setProvider(updated.ai.provider)
@@ -115,19 +168,36 @@ export function AiSection() {
       setOpenaiModel(updated.ai.openai_model)
       setOpencodeBase(updated.ai.opencode_base)
       setOpencodeModel(updated.ai.opencode_model)
+      setExaBase(updated.ai.exa_base)
+      setScheduledSearch(updated.ai.scheduled_search)
+      setSearchPrice(updated.ai.search_price_eur)
       setCap(updated.ai.cap_eur)
       setPrices(updated.ai.prices)
+      setBudgetDigest(updated.ai.reply_budget_digest)
+      setBudgetCall(updated.ai.reply_budget_call)
+      setBudgetNews(updated.ai.reply_budget_news)
+      setBudgetAsk(updated.ai.reply_budget_ask)
+      setBudgetDiscovery(updated.ai.reply_budget_discovery)
       // The stored endpoint may now be usable (or not), so the shared status is
       // read again rather than patched from the settings reply.
       await refresh()
       setAnthropicKey('')
       setOpenaiKey('')
       setOpencodeKey('')
+      setExaKey('')
       setNotice(true)
     } catch (failure) {
       setError(messageOf(failure))
     } finally {
       setBusy(false)
+    }
+  }
+
+  /** Sets one budget and clears the error the last save put on it. */
+  function changeBudget(name: string, set: (value: string) => void) {
+    return (value: string) => {
+      set(value)
+      setBudgetErrors((errors) => ({ ...errors, [name]: false }))
     }
   }
 
@@ -295,6 +365,77 @@ export function AiSection() {
                 disabled={busy}
                 autoComplete="off"
                 onChange={(event) => setCap(event.target.value)}
+              />
+              <fieldset className="sm:col-span-2">
+                <legend className="text-sm font-medium text-sf-text-secondary">
+                  {t('settings.ai.budgets')}
+                </legend>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <ReplyBudgetField
+                    label={t('settings.ai.budgetDigest')}
+                    value={budgetDigest}
+                    fallback={settings.ai.reply_budget_defaults.digest}
+                    max={settings.ai.reply_budget_max}
+                    invalid={budgetErrors.digest === true}
+                    disabled={busy}
+                    onChange={changeBudget('digest', setBudgetDigest)}
+                  />
+                  <ReplyBudgetField
+                    label={t('settings.ai.budgetCall')}
+                    value={budgetCall}
+                    fallback={settings.ai.reply_budget_defaults.call}
+                    max={settings.ai.reply_budget_max}
+                    invalid={budgetErrors.call === true}
+                    disabled={busy}
+                    onChange={changeBudget('call', setBudgetCall)}
+                  />
+                  <ReplyBudgetField
+                    label={t('settings.ai.budgetNews')}
+                    value={budgetNews}
+                    fallback={settings.ai.reply_budget_defaults.news}
+                    max={settings.ai.reply_budget_max}
+                    invalid={budgetErrors.news === true}
+                    disabled={busy}
+                    onChange={changeBudget('news', setBudgetNews)}
+                  />
+                  <ReplyBudgetField
+                    label={t('settings.ai.budgetAsk')}
+                    value={budgetAsk}
+                    fallback={settings.ai.reply_budget_defaults.ask}
+                    max={settings.ai.reply_budget_max}
+                    invalid={budgetErrors.ask === true}
+                    disabled={busy}
+                    onChange={changeBudget('ask', setBudgetAsk)}
+                  />
+                  <ReplyBudgetField
+                    label={t('settings.ai.budgetDiscovery')}
+                    value={budgetDiscovery}
+                    fallback={settings.ai.reply_budget_defaults.discovery}
+                    max={settings.ai.reply_budget_max}
+                    invalid={budgetErrors.discovery === true}
+                    disabled={busy}
+                    onChange={changeBudget('discovery', setBudgetDiscovery)}
+                  />
+                </div>
+              </fieldset>
+              <SearchFields
+                busy={busy}
+                keySet={settings.ai.exa_key_set}
+                typedKey={exaKey}
+                base={exaBase}
+                price={searchPrice}
+                priceDefault={settings.ai.search_price_default}
+                priceMax={settings.ai.search_price_max}
+                priceInvalid={searchPriceInvalid}
+                scheduled={scheduledSearch}
+                onKey={setExaKey}
+                onBase={setExaBase}
+                onPrice={(value) => {
+                  setSearchPrice(value)
+                  setSearchPriceInvalid(false)
+                }}
+                onScheduled={setScheduledSearch}
+                onRemoveKey={() => removeKey('exa')}
               />
             </div>
             <div>

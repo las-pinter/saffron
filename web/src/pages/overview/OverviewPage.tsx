@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/auth/context'
 import { Card } from '@/components/Card'
+import { FigureInfo } from '@/components/FigureInfo'
 import { ErrorText, NoticeText } from '@/components/Feedback'
 import { Button } from '@/components/ui/button'
 import type { Portfolio } from '@/lib/book'
@@ -57,7 +58,15 @@ function Allocation({ performance }: { performance: Performance }) {
     .join(', ')
 
   return (
-    <Card title={t('overview.allocation.title')} description={t('overview.allocation.description')}>
+    <Card
+      title={t('overview.allocation.title')}
+      description={t('overview.allocation.description')}
+      info={
+        <FigureInfo label={t('overview.allocation.title')}>
+          {t('overview.info.allocation')}
+        </FigureInfo>
+      }
+    >
       {shares.length === 0 ? (
         <p className="text-sm text-sf-text-muted">{t('overview.allocation.empty')}</p>
       ) : (
@@ -68,7 +77,10 @@ function Allocation({ performance }: { performance: Performance }) {
         </ul>
       )}
       {regions === '' ? null : (
-        <p className="mt-4 text-sm text-sf-text-secondary">{t('overview.regions', { regions })}</p>
+        <div className="mt-4 flex items-start gap-2">
+          <p className="text-sm text-sf-text-secondary">{t('overview.regions', { regions })}</p>
+          <FigureInfo label={t('overview.regionsName')}>{t('overview.info.regions')}</FigureInfo>
+        </div>
       )}
     </Card>
   )
@@ -85,19 +97,24 @@ function Gaps({ performance, positions }: { performance: Performance; positions:
     ...new Set([...performance.unpriced_currencies, ...positions.unpriced_currencies]),
   ]
 
+  if (instruments.size === 0 && currencies.length === 0) return null
+
   return (
-    <>
-      {instruments.size === 0 ? null : (
-        <p className="text-sm text-sf-text-muted">
-          {t('overview.unpriced', { count: instruments.size })}
-        </p>
-      )}
-      {currencies.length === 0 ? null : (
-        <p className="text-sm text-sf-text-muted">
-          {t('overview.unpricedCurrencies', { currencies: currencies.join(', ') })}
-        </p>
-      )}
-    </>
+    <div className="flex items-start gap-2">
+      <div className="space-y-1">
+        {instruments.size === 0 ? null : (
+          <p className="text-sm text-sf-text-muted">
+            {t('overview.unpriced', { count: instruments.size })}
+          </p>
+        )}
+        {currencies.length === 0 ? null : (
+          <p className="text-sm text-sf-text-muted">
+            {t('overview.unpricedCurrencies', { currencies: currencies.join(', ') })}
+          </p>
+        )}
+      </div>
+      <FigureInfo label={t('overview.unpricedName')}>{t('overview.info.unpriced')}</FigureInfo>
+    </div>
   )
 }
 

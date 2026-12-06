@@ -153,6 +153,95 @@ async fn record(
     .await;
 }
 
+/// The provider name one web search is logged under.
+const SEARCH_PROVIDER: &str = "exa";
+/// The model name one web search is logged under.
+const SEARCH_MODEL: &str = "search";
+/// The purpose one web search is logged under.
+pub const SEARCH_PURPOSE: &str = "search";
+
+/// Checks the month's budget for one more search and answers the price it
+/// costs and the gate it holds. The caller keeps the gate across the search and
+/// its log, as a provider call does, so two searches cannot both pass the cap
+/// and then both spend. A spent budget is logged as a refusal and refused with
+/// the code a provider call uses.
+pub async fn check_search_cap(
+    state: &AppState,
+    user_id: Option<i64>,
+) -> ApiResult<(Decimal, tokio::sync::MutexGuard<'_, ()>)> {
+    let price = crate::search::settings::price(state).await?;
+    let budget = cap(state).await?;
+    // The gate makes the check one step against the other AI calls.
+    let gate = state.ai_calls.lock().await;
+    let now = state.clock.now();
+    let already = spent(state, now).await?;
+    if already + price > budget {
+        let at = time::to_text(now);
+        log(
+            state,
+            Entry {
+                at: &at,
+                user_id,
+                provider: SEARCH_PROVIDER,
+                model: SEARCH_MODEL,
+                purpose: SEARCH_PURPOSE,
+                input_tokens: 0,
+                output_tokens: 0,
+                cost_eur: Decimal::ZERO,
+                duration_ms: 0,
+                status: Status::Refused,
+                error_code: Some("ai_cap_reached"),
+                price_known: true,
+            },
+        )
+        .await;
+        return Err(ApiError::new(
+            StatusCode::PAYMENT_REQUIRED,
+            "ai_cap_reached",
+            format!("the monthly AI budget is spent ({already:.2} of {budget:.2} EUR)"),
+        ));
+    }
+    Ok((price, gate))
+}
+
+/// Records one finished search: its price when it answered, nothing when it
+/// failed.
+pub async fn log_search(
+    state: &AppState,
+    user_id: Option<i64>,
+    price: Decimal,
+    duration_ms: u64,
+    error_code: Option<&'static str>,
+) {
+    let at = time::to_text(state.clock.now());
+    log(
+        state,
+        Entry {
+            at: &at,
+            user_id,
+            provider: SEARCH_PROVIDER,
+            model: SEARCH_MODEL,
+            purpose: SEARCH_PURPOSE,
+            input_tokens: 0,
+            output_tokens: 0,
+            cost_eur: if error_code.is_some() {
+                Decimal::ZERO
+            } else {
+                price
+            },
+            duration_ms,
+            status: if error_code.is_some() {
+                Status::Error
+            } else {
+                Status::Ok
+            },
+            error_code,
+            price_known: true,
+        },
+    )
+    .await;
+}
+
 /// What a call cost: its tokens at the model's price, plus the fee of each
 /// provider-run search it ran.
 fn cost(
@@ -227,6 +316,8 @@ fn failure(error: &AiError) -> (&'static str, StatusCode) {
         AiError::Invalid(_) | AiError::Incomplete { .. } => {
             ("ai_invalid_reply", StatusCode::BAD_GATEWAY)
         }
+        AiError::Truncated { .. } => ("ai_reply_truncated", StatusCode::BAD_GATEWAY),
+        AiError::ReasoningOnly { .. } => ("ai_reasoning_only", StatusCode::BAD_GATEWAY),
         // The question asked for a search the chosen model cannot run; the ask
         // box names it for the owner rather than reporting a provider failure.
         AiError::SearchRefused(_) => ("search_unavailable", StatusCode::BAD_REQUEST),
@@ -238,5 +329,28 @@ fn failure(error: &AiError) -> (&'static str, StatusCode) {
 async fn log(state: &AppState, entry: Entry<'_>) {
     if let Err(error) = ai_calls::record(&state.pool, &entry).await {
         tracing::error!(%error, "the AI call log could not be written");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stopped_or_reasoning_only_reply_has_its_own_log_code() {
+        let truncated = failure(&AiError::Truncated {
+            max_tokens: 600,
+            usage: saffron_ai::Usage::default(),
+        });
+        let reasoning = failure(&AiError::ReasoningOnly {
+            usage: saffron_ai::Usage::default(),
+        });
+
+        assert_eq!(truncated.0, "ai_reply_truncated");
+        assert_eq!(reasoning.0, "ai_reasoning_only");
+        assert_eq!(
+            failure(&AiError::Invalid("the reply holds no text".to_owned())).0,
+            "ai_invalid_reply"
+        );
     }
 }

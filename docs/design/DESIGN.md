@@ -133,6 +133,10 @@ Rules:
 - Base currency EUR. Amounts use the Finnish/European format: `€84 210,40`
   (narrow space for thousands, comma for decimals). Format through `Intl`
   with the user's locale; do not hand-build strings.
+- Calendar days use `DD/MM/YYYY` (for example `04/12/2026`), formatted through
+  `Intl` with the `en-GB` day format; times stay in the user's locale. A native
+  date input keeps the browser's own day order, so a form shows the chosen day
+  in `DD/MM/YYYY` beneath it.
 - Percentages: `+1,22 %`. Percentage-point differences: `−1,3 pp`.
 - Every price and every computed figure shown with an AI opinion carries an
   "as of" time (e.g. "prices as of 17:35 EET", "NAV 23 Nov" for funds).

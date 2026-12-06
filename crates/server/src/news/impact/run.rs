@@ -15,15 +15,10 @@ use saffron_db::{
     time,
 };
 
-use crate::{
-    ai::{Call, complete},
-    alerts::COOLDOWN_HOURS,
-    error::ApiResult,
-    state::AppState,
-};
+use crate::{alerts::COOLDOWN_HOURS, error::ApiResult, state::AppState};
 
 use super::{
-    MAX_TOKENS, PURPOSE,
+    PURPOSE,
     alert::{alert_for, stored_alert},
     parse,
 };
@@ -77,21 +72,37 @@ pub(super) async fn read_item(
             &portfolio.base_currency,
         ))],
         tools: Vec::new(),
-        max_tokens: MAX_TOKENS,
+        max_tokens: crate::ai::reply_budget(state, crate::ai::Job::News).await?,
         web_search: false,
     };
-    let reply = match complete(
+    let reply = match crate::ai::converse(
         state,
-        Call {
+        crate::ai::Loop {
             user_id: context.user_id,
             purpose: PURPOSE,
-            request,
+            system: request.system.clone().unwrap_or_default(),
+            session: request.session.clone(),
+            messages: request.messages,
+            tools: if crate::ai::scheduled_search(state).await? {
+                crate::ai::search_tools()
+            } else {
+                Vec::new()
+            },
+            max_tokens: request.max_tokens,
+            searches: 1,
+            rounds: 1,
         },
     )
     .await
     {
         Ok(reply) => reply,
         Err(error) if stops_run(error.code()) => {
+            // A stopped reply is the item's failure to count: a stubborn item
+            // is skipped after its attempts instead of blocking the batch for
+            // good. A provider-wide failure is not the item's fault.
+            if matches!(error.code(), "ai_reply_truncated" | "ai_reasoning_only") {
+                note_failed(state, item.id, portfolio.id).await?;
+            }
             tracing::warn!(%error, "news impact run stopped");
             return Ok(Step {
                 analyzed: false,
@@ -153,6 +164,8 @@ fn stops_run(code: &str) -> bool {
             | "ai_rate_limited"
             | "ai_unavailable"
             | "ai_refused"
+            | "ai_reply_truncated"
+            | "ai_reasoning_only"
     )
 }
 
@@ -167,4 +180,16 @@ async fn note_failed(state: &AppState, news_id: i64, portfolio_id: i64) -> ApiRe
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stops_run;
+
+    #[test]
+    fn a_stopped_reply_stops_the_batch() {
+        assert!(stops_run("ai_reply_truncated"));
+        assert!(stops_run("ai_reasoning_only"));
+        assert!(!stops_run("ai_invalid_reply"));
+    }
 }

@@ -196,3 +196,11 @@ export function holdingValue(holding: Holding, instrument: Instrument | undefine
   const value = Number(holding.quantity) * Number(price)
   return Number.isFinite(value) ? value : null
 }
+
+/** A transaction's trade value when no cash amount is stored: units x price. */
+export function transactionAmount(row: Transaction): string | null {
+  if (row.amount !== null) return row.amount
+  if (row.quantity === null || row.price === null) return null
+  const value = Number(row.quantity) * Number(row.price)
+  return Number.isFinite(value) ? String(value) : null
+}

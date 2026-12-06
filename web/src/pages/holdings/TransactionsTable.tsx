@@ -6,6 +6,7 @@ import {
   formatMoney,
   formatQuantity,
   isAccountClosed,
+  transactionAmount,
   type Account,
   type Instrument,
   type Transaction,
@@ -85,6 +86,7 @@ export function TransactionsTable({ rows, accounts, book }: TransactionsTablePro
         <tbody>
           {rows.map((row) => {
             const accountClosed = book ? isAccountClosed(accounts, row.account_id) : false
+            const amount = transactionAmount(row)
             return (
               <tr
                 key={row.id}
@@ -117,7 +119,7 @@ export function TransactionsTable({ rows, accounts, book }: TransactionsTablePro
                       : 'py-2 text-right whitespace-nowrap'
                   }
                 >
-                  {row.amount === null ? '—' : formatMoney(row.amount, row.currency)}
+                  {amount === null ? '—' : formatMoney(amount, row.currency)}
                 </td>
                 {book ? (
                   <>

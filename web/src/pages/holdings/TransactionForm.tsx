@@ -18,7 +18,7 @@ import {
   type TransactionKind,
 } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
-import { todayIso } from '@/lib/format'
+import { formatDate, todayIso } from '@/lib/format'
 import { InstrumentPicker, type PickedInstrument } from './InstrumentPicker'
 
 /** Seeds a new row from the surface that opened the form. */
@@ -93,15 +93,23 @@ export function TransactionForm({
   const account = accounts.find((row) => row.id === accountId)
   const effectiveCurrency = currency.trim() === '' ? (account?.currency ?? '') : currency
   const anotherCurrency = account !== undefined && effectiveCurrency !== account.currency
+  const movingAccount = initial !== null && accountId !== initial.account_id
+  // A moved row keeps its currency; the new account needs its rate to value it.
+  const fxNeeded = movingAccount && anotherCurrency
 
   function changeAccount(id: number) {
-    setAccountId(id)
     const next = accounts.find((row) => row.id === id)
-    if (next && (currency.trim() === '' || currency.trim() === account?.currency)) {
+    setAccountId(id)
+    // A stored row keeps its own currency; only a new row adopts the account's.
+    if (
+      initial === null &&
+      next &&
+      (currency.trim() === '' || currency.trim() === account?.currency)
+    ) {
       setCurrency(next.currency)
     }
-    // A rate belongs to one currency pair; another account means another pair.
-    setFxRate('')
+    // A rate belongs to one currency pair; keep it while that pair is unchanged.
+    if (next?.currency !== account?.currency) setFxRate('')
   }
 
   async function submit(event: FormEvent) {
@@ -113,6 +121,10 @@ export function TransactionForm({
     }
     if (kindNeedsInstrument(kind) && instrument === null) {
       setError(t('holdings.transactions.instrumentNeeded'))
+      return
+    }
+    if (fxNeeded && fxRate.trim() === '') {
+      setError(t('holdings.transactions.fxRateNeeded'))
       return
     }
     const body: Record<string, string | number> = {
@@ -159,8 +171,6 @@ export function TransactionForm({
           label={t('holdings.transactions.account')}
           name="account_id"
           value={accountId}
-          // Moving a stored row to another account would reinterpret its amounts.
-          disabled={initial !== null}
           onChange={(event) => changeAccount(Number(event.target.value))}
         >
           {accounts.map((row) => (
@@ -186,6 +196,7 @@ export function TransactionForm({
           name="date"
           type="date"
           required
+          hint={formatDate(date)}
           value={date}
           onChange={(event) => setDate(event.target.value)}
         />

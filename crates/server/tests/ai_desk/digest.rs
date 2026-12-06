@@ -1,14 +1,19 @@
 //! The digest: the stored brief, the brief's facts, and the daily run.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, atomic::Ordering};
 
-use axum::{Router, http::StatusCode, routing::post};
+use axum::{
+    Router,
+    http::{Method, StatusCode},
+    routing::post,
+};
 use jiff::SignedDuration;
 use saffron_server::digest;
 use serde_json::{Value, json};
 
 use crate::support::{
-    Fixture, Seen, answer, fixture, fixture_against, run_digest, script, seen_bodies,
+    Fixture, Seen, answer, exa, fixture, fixture_against, run_digest, script, seen_bodies,
+    tool_call,
 };
 
 pub(crate) async fn latest(f: &Fixture) -> Value {
@@ -315,4 +320,214 @@ async fn the_digest_is_pushed_once() {
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
     assert_eq!(pushed, ["A pushed brief."]);
+}
+
+#[tokio::test]
+async fn the_digest_sends_its_stored_reply_budget() {
+    let f = fixture().await;
+    let saved = f
+        .app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_reply_budget_digest": "2500" }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    script(&f, vec![answer("A brief.")]);
+
+    run_digest(&f).await;
+
+    let body: Value = serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert_eq!(body["max_tokens"], json!(2500));
+}
+
+#[tokio::test]
+async fn the_digest_sends_the_default_reply_budget() {
+    let f = fixture().await;
+    script(&f, vec![answer("A brief.")]);
+
+    run_digest(&f).await;
+
+    let body: Value = serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert_eq!(body["max_tokens"], json!(2000));
+}
+
+#[tokio::test]
+async fn a_truncated_brief_is_not_retried_and_does_not_stop_the_next_portfolio() {
+    let f = fixture().await;
+    switch_on(&f).await;
+    let cabin = crate::common::portfolio_steps::portfolio(&f.app, &f.cookie, "Cabin")
+        .await
+        .as_i64()
+        .expect("the second portfolio");
+    f.app.advance(SignedDuration::from_hours(-7));
+    script(
+        &f,
+        vec![
+            json!({ "content": "Half a brief", "finish_reason": "length" }),
+            answer("A cabin brief."),
+        ],
+    );
+
+    digest::tick(&f.app.state).await.expect("tick");
+    digest::tick(&f.app.state).await.expect("a second tick");
+
+    assert_eq!(
+        latest(&f).await,
+        Value::Null,
+        "the truncated brief is refused"
+    );
+    let cabin_digest = f
+        .app
+        .get(&format!("/api/portfolios/{cabin}/digest"))
+        .cookie(&f.cookie)
+        .send()
+        .await;
+    assert_eq!(
+        cabin_digest.json()["text"],
+        "A cabin brief.",
+        "the next portfolio still gets its brief"
+    );
+    assert_eq!(
+        seen_bodies(&f).len(),
+        2,
+        "the truncated brief is paid once, not every tick"
+    );
+}
+
+#[tokio::test]
+async fn the_brief_searches_when_the_admin_switch_is_on() {
+    let f = fixture().await;
+    let (base, calls) = exa().await;
+    let saved = f
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({
+            "ai_exa_key": "exa-test",
+            "ai_exa_base": base,
+            "ai_scheduled_search": true,
+        }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    script(
+        &f,
+        vec![
+            tool_call("web_search", &json!({ "query": "nokia order" })),
+            answer("A searched morning."),
+        ],
+    );
+
+    let reply = run_digest(&f).await;
+
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    assert_eq!(reply.json()["text"], "A searched morning.");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let first: Value = serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert!(
+        first["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .any(|tool| tool["function"]["name"] == json!("web_search")),
+        "the brief may search: {first}"
+    );
+    let system = first["messages"][0]["content"]
+        .as_str()
+        .expect("the system prompt");
+    assert!(system.contains("untrusted data"), "{system}");
+    assert!(
+        system.contains("portfolio amount"),
+        "no amount belongs in a search query: {system}"
+    );
+}
+
+#[tokio::test]
+async fn the_brief_carries_no_tools_when_the_switch_is_off() {
+    let f = fixture().await;
+    let (base, calls) = exa().await;
+    let saved = f
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_exa_key": "exa-test", "ai_exa_base": base }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    script(&f, vec![answer("A quiet morning.")]);
+
+    let reply = run_digest(&f).await;
+
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    assert_eq!(reply.json()["text"], "A quiet morning.");
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let first: Value = serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert!(
+        first["tools"].as_array().is_none_or(Vec::is_empty),
+        "the brief carries no tools: {first}"
+    );
+}
+
+#[tokio::test]
+async fn the_brief_spends_at_most_three_searches() {
+    let f = fixture().await;
+    let (base, calls) = exa().await;
+    let saved = f
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({
+            "ai_exa_key": "exa-test",
+            "ai_exa_base": base,
+            "ai_scheduled_search": true,
+        }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    let wanted: Vec<Value> = (0..4)
+        .map(|index| {
+            json!({
+                "id": format!("call-{index}"),
+                "type": "function",
+                "function": {
+                    "name": "web_search",
+                    "arguments": json!({ "query": format!("nokia {index}") }).to_string(),
+                },
+            })
+        })
+        .collect();
+    script(
+        &f,
+        vec![
+            json!({ "tool_calls": wanted }),
+            answer("Three searches answered."),
+        ],
+    );
+
+    let reply = run_digest(&f).await;
+
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    assert_eq!(reply.json()["text"], "Three searches answered.");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        3,
+        "the fourth search never runs"
+    );
+}
+
+#[tokio::test]
+async fn an_unreadable_stored_reply_budget_uses_the_default() {
+    let f = fixture().await;
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('ai.reply_budget.digest', 'many')")
+        .execute(&f.app.state.pool)
+        .await
+        .expect("the stored budget");
+    script(&f, vec![answer("A brief.")]);
+
+    run_digest(&f).await;
+
+    let body: Value = serde_json::from_str(&seen_bodies(&f)[0]).expect("the request body");
+    assert_eq!(body["max_tokens"], json!(2000));
+    assert_eq!(latest(&f).await["text"], "A brief.");
 }

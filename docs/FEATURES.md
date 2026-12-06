@@ -10,6 +10,7 @@ HTTPS address, send that address in both the URL and the `Origin` header
 instead. Reads need no origin, and the MCP endpoint authenticates with its
 bearer token alone.
 
+- [Overview](#overview)
 - [Prices and exchange rates](#prices-and-exchange-rates)
 - [Alerts](#alerts)
 - [Alert pushes through ntfy](#alert-pushes-through-ntfy)
@@ -23,6 +24,18 @@ bearer token alone.
 - [MCP for AI agents](#mcp-for-ai-agents)
 - [AI provider](#ai-provider)
 - [Setting up without the browser](#setting-up-without-the-browser)
+
+## Overview
+
+The overview shows the portfolio's net worth, today's change, its TWR and XIRR
+over the chosen range, the gap to the benchmark, the indexed chart, the holdings
+table, and the allocation against your targets. Every figure carries an info
+button with a plain-language explanation of what it is and how it is computed;
+the text is static, needs no AI call, and closes on Escape or an outside click.
+
+The range picker (YTD, 1M, 3M, 1Y, all) sets the window for TWR, XIRR, the
+benchmark gap, and the chart; today's change always compares the latest close
+with the previous one.
 
 ## Prices and exchange rates
 
@@ -253,15 +266,27 @@ curl -X PATCH http://localhost:8640/api/settings \
 
 ## AI web search
 
-Off by default. An administrator picks a provider that offers search (Anthropic;
-an OpenAI-compatible endpoint or OpenCode Go has none), each user switches it on
-under
-Settings, and every question in the ask box opts in once more. The pages an
-answer used are listed with it as links, and one search adds EUR 0.01 to the
-call log beside its tokens, inside the monthly cap. The scheduled digest never
-searches. A model that refuses the search tool answers 400
-`search_unavailable`, so a newer model or an alias on a proxy needs no setting
-change.
+Off by default. Search comes from one of two places: a provider with its own
+search (Anthropic; OpenAI-compatible endpoints and OpenCode Go have none), or
+Exa, which works with every provider. An administrator stores the Exa key under
+Settings and may point the endpoint at a proxy; the key is sealed at rest and
+never read back.
+
+In the ask box, each user switches search on under Settings and every question
+opts in once more. The daily brief and the news reading run without a signed-in
+user, so an administrator switch, "Let the scheduled AI jobs search the web",
+decides whether they may search. A question spends at most three searches, a
+brief at most three, and a news item at most one.
+
+The pages an answer used are listed with it as links. Every search is one `exa`
+row in the call log, costed at the stored price per search (default EUR 0.005,
+at most EUR 1) inside the monthly cap; a failed search costs nothing. The
+provider's own search keeps its own fee.
+
+The search tool belongs to the AI features: an MCP token lists the read tools
+alone and never `web_search`. Fetched page text is untrusted data and is
+defused like the stored news; a model that cannot call tools simply never
+searches.
 
 ## MCP for AI agents
 
@@ -317,6 +342,18 @@ the monthly cap is spent, every AI call is refused with `ai_cap_reached`
 until the next month or a higher cap. A user may turn on privacy mode
 (`PATCH /api/ai/privacy`), which keeps every EUR amount out of that user's
 AI prompts and leaves only weights.
+
+Each job has its own reply budget, in output tokens: the daily brief 2,000, an
+instrument call 1,200, a news reading 1,000, the ask box 2,000, and the
+discovery review 2,000. The matching field under Settings → AI assistant (or
+the `ai_reply_budget_*` settings) overrides it; an empty field uses the default,
+and a value outside 1 to 8,000 is refused as `invalid_reply_budget`. A reply
+that stops at its budget is refused with `ai_reply_truncated`, naming the
+budget, instead of being shown half-written; a model that answers with
+reasoning alone is refused with `ai_reasoning_only`. A truncated or
+reasoning-only brief is skipped for the day, so a deterministic failure never
+buys the same call every minute. Reasoning models usually need a larger budget
+than plain chat models, because their thinking counts against it.
 
 OpenCode Go is a third provider with its own model, key, and
 `ai_opencode_base` (default `https://opencode.ai/inference/go/openai/v1`). It

@@ -17,6 +17,8 @@ use crate::{
 use super as ai;
 
 /// The LLM provider configuration; keys are never returned.
+// A flat mirror of the settings form, one field per control.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiView {
     /// The chosen provider: `anthropic`, `openai`, or `opencode-go`.
@@ -39,10 +41,52 @@ pub struct AiView {
     pub opencode_model: String,
     /// Whether an `OpenCode` Go key is stored.
     pub opencode_key_set: bool,
+    /// Whether an Exa search key is stored.
+    pub exa_key_set: bool,
+    /// The Exa endpoint root.
+    pub exa_base: String,
+    /// Whether the scheduled AI jobs may search.
+    pub scheduled_search: bool,
+    /// The price of one search in EUR.
+    pub search_price_eur: String,
+    /// The built-in search price, shown as the form's hint.
+    pub search_price_default: String,
+    /// The largest search price the server accepts, in EUR.
+    pub search_price_max: String,
     /// The monthly budget in EUR.
     pub cap_eur: String,
     /// Price overrides as JSON.
     pub prices: String,
+    /// The stored reply budget of the daily brief; empty means the default.
+    pub reply_budget_digest: String,
+    /// The stored reply budget of an instrument call; empty means the default.
+    pub reply_budget_call: String,
+    /// The stored reply budget of one news reading; empty means the default.
+    pub reply_budget_news: String,
+    /// The stored reply budget of the ask box; empty means the default.
+    pub reply_budget_ask: String,
+    /// The stored reply budget of the discovery review; empty means the
+    /// default.
+    pub reply_budget_discovery: String,
+    /// The built-in reply budget of each job, shown as the form's hints.
+    pub reply_budget_defaults: ReplyBudgetDefaults,
+    /// The largest reply budget the server accepts, in tokens.
+    pub reply_budget_max: u32,
+}
+
+/// The built-in reply budget of each AI job, in tokens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplyBudgetDefaults {
+    /// The daily brief.
+    pub digest: u32,
+    /// One instrument's investment call.
+    pub call: u32,
+    /// One news item's impact reading.
+    pub news: u32,
+    /// A question in the ask box.
+    pub ask: u32,
+    /// The discovery review.
+    pub discovery: u32,
 }
 
 /// The AI settings as they stand.
@@ -63,8 +107,39 @@ pub(crate) async fn view(state: &AppState) -> ApiResult<AiView> {
         opencode_key_set: settings::get(&state.pool, ai::OPENCODE_KEY)
             .await?
             .is_some(),
+        exa_key_set: settings::get(&state.pool, crate::search::settings::EXA_KEY)
+            .await?
+            .is_some(),
+        exa_base: ai::text_or(
+            state,
+            crate::search::settings::EXA_BASE,
+            crate::search::LIVE_URL,
+        )
+        .await?,
+        scheduled_search: crate::search::settings::scheduled(state).await?,
+        search_price_eur: ai::text_or(
+            state,
+            crate::search::settings::SEARCH_PRICE_EUR,
+            &crate::search::settings::DEFAULT_SEARCH_PRICE.to_string(),
+        )
+        .await?,
+        search_price_default: crate::search::settings::DEFAULT_SEARCH_PRICE.to_string(),
+        search_price_max: crate::search::settings::MAX_SEARCH_PRICE.to_string(),
         cap_eur: ai::text_or(state, ai::CAP_EUR, ai::DEFAULT_CAP_EUR).await?,
         prices: ai::text_or(state, ai::PRICES, "").await?,
+        reply_budget_digest: ai::text_or(state, ai::REPLY_BUDGET_DIGEST, "").await?,
+        reply_budget_call: ai::text_or(state, ai::REPLY_BUDGET_CALL, "").await?,
+        reply_budget_news: ai::text_or(state, ai::REPLY_BUDGET_NEWS, "").await?,
+        reply_budget_ask: ai::text_or(state, ai::REPLY_BUDGET_ASK, "").await?,
+        reply_budget_discovery: ai::text_or(state, ai::REPLY_BUDGET_DISCOVERY, "").await?,
+        reply_budget_defaults: ReplyBudgetDefaults {
+            digest: ai::Job::Digest.default_tokens(),
+            call: ai::Job::Call.default_tokens(),
+            news: ai::Job::News.default_tokens(),
+            ask: ai::Job::Ask.default_tokens(),
+            discovery: ai::Job::Discovery.default_tokens(),
+        },
+        reply_budget_max: ai::MAX_REPLY_TOKENS,
     })
 }
 
@@ -94,6 +169,15 @@ pub(crate) struct Changes {
     pub opencode_key: KeyChange,
     pub cap: Option<Decimal>,
     pub prices: Option<String>,
+    pub reply_budget_digest: Option<String>,
+    pub reply_budget_call: Option<String>,
+    pub reply_budget_news: Option<String>,
+    pub reply_budget_ask: Option<String>,
+    pub reply_budget_discovery: Option<String>,
+    pub exa_key: KeyChange,
+    pub exa_base: Option<String>,
+    pub scheduled_search: Option<bool>,
+    pub search_price: Option<String>,
 }
 
 /// Checks every AI field of `patch`; nothing is stored here.
@@ -156,6 +240,47 @@ pub(crate) fn prepare(state: &AppState, patch: &SettingsPatch) -> ApiResult<Chan
             .as_deref()
             .map(|text| check_prices(text.trim()))
             .transpose()?,
+        reply_budget_digest: patch
+            .ai_reply_budget_digest
+            .as_deref()
+            .map(|text| check_reply_budget(text.trim()))
+            .transpose()?,
+        reply_budget_call: patch
+            .ai_reply_budget_call
+            .as_deref()
+            .map(|text| check_reply_budget(text.trim()))
+            .transpose()?,
+        reply_budget_news: patch
+            .ai_reply_budget_news
+            .as_deref()
+            .map(|text| check_reply_budget(text.trim()))
+            .transpose()?,
+        reply_budget_ask: patch
+            .ai_reply_budget_ask
+            .as_deref()
+            .map(|text| check_reply_budget(text.trim()))
+            .transpose()?,
+        reply_budget_discovery: patch
+            .ai_reply_budget_discovery
+            .as_deref()
+            .map(|text| check_reply_budget(text.trim()))
+            .transpose()?,
+        exa_key: seal_field(
+            state,
+            patch.ai_exa_key.as_deref(),
+            crate::search::settings::EXA_KEY_PURPOSE,
+        )?,
+        exa_base: patch
+            .ai_exa_base
+            .as_deref()
+            .map(|text| ai::endpoint::stored(text.trim()))
+            .transpose()?,
+        scheduled_search: patch.ai_scheduled_search,
+        search_price: patch
+            .ai_search_price_eur
+            .as_deref()
+            .map(|text| check_search_price(text.trim()))
+            .transpose()?,
     })
 }
 
@@ -188,10 +313,53 @@ pub(crate) async fn apply(state: &AppState, user_id: i64, changes: &Changes) -> 
     if let Some(prices) = &changes.prices {
         store(state, ai::PRICES, prices, user_id, "prices").await?;
     }
+    if let Some(on) = changes.scheduled_search {
+        let value = if on { "on" } else { "off" };
+        store(
+            state,
+            crate::search::settings::SCHEDULED_SEARCH,
+            value,
+            user_id,
+            "scheduled_search",
+        )
+        .await?;
+    }
+    if let Some(price) = &changes.search_price {
+        store(
+            state,
+            crate::search::settings::SEARCH_PRICE_EUR,
+            price,
+            user_id,
+            "search_price_eur",
+        )
+        .await?;
+    }
+    if let Some(base) = &changes.exa_base {
+        store(
+            state,
+            crate::search::settings::EXA_BASE,
+            base,
+            user_id,
+            "exa_base",
+        )
+        .await?;
+    }
+    for (key, value) in [
+        (ai::REPLY_BUDGET_DIGEST, &changes.reply_budget_digest),
+        (ai::REPLY_BUDGET_CALL, &changes.reply_budget_call),
+        (ai::REPLY_BUDGET_NEWS, &changes.reply_budget_news),
+        (ai::REPLY_BUDGET_ASK, &changes.reply_budget_ask),
+        (ai::REPLY_BUDGET_DISCOVERY, &changes.reply_budget_discovery),
+    ] {
+        if let Some(value) = value {
+            store(state, key, value, user_id, "reply_budget").await?;
+        }
+    }
     for (key, change) in [
         (ai::ANTHROPIC_KEY, &changes.anthropic_key),
         (ai::OPENAI_KEY, &changes.openai_key),
         (ai::OPENCODE_KEY, &changes.opencode_key),
+        (crate::search::settings::EXA_KEY, &changes.exa_key),
     ] {
         let set = match change {
             KeyChange::Keep => continue,
@@ -253,4 +421,41 @@ fn check_prices(text: &str) -> ApiResult<String> {
     saffron_ai::pricing::overrides(text)
         .map_err(|error| ApiError::bad_request("invalid_prices", error.to_string()))?;
     Ok(text.to_owned())
+}
+
+/// A reply budget: empty clears it to the default, otherwise a whole number of
+/// tokens in the accepted range.
+fn check_reply_budget(text: &str) -> ApiResult<String> {
+    if text.is_empty() {
+        return Ok(String::new());
+    }
+    let tokens = ai::parse_reply_budget(text).ok_or_else(|| {
+        ApiError::bad_request(
+            "invalid_reply_budget",
+            format!(
+                "a reply budget is a whole number of tokens from 1 to {}",
+                ai::MAX_REPLY_TOKENS
+            ),
+        )
+    })?;
+    Ok(tokens.to_string())
+}
+
+/// A search price: empty clears it to the default, otherwise an amount in EUR
+/// from zero to the accepted maximum.
+fn check_search_price(text: &str) -> ApiResult<String> {
+    if text.is_empty() {
+        return Ok(String::new());
+    }
+    crate::search::settings::parse_price(text)
+        .map(|price| price.to_string())
+        .ok_or_else(|| {
+            ApiError::bad_request(
+                "invalid_search_price",
+                format!(
+                    "the search price is an amount in EUR from 0 to {}",
+                    crate::search::settings::MAX_SEARCH_PRICE
+                ),
+            )
+        })
 }

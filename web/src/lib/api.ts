@@ -63,8 +63,27 @@ export interface SettingsView {
     opencode_base: string
     opencode_model: string
     opencode_key_set: boolean
+    exa_key_set: boolean
+    exa_base: string
+    scheduled_search: boolean
+    search_price_eur: string
+    search_price_default: string
+    search_price_max: string
     cap_eur: string
     prices: string
+    reply_budget_digest: string
+    reply_budget_call: string
+    reply_budget_news: string
+    reply_budget_ask: string
+    reply_budget_discovery: string
+    reply_budget_defaults: {
+      digest: number
+      call: number
+      news: number
+      ask: number
+      discovery: number
+    }
+    reply_budget_max: number
   }
 }
 
@@ -78,7 +97,7 @@ export interface AiStatus {
   privacy: boolean
   /** Whether this user allows the provider's web search in the ask box. */
   web_search: boolean
-  /** Whether the configured provider offers web search at all. */
+  /** Whether any search route exists: the provider's own tool or an Exa key. */
   web_search_available: boolean
   /** Why the stored endpoint cannot be used (`insecure_url`, `invalid_url`), or null. */
   endpoint_error: string | null

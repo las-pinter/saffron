@@ -42,6 +42,10 @@ pub async fn stored_secret(
         (crate::ai::ANTHROPIC_KEY, crate::ai::ANTHROPIC_KEY_PURPOSE),
         (crate::ai::OPENAI_KEY, crate::ai::OPENAI_KEY_PURPOSE),
         (crate::ai::OPENCODE_KEY, crate::ai::OPENCODE_KEY_PURPOSE),
+        (
+            crate::search::settings::EXA_KEY,
+            crate::search::settings::EXA_KEY_PURPOSE,
+        ),
     ] {
         if let Some(sealed) = saffron_db::settings::get(pool, key).await? {
             return Ok(Some((sealed, purpose.to_owned())));

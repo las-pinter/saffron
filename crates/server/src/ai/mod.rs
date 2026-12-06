@@ -5,11 +5,19 @@
 //! EUR cost, and the monthly cap refuses calls once it is spent. A user may
 //! switch privacy mode on, which keeps EUR amounts out of that user's prompts.
 
+mod agent;
+mod budget;
 mod call;
 pub mod endpoint;
 pub mod settings;
 
-pub use call::{Call, complete, note_unreadable};
+pub use agent::{Loop, closing_system, converse, run_tool, scheduled_search, search_tools};
+pub(crate) use budget::parse_reply_budget;
+pub use budget::{
+    Job, MAX_REPLY_TOKENS, REPLY_BUDGET_ASK, REPLY_BUDGET_CALL, REPLY_BUDGET_DIGEST,
+    REPLY_BUDGET_DISCOVERY, REPLY_BUDGET_NEWS, reply_budget,
+};
+pub use call::{Call, check_search_cap, complete, log_search, note_unreadable};
 pub use saffron_ai::prompt::HoldingLine;
 
 use std::{collections::BTreeMap, str::FromStr};
@@ -289,7 +297,7 @@ pub struct StatusView {
     pub privacy: bool,
     /// Whether the caller allows the provider's web search in the ask box.
     pub web_search: bool,
-    /// Whether the configured provider offers web search at all.
+    /// Whether any search route exists: the provider's own tool or an Exa key.
     pub web_search_available: bool,
     /// Why the stored endpoint cannot be used, when it cannot: `insecure_url`
     /// or `invalid_url`. Reported here rather than as a refusal, because the
@@ -329,7 +337,9 @@ pub async fn status(
         spent_eur: spent(&state, now).await?,
         privacy: privacy(&state, session.user.id).await?,
         web_search: web_search(&state, session.user.id).await?,
-        web_search_available: configured.as_ref().is_some_and(search_capable),
+        // The provider's own search, or Exa through the tool loop.
+        web_search_available: crate::search::settings::key(&state).await?.is_some()
+            || configured.as_ref().is_some_and(search_capable),
         endpoint_error,
     }))
 }
@@ -487,7 +497,11 @@ pub(crate) async fn text_or(state: &AppState, key: &str, fallback: &str) -> ApiR
 }
 
 /// The sealed key stored under `key`, opened.
-async fn open_key(state: &AppState, key: &str, purpose: &str) -> ApiResult<Option<String>> {
+pub(crate) async fn open_key(
+    state: &AppState,
+    key: &str,
+    purpose: &str,
+) -> ApiResult<Option<String>> {
     let Some(sealed) = stored::get(&state.pool, key).await? else {
         return Ok(None);
     };
