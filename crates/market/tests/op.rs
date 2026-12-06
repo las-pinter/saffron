@@ -15,14 +15,14 @@ async fn one_page_and_one_list_answer_the_funds() {
     let funds = op.funds().await.expect("the funds");
 
     assert_eq!(funds.len(), 2);
-    assert_eq!(funds[0].name, "OP-America");
+    assert_eq!(funds[0].name, "OP-Amerikka");
     assert_eq!(funds[0].isin, "FI4000088042");
     assert_eq!(
         funds[0].price,
         Decimal::from_str("319.96").expect("decimal")
     );
     assert_eq!(funds[0].date, date(2026, 12, 3));
-    assert_eq!(funds[1].name, "OP-Forest Owner");
+    assert_eq!(funds[1].name, "OP-Metsänomistaja");
     assert_eq!(funds[1].isin, "FI4000108436");
     assert_eq!(funds[1].date, date(2026, 9, 30));
     assert_eq!(market.requests(), 2, "one page and one list");

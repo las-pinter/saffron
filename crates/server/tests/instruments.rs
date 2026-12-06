@@ -1,9 +1,9 @@
-//! Instrument lookup and adding over HTTP, against a stand-in Yahoo that serves
-//! recorded responses.
+//! Instrument lookup and adding over HTTP, against a stand-in market that
+//! serves recorded responses.
 
 mod common;
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use common::{
     USER_PASSWORD,
     instrument_steps::{add, instrument_count, lookup, market},
@@ -67,6 +67,120 @@ async fn adding_the_op_fund_stores_it_in_euros() {
             }],
         })
     );
+}
+
+#[tokio::test]
+async fn an_unlisted_fund_isin_finds_the_op_fund() {
+    let market = market().await;
+
+    let reply = lookup(&market, "FI4000108436").await;
+
+    assert_eq!(
+        reply.json(),
+        json!({
+            "isin": "FI4000108436",
+            "results": [{
+                "provider": "op",
+                "symbol": "FI4000108436",
+                "name": "OP-Metsänomistaja",
+                "kind": "fund",
+                "exchange": null,
+                "instrument_id": null,
+            }],
+        })
+    );
+}
+
+#[tokio::test]
+async fn an_unlisted_fund_name_finds_the_op_fund() {
+    let market = market().await;
+
+    let results = lookup(&market, "metsänomistaja").await.json()["results"].clone();
+
+    assert_eq!(results.as_array().expect("results").len(), 1);
+    assert_eq!(results[0]["provider"], json!("op"));
+    assert_eq!(results[0]["symbol"], json!("FI4000108436"));
+}
+
+#[tokio::test]
+async fn the_op_switch_hides_the_op_funds() {
+    let market = market().await;
+
+    let saved = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({ "op_funds": false }))
+        .send()
+        .await;
+
+    assert_eq!(saved.status, StatusCode::OK);
+    let results = lookup(&market, "FI4000108436").await.json()["results"].clone();
+
+    assert_eq!(results, json!([]));
+}
+
+#[tokio::test]
+async fn a_failed_op_read_answers_no_hits() {
+    let market = market().await;
+    market.yahoo.serve_challenge_page();
+
+    let reply = lookup(&market, "FI4000108436").await;
+
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.json()["results"], json!([]));
+}
+
+#[tokio::test]
+async fn a_yahoo_hit_is_answered_without_asking_op() {
+    let market = market().await;
+    let before = market.yahoo.requests();
+
+    let results = lookup(&market, "nokia").await.json()["results"].clone();
+
+    assert_ne!(results.as_array().expect("results").len(), 0);
+    assert_eq!(market.yahoo.requests() - before, 1, "only the Yahoo search");
+}
+
+#[tokio::test]
+async fn a_second_lookup_reuses_the_cached_op_list() {
+    let market = market().await;
+    lookup(&market, "FI4000108436").await;
+    let after_first = market.yahoo.requests();
+
+    let results = lookup(&market, "metsänomistaja").await.json()["results"].clone();
+
+    assert_eq!(results[0]["symbol"], json!("FI4000108436"));
+    assert_eq!(
+        market.yahoo.requests() - after_first,
+        1,
+        "the second lookup reads no OP page"
+    );
+}
+
+#[tokio::test]
+async fn an_op_fund_is_found_when_yahoo_fails() {
+    let market = market().await;
+    market
+        .yahoo
+        .fail_yahoo_with(StatusCode::SERVICE_UNAVAILABLE);
+
+    let reply = lookup(&market, "FI4000108436").await;
+
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.json()["results"][0]["provider"], json!("op"));
+}
+
+#[tokio::test]
+async fn a_yahoo_failure_still_answers_when_op_finds_nothing() {
+    let market = market().await;
+    market
+        .yahoo
+        .fail_yahoo_with(StatusCode::SERVICE_UNAVAILABLE);
+
+    let reply = lookup(&market, "nothing-known").await;
+
+    assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]

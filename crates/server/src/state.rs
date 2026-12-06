@@ -44,6 +44,8 @@ pub struct AppState {
     pub sign_in_queue: Arc<Semaphore>,
     /// The market data providers.
     pub market: Arc<Providers>,
+    /// The OP fund list shared by lookups and the refresh.
+    pub op_list: Arc<crate::op::OpList>,
     /// The time zone of scheduled jobs such as the daily fund refresh.
     pub timezone: TimeZone,
     /// Where nightly backups are written; `None` turns backups off.
@@ -110,6 +112,7 @@ impl AppState {
             sign_in_gate: Arc::new(Mutex::new(())),
             sign_in_queue: Arc::new(Semaphore::new(MAX_QUEUED_SIGN_INS)),
             market: Arc::new(market),
+            op_list: Arc::new(crate::op::OpList::default()),
             timezone: TimeZone::get(DEFAULT_TIMEZONE).unwrap_or(TimeZone::UTC),
             backup_dir: None,
             key_file: None,

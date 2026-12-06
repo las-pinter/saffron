@@ -90,6 +90,8 @@ impl TestApp {
                 .expect("FT client"),
             ecb: saffron_market::ecb::Ecb::new(yahoo_url, std::time::Duration::ZERO)
                 .expect("ECB client"),
+            op: saffron_market::op::Op::new(yahoo_url, std::time::Duration::ZERO)
+                .expect("OP client"),
         };
         let state =
             AppState::new(pool, origin, clock, secrets, market).with_trusted_proxies(proxies);

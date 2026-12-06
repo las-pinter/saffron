@@ -12,7 +12,7 @@ use saffron_db::{
     instruments::{Instrument, NewInstrument, NewListing},
     is_unique_violation,
 };
-use saffron_market::{Listing, MarketError, yahoo};
+use saffron_market::{Listing, MarketError, op, yahoo};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -28,6 +28,8 @@ use crate::{
 pub const MAX_QUERY_CHARS: usize = 100;
 /// Longest provider symbol, in characters.
 pub const MAX_SYMBOL_CHARS: usize = 32;
+/// How many OP funds one lookup answers.
+pub const MAX_OP_HITS: usize = 8;
 
 /// Query of `GET /api/instruments/lookup`.
 #[derive(Debug, Deserialize)]
@@ -160,21 +162,28 @@ impl From<Instrument> for InstrumentView {
     }
 }
 
-/// `GET /api/instruments/lookup?q=`: listings matching an ISIN, a symbol, or a name.
+/// `GET /api/instruments/lookup?q=`: listings matching an ISIN, a symbol, or a
+/// name. Yahoo is asked first; when it answers nothing or fails and the OP
+/// switch is on, OP's public fund list is searched by ISIN or name. A Yahoo
+/// failure still answers its error when OP finds nothing.
 pub async fn lookup(
     State(state): State<AppState>,
     _: CurrentUser,
     QueryParam(query): QueryParam<LookupQuery>,
 ) -> ApiResult<Json<LookupView>> {
     let text = validate_query(&query.q)?;
-    let hits = match state.market.yahoo.search(text).await {
-        Ok(hits) => hits,
-        Err(MarketError::NotFound) => Vec::new(),
-        Err(error) => return Err(provider_failure(&error)),
-    };
+    let (hits, failure): (Vec<saffron_market::SearchHit>, Option<MarketError>) =
+        match state.market.yahoo.search(text).await {
+            Ok(hits) => (hits, None),
+            Err(MarketError::NotFound) => (Vec::new(), None),
+            Err(error) => {
+                tracing::warn!(%error, "the Yahoo lookup failed; asking OP");
+                (Vec::new(), Some(error))
+            }
+        };
     let symbols: Vec<&str> = hits.iter().map(|hit| hit.symbol.as_str()).collect();
     let known = instruments::known_symbols(&state.pool, yahoo::PROVIDER, &symbols).await?;
-    let results = hits
+    let mut results: Vec<LookupHit> = hits
         .into_iter()
         .map(|hit| LookupHit {
             instrument_id: known
@@ -188,10 +197,54 @@ pub async fn lookup(
             exchange: hit.exchange,
         })
         .collect();
+    // Yahoo first, then OP's public list when Yahoo found nothing.
+    if results.is_empty() && crate::settings::op_funds(&state).await? {
+        results = op_hits(&state, text).await?;
+    }
+    // An empty answer from a failed Yahoo still says the provider failed.
+    if results.is_empty()
+        && let Some(error) = failure
+    {
+        return Err(provider_failure(&error));
+    }
     Ok(Json(LookupView {
         isin: Isin::parse(text).map(|isin| isin.as_str().to_owned()),
         results,
     }))
+}
+
+/// The OP funds matching `text`: an ISIN exactly, or part of the name. A
+/// failed OP read answers no hits, so a lookup still answers when OP does not.
+async fn op_hits(state: &AppState, text: &str) -> ApiResult<Vec<LookupHit>> {
+    let Some(funds) = state.op_list.funds(state).await else {
+        return Ok(Vec::new());
+    };
+    let isin = Isin::parse(text);
+    let needle = text.to_lowercase();
+    let hits: Vec<&op::OpFund> = funds
+        .iter()
+        .filter(|fund| match &isin {
+            Some(isin) => fund.isin == isin.as_str(),
+            None => fund.name.to_lowercase().contains(&needle),
+        })
+        .take(MAX_OP_HITS)
+        .collect();
+    let symbols: Vec<&str> = hits.iter().map(|fund| fund.isin.as_str()).collect();
+    let known = instruments::known_symbols(&state.pool, op::PROVIDER, &symbols).await?;
+    Ok(hits
+        .into_iter()
+        .map(|fund| LookupHit {
+            instrument_id: known
+                .iter()
+                .find(|(symbol, _)| *symbol == fund.isin)
+                .map(|(_, id)| *id),
+            provider: op::PROVIDER.to_owned(),
+            kind: "fund".to_owned(),
+            symbol: fund.isin.clone(),
+            name: fund.name.clone(),
+            exchange: None,
+        })
+        .collect())
 }
 
 /// `POST /api/instruments`: adds the Yahoo listing `symbol`. Answers 201 with a new

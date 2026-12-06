@@ -161,6 +161,7 @@ impl MockMarket {
             yahoo: self.client()?,
             ft: self.ft_client()?,
             ecb: self.ecb_client()?,
+            op: self.op_client()?,
         })
     }
 
@@ -429,6 +430,7 @@ async fn op_list(
     let query = query.unwrap_or_default();
     let carries_token = [
         "timestamp=",
+        "language=fi",
         "y_rahastot=-1",
         "product_card_links=1",
         "group=all",

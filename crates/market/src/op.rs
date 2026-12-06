@@ -26,6 +26,9 @@ pub const PAGE_SEGMENTS: &[&str] = &[
 ];
 /// The currency every OP fund is valued in.
 pub const CURRENCY: &str = "EUR";
+/// The list language. The owner searches the Finnish fund names, so the list
+/// is read in Finnish even though the page is the English one.
+pub const LANGUAGE: &str = "fi";
 /// The shortest time between two requests to the live endpoints.
 pub const LIVE_GAP: Duration = Duration::from_secs(1);
 /// The fund list's fixed query, after the page's token.
@@ -114,11 +117,30 @@ fn list_url(base: &str, token: &str) -> Result<Url, MarketError> {
     let mut url = base.join("portal2/fundlist-json.php").map_err(|error| {
         MarketError::BadResponse(format!("the OP fund-list URL cannot be built: {error}"))
     })?;
-    url.set_query(Some(&format!(
-        "{}{LIST_QUERY}",
-        token.trim_start_matches('&')
-    )));
+    url.set_query(Some(&format!("{}{LIST_QUERY}", with_language(token))));
     Ok(url)
+}
+
+/// The token with its language set to [`LANGUAGE`], so one token serves a
+/// list in the language the owner searches in.
+fn with_language(token: &str) -> String {
+    let mut found = false;
+    let mut parts: Vec<String> = token
+        .trim_start_matches('&')
+        .split('&')
+        .map(|part| {
+            if part.starts_with("language=") {
+                found = true;
+                format!("language={LANGUAGE}")
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect();
+    if !found {
+        parts.push(format!("language={LANGUAGE}"));
+    }
+    parts.join("&")
 }
 
 #[derive(Debug, Deserialize)]
@@ -244,8 +266,19 @@ mod tests {
         assert_eq!(url.path(), "/portal2/fundlist-json.php");
         assert_eq!(
             url.query(),
-            Some("timestamp=1&challenge_r=abc&y_rahastot=-1&product_card_links=1&group=all")
+            Some(
+                "timestamp=1&challenge_r=abc&language=fi&y_rahastot=-1&product_card_links=1&group=all"
+            )
         );
+    }
+
+    #[test]
+    fn the_token_language_is_set_to_finnish() {
+        assert_eq!(
+            with_language("&timestamp=1&language=en"),
+            "timestamp=1&language=fi"
+        );
+        assert_eq!(with_language("&timestamp=1"), "timestamp=1&language=fi");
     }
 
     #[test]

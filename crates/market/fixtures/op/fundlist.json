@@ -1,13 +1,13 @@
 {
   "inst": [
     {
-      "name": "OP-America",
+      "name": "OP-Amerikka",
       "isin": "FI4000088042",
       "price": "319.96",
       "datetime_price": "1796256000"
     },
     {
-      "name": "OP-Forest Owner",
+      "name": "OP-Metsänomistaja",
       "isin": "FI4000108436",
       "price": "213.79",
       "datetime_price": "1790726400"
