@@ -142,10 +142,13 @@ async fn brief(state: &AppState, portfolio: &Portfolio) -> ApiResult<ChatRequest
     let view = crate::positions::view(state, portfolio).await?;
     let lines = crate::positions::sorted_lines(state, portfolio, &view).await?;
     let block = saffron_ai::prompt::portfolio_summary(&lines, false, &view.base_currency);
-    let mut summary = format!(
-        "Total value: {} {}\n{block}",
-        view.total, view.base_currency
-    );
+    let mut summary = format!("Total value: {} {}\n", view.total, view.base_currency);
+    // The holdings alone do not add up to the net value when the portfolio
+    // holds cash; naming cash stops a brief from reading that as a data error.
+    if let Some(line) = cash_line(&view) {
+        summary.push_str(&line);
+    }
+    summary.push_str(&block);
     if let Some(value) = &view.day_change_value {
         let percent = view
             .day_change_percent
@@ -224,6 +227,24 @@ async fn brief(state: &AppState, portfolio: &Portfolio) -> ApiResult<ChatRequest
     })
 }
 
+/// The brief's cash line, when the portfolio holds cash: its value, or that a
+/// balance has no rate. A missing rate makes the cash unknown, not absent.
+fn cash_line(view: &crate::positions::PositionsView) -> Option<String> {
+    match view
+        .cash_value
+        .as_deref()
+        .and_then(|text| saffron_db::decimal::from_text(text).ok())
+    {
+        Some(cash) if !cash.is_zero() => Some(format!(
+            "Cash: {} {}\n",
+            saffron_db::decimal::to_text(cash),
+            view.base_currency
+        )),
+        Some(_) => None,
+        None => Some("Cash: a balance has no rate\n".to_owned()),
+    }
+}
+
 /// One alert as the brief names it, with the same sentence a push carries.
 fn alert_line(portfolio: &str, alert: &alerts::Alert) -> String {
     let instrument = alert
@@ -231,4 +252,41 @@ fn alert_line(portfolio: &str, alert: &alerts::Alert) -> String {
         .as_deref()
         .zip(alert.instrument_currency.as_deref());
     crate::notify::text_of(portfolio, alert, instrument).1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(cash: Option<&str>) -> crate::positions::PositionsView {
+        crate::positions::PositionsView {
+            base_currency: "EUR".to_owned(),
+            as_of: "2026-12-06".to_owned(),
+            total: "0".to_owned(),
+            cash_value: cash.map(str::to_owned),
+            day_change_value: None,
+            day_change_percent: None,
+            positions: Vec::new(),
+            unpriced_instruments: Vec::new(),
+            unpriced_currencies: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_cash_line_names_cash_only_when_there_is_some() {
+        assert_eq!(
+            cash_line(&view(Some("500"))).as_deref(),
+            Some("Cash: 500 EUR\n")
+        );
+        assert_eq!(
+            cash_line(&view(Some("-38361.63"))).as_deref(),
+            Some("Cash: -38361.63 EUR\n"),
+            "an overdrawn balance is named too"
+        );
+        assert_eq!(cash_line(&view(Some("0"))), None);
+        assert_eq!(
+            cash_line(&view(None)).as_deref(),
+            Some("Cash: a balance has no rate\n")
+        );
+    }
 }

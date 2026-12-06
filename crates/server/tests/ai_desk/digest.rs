@@ -75,6 +75,10 @@ async fn the_brief_carries_the_total_day_change_and_holdings() {
     let body = &seen_bodies(&f)[0];
     assert!(body.contains("Total value: 1100 EUR"), "{body}");
     assert!(body.contains("Day change: 50 EUR (4.76%)"), "{body}");
+    assert!(
+        body.contains("Cash: 500 EUR"),
+        "cash reconciles the total with the holdings: {body}"
+    );
     assert!(body.contains("- Nokia: 600.00 EUR"), "{body}");
 }
 

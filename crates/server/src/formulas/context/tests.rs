@@ -62,6 +62,7 @@ fn positions() -> PositionsView {
         base_currency: "EUR".to_owned(),
         as_of: "2026-12-04".to_owned(),
         total: "1000".to_owned(),
+        cash_value: Some("250".to_owned()),
         day_change_value: Some("10".to_owned()),
         day_change_percent: Some("1".to_owned()),
         positions: vec![

@@ -190,7 +190,7 @@ fn drift(report: Option<&performance::Report>, rule: &Rule) -> Vec<Candidate> {
         .collect()
 }
 
-/// Every holding whose share of the book is at least the threshold.
+/// Every holding whose weight is at least the threshold.
 fn concentration(report: Option<&performance::Report>, rule: &Rule) -> Vec<Candidate> {
     let Some(report) = report else {
         return Vec::new();

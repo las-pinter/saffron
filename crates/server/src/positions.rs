@@ -33,7 +33,8 @@ pub struct PositionView {
     pub quantity: String,
     /// Its market value in the portfolio's currency.
     pub value: String,
-    /// Its share of the portfolio, in percent.
+    /// Its share of the portfolio's net value, in percent; when the net value
+    /// is smaller than the holdings' value, its share of the holdings' value.
     pub weight_percent: String,
     /// The change against the previous close, in the portfolio's currency.
     pub day_change_value: Option<String>,
@@ -62,6 +63,9 @@ pub struct PositionsView {
     pub as_of: String,
     /// The portfolio's value that day, in the base currency.
     pub total: String,
+    /// Account cash at the close, in the base currency, when every cash
+    /// balance has a rate.
+    pub cash_value: Option<String>,
     /// The last day's value change, less that day's external flow.
     pub day_change_value: Option<String>,
     /// That change as a percent of the day before, when it had a value.
@@ -133,6 +137,7 @@ pub(crate) async fn view(
         base_currency: portfolio.base_currency.clone(),
         as_of: today.to_string(),
         total: decimal::to_text(total),
+        cash_value: report.cash_value.map(decimal::to_text),
         day_change_value,
         day_change_percent,
         positions,

@@ -102,7 +102,7 @@ mod tests {
         let calls = ["Nokia: buy, high".to_owned()];
         let facts = DigestFacts {
             portfolio: "Home",
-            summary: "- Nokia: 54.5% of the portfolio\n",
+            summary: "- Nokia: weight 54.5%\n",
             alerts: &alerts,
             news: &news,
             calls: &calls,

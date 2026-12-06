@@ -65,6 +65,8 @@ export interface Positions {
   base_currency: string
   as_of: string
   total: string
+  /** Account cash at the close in the base currency, when every rate exists. */
+  cash_value?: string | null
   positions: Position[]
   unpriced_instruments: number[]
   unpriced_currencies: string[]

@@ -267,9 +267,7 @@ pub fn text_of(
             )
         }
         Some(RuleKind::Concentration) => {
-            format!(
-                "{portfolio_name}: {target} is {value}% of the portfolio (threshold {threshold}%)"
-            )
+            format!("{portfolio_name}: {target} has a weight of {value}% (threshold {threshold}%)")
         }
         Some(RuleKind::StalePrice) => {
             format!("{portfolio_name}: the price of {target} is {value} business days old")
@@ -376,7 +374,7 @@ mod tests {
                 None,
                 true,
                 "Saffron: Concentration",
-                "Home: Nokia is 100% of the portfolio (threshold 50%)",
+                "Home: Nokia has a weight of 100% (threshold 50%)",
             ),
             (
                 "stale_price",
