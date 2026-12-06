@@ -19,11 +19,21 @@ use crate::{
 /// administrator turns it on, because FT's terms of use are not yet reviewed.
 pub const FT_FALLBACK: &str = "prices.ft_fallback";
 
+/// Whether OP's public fund list is read for fund lookup and prices. On unless
+/// an administrator turns it off.
+pub const OP_FUNDS: &str = "prices.op_funds";
+
 /// The settings as the API shows them.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch answers one independent question of the installation"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsView {
     /// See [`FT_FALLBACK`].
     pub ft_fallback: bool,
+    /// See [`OP_FUNDS`].
+    pub op_funds: bool,
     /// The alert push destination.
     pub ntfy: NtfyView,
     /// The news sources.
@@ -65,6 +75,8 @@ pub struct NtfyView {
 pub struct SettingsPatch {
     #[serde(default)]
     ft_fallback: Option<bool>,
+    #[serde(default)]
+    op_funds: Option<bool>,
     #[serde(default)]
     ntfy_url: Option<String>,
     #[serde(default)]
@@ -128,6 +140,25 @@ pub async fn ft_fallback(state: &AppState) -> ApiResult<bool> {
     flag(state, FT_FALLBACK).await
 }
 
+/// Whether OP fund data is on; unlike the other switches, it defaults to on.
+pub async fn op_funds(state: &AppState) -> ApiResult<bool> {
+    flag_or(state, OP_FUNDS, true).await
+}
+
+/// Stores one switch and audits it under `name`.
+async fn store_flag(
+    state: &AppState,
+    user_id: i64,
+    key: &str,
+    name: &str,
+    on: bool,
+) -> ApiResult<()> {
+    settings::set(&state.pool, key, if on { "on" } else { "off" }).await?;
+    let detail = serde_json::json!({ (name): on }).to_string();
+    record_audit(state, change_entry(user_id, key, &detail)).await;
+    Ok(())
+}
+
 /// `GET /api/settings`
 pub async fn show(State(state): State<AppState>, _: AdminUser) -> ApiResult<Json<SettingsView>> {
     Ok(Json(view(&state).await?))
@@ -155,20 +186,15 @@ pub async fn update(
         Some(text) => Some(Some(notify::seal_token(&state.secrets, text.trim())?)),
         None => None,
     };
-    for (key, on, name) in [
-        (crate::digest::ON, patch.digest_on, "digest_on"),
-        (crate::discovery::ON, patch.discovery_on, "discovery_on"),
+    for (key, name, on) in [
+        (crate::digest::ON, "digest_on", patch.digest_on),
+        (crate::discovery::ON, "discovery_on", patch.discovery_on),
+        (FT_FALLBACK, "ft_fallback", patch.ft_fallback),
+        (OP_FUNDS, "op_funds", patch.op_funds),
     ] {
         if let Some(on) = on {
-            settings::set(&state.pool, key, if on { "on" } else { "off" }).await?;
-            let detail = serde_json::json!({ (name): on }).to_string();
-            record_audit(&state, change_entry(admin.user.id, key, &detail)).await;
+            store_flag(&state, admin.user.id, key, name, on).await?;
         }
-    }
-    if let Some(on) = patch.ft_fallback {
-        settings::set(&state.pool, FT_FALLBACK, if on { "on" } else { "off" }).await?;
-        let detail = serde_json::json!({ "ft_fallback": on }).to_string();
-        record_audit(&state, change_entry(admin.user.id, FT_FALLBACK, &detail)).await;
     }
     if let Some(url) = url {
         store(&state, NTFY_URL, &url, admin.user.id, "url").await?;
@@ -225,6 +251,7 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
     let token_set = settings::get(&state.pool, NTFY_TOKEN).await?.is_some();
     Ok(SettingsView {
         ft_fallback: ft_fallback(state).await?,
+        op_funds: op_funds(state).await?,
         ntfy: NtfyView {
             ready: !url.is_empty() && !topic.is_empty(),
             url,
@@ -316,9 +343,15 @@ pub(crate) async fn text(state: &AppState, key: &str) -> ApiResult<String> {
 }
 
 async fn flag(state: &AppState, key: &str) -> ApiResult<bool> {
+    flag_or(state, key, false).await
+}
+
+/// The stored switch, or `default` when no row exists.
+async fn flag_or(state: &AppState, key: &str, default: bool) -> ApiResult<bool> {
     match settings::get(&state.pool, key).await?.as_deref() {
-        None | Some("off") => Ok(false),
+        None => Ok(default),
         Some("on") => Ok(true),
+        Some("off") => Ok(false),
         Some(other) => Err(ApiError::internal(format!(
             "setting {key} holds {other:?}, not on or off"
         ))),

@@ -50,7 +50,7 @@ export function InstallationSection() {
     setNotice(null)
   }
 
-  type SourceField = 'ft_fallback' | 'news_nasdaq' | 'news_google' | 'discovery_on'
+  type SourceField = 'ft_fallback' | 'op_funds' | 'news_nasdaq' | 'news_google' | 'discovery_on'
 
   async function toggleSource(field: SourceField, on: boolean) {
     reset()
@@ -134,6 +134,17 @@ export function InstallationSection() {
           />
           <p id="ft-fallback-hint" className="text-xs text-sf-text-muted">
             {t('settings.installation.ftFallbackHint')}
+          </p>
+          <CheckField
+            label={t('settings.installation.opFunds')}
+            name="op_funds"
+            aria-describedby="op-funds-hint"
+            checked={settings.op_funds}
+            disabled={busy}
+            onChange={(event) => toggleSource('op_funds', event.target.checked)}
+          />
+          <p id="op-funds-hint" className="text-xs text-sf-text-muted">
+            {t('settings.installation.opFundsHint')}
           </p>
           <CheckField
             label={t('settings.installation.newsNasdaq')}

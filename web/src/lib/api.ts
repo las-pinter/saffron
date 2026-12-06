@@ -40,6 +40,7 @@ export interface TotpOffer {
 
 export interface SettingsView {
   ft_fallback: boolean
+  op_funds: boolean
   digest_on: boolean
   discovery_on: boolean
   ntfy: {
