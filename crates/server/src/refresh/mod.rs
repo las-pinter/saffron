@@ -1,6 +1,6 @@
 //! The scheduled price refresh: batched Yahoo quotes during exchange hours, the
-//! FT fund fallback when Yahoo has no price, and a one-year history for new
-//! instruments.
+//! FT fund fallback when Yahoo has no price, OP's public NAVs for OP-listed
+//! funds, and a one-year history for new instruments.
 
 mod routes;
 
@@ -15,10 +15,14 @@ use saffron_db::{
     instruments::{self, PriceListing},
     prices::{self, Price},
 };
-use saffron_market::{History, MarketError, Quote, Spot, ft, normalize, yahoo};
+use saffron_market::{History, MarketError, Quote, Spot, ft, normalize, op, yahoo};
 use serde::{Deserialize, Serialize};
 
-use crate::{error::ApiResult, settings::ft_fallback, state::AppState};
+use crate::{
+    error::ApiResult,
+    settings::{ft_fallback, op_funds},
+    state::AppState,
+};
 
 /// Most symbols one quote request carries.
 pub const QUOTE_BATCH: usize = 20;
@@ -45,6 +49,7 @@ pub struct Refreshed {
 }
 
 /// Which listings a refresh asks for.
+#[derive(Debug, Clone, Copy)]
 enum Scope {
     /// Only the listings whose window and interval make them due.
     Due,
@@ -53,7 +58,7 @@ enum Scope {
 }
 
 /// Runs one refresh: history for new instruments, time zones for old listings,
-/// then the quotes and the fund fallback.
+/// then the quotes, the FT fund fallback, and the OP fund prices.
 ///
 /// History comes first, and backfill tracks its own completion per listing, so a
 /// quote stored before the history never strands the instrument without one.
@@ -79,11 +84,12 @@ async fn run(state: &AppState, scope: Scope) -> ApiResult<Refreshed> {
         Scope::All => instruments::price_listings(&state.pool, yahoo::PROVIDER).await?,
     };
     let quotes = refresh_quotes(state, &listings, now).await?;
+    let op_prices = refresh_op_prices(state, scope, now).await?;
     Ok(Refreshed {
-        quotes: quotes.stored,
+        quotes: quotes.stored + op_prices.stored,
         history,
         fx,
-        failed: quotes.failed,
+        failed: quotes.failed + op_prices.failed,
     })
 }
 
@@ -285,26 +291,40 @@ fn price_from_spot(
     })
 }
 
-/// What the FT fallback stored, and how many missing funds it supplied.
+/// What the fund fallback stored, and how many missing funds it supplied.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Fallback {
     stored: usize,
     rescued: usize,
 }
 
-/// Asks FT for the funds among `missing`, when an administrator has turned the
-/// fallback on and the fund has an ISIN.
+/// Asks OP first for the funds among `missing` whose ISIN its public list
+/// carries, then FT. The OP pass follows the `op_funds` switch, the FT pass
+/// `ft_fallback`.
 async fn fund_fallback(
     state: &AppState,
     missing: &[&PriceListing],
     now: Timestamp,
 ) -> ApiResult<Fallback> {
-    let funds: Vec<&&PriceListing> = missing
+    let mut funds: Vec<&PriceListing> = missing
         .iter()
         .filter(|listing| listing.kind == InstrumentKind::Fund && listing.isin.is_some())
+        .copied()
         .collect();
-    if funds.is_empty() || !ft_fallback(state).await? {
+    if funds.is_empty() {
         return Ok(Fallback::default());
+    }
+    let (mut stored, mut rescued) = (0, 0);
+    if op_funds(state).await?
+        && let Some(list) = state.op_list.funds(state).await
+    {
+        let (op_stored, unpriced, _absent) = store_op_prices(state, &funds, &list, now).await?;
+        stored += op_stored;
+        rescued += funds.len() - unpriced.len();
+        funds = unpriced;
+    }
+    if !ft_fallback(state).await? {
+        return Ok(Fallback { stored, rescued });
     }
     let today = now.to_zoned_datetime(state.timezone.clone()).date();
     let mut prices = Vec::new();
@@ -337,9 +357,9 @@ async fn fund_fallback(
             Err(error) => tracing::warn!(%error, isin = %isin, "FT search failed"),
         }
     }
-    let rescued = prices.len();
+    let rescued = prices.len() + rescued;
     Ok(Fallback {
-        stored: prices::record_all(&state.pool, &prices).await?,
+        stored: stored + prices::record_all(&state.pool, &prices).await?,
         rescued,
     })
 }
@@ -371,6 +391,106 @@ async fn record_ft_listing(
         return Err(error.into());
     }
     Ok(())
+}
+
+/// What one OP price pass stored and how many due listings OP does not list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct OpPrices {
+    stored: usize,
+    failed: usize,
+}
+
+/// Prices the OP-listed funds from OP's public list. A fund is asked for once a
+/// day in the evening slot, or on every listing for a manual refresh.
+async fn refresh_op_prices(state: &AppState, scope: Scope, now: Timestamp) -> ApiResult<OpPrices> {
+    if !op_funds(state).await? {
+        return Ok(OpPrices::default());
+    }
+    let listings = instruments::price_listings(&state.pool, op::PROVIDER).await?;
+    let due: Vec<&PriceListing> = listings
+        .iter()
+        .filter(|listing| listing.kind == InstrumentKind::Fund)
+        .filter(|listing| match scope {
+            Scope::All => true,
+            Scope::Due => fund_due(now, listing.last_attempt, &state.timezone),
+        })
+        .collect();
+    if due.is_empty() {
+        return Ok(OpPrices::default());
+    }
+    // One attempt an evening, whether or not OP answers, so an outage does not
+    // cost a page and a list fetch on every tick.
+    for listing in &due {
+        instruments::record_attempt(&state.pool, op::PROVIDER, &listing.symbol, now).await?;
+    }
+    let Some(funds) = state.op_list.funds(state).await else {
+        return Ok(OpPrices {
+            stored: 0,
+            failed: due.len(),
+        });
+    };
+    let (stored, _, absent) = store_op_prices(state, &due, &funds, now).await?;
+    Ok(OpPrices {
+        stored,
+        failed: absent,
+    })
+}
+
+/// Stores the OP NAV of each listing whose ISIN OP lists, when that NAV is newer
+/// than the stored price. Answers the rows stored, the listings left unpriced,
+/// and how many of those OP does not list.
+async fn store_op_prices<'a>(
+    state: &AppState,
+    listings: &[&'a PriceListing],
+    funds: &[op::OpFund],
+    now: Timestamp,
+) -> ApiResult<(usize, Vec<&'a PriceListing>, usize)> {
+    let by_isin: std::collections::HashMap<&str, &op::OpFund> = funds
+        .iter()
+        .map(|fund| (fund.isin.as_str(), fund))
+        .collect();
+    let mut prices = Vec::new();
+    let mut unpriced = Vec::new();
+    let mut absent = 0;
+    for listing in listings {
+        let Some(fund) = listing
+            .isin
+            .as_deref()
+            .and_then(|isin| by_isin.get(isin).copied())
+        else {
+            absent += 1;
+            unpriced.push(*listing);
+            continue;
+        };
+        if listing.instrument_currency != op::CURRENCY {
+            tracing::warn!(
+                isin = ?listing.isin,
+                instrument_currency = %listing.instrument_currency,
+                "OP prices are in EUR; not stored"
+            );
+            unpriced.push(*listing);
+            continue;
+        }
+        let newest = prices::latest(&state.pool, listing.instrument_id).await?;
+        if newest.is_some_and(|price| price.date >= fund.date) {
+            unpriced.push(*listing);
+            continue;
+        }
+        prices.push(Price {
+            instrument_id: listing.instrument_id,
+            date: fund.date,
+            close: fund.price,
+            currency: op::CURRENCY.to_owned(),
+            source: op::PROVIDER.to_owned(),
+            as_of: start_of(fund.date),
+            checked_at: now,
+        });
+    }
+    Ok((
+        prices::record_all(&state.pool, &prices).await?,
+        unpriced,
+        absent,
+    ))
 }
 
 fn price_from_quote(listing: &PriceListing, quote: &Quote, now: Timestamp) -> Price {

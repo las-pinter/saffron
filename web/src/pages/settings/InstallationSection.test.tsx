@@ -81,7 +81,7 @@ describe('InstallationSection', () => {
     const toggle = await section.findByLabelText('Use OP fund data')
     expect(toggle).toBeChecked()
     expect(toggle).toHaveAccessibleDescription(
-      "Finds OP funds that Yahoo does not list and reads their NAVs from OP's public fund list.",
+      "Finds OP funds that Yahoo does not list and reads their NAVs from OP's public fund list; a fund already added through Yahoo takes OP's NAV when OP lists it.",
     )
     await userEvent.click(toggle)
 

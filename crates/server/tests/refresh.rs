@@ -6,7 +6,11 @@ mod common;
 use axum::http::{Method, StatusCode};
 use common::instrument_steps::{Market, add, market, member_cookie};
 use jiff::{SignedDuration, civil::date};
-use saffron_db::prices::{self, Price};
+use saffron_core::instrument::InstrumentKind;
+use saffron_db::{
+    instruments::{self, NewInstrument, NewListing},
+    prices::{self, Price},
+};
 use saffron_server::refresh;
 use serde_json::json;
 
@@ -43,6 +47,46 @@ async fn op_fund(market: &Market) -> i64 {
     .json()["id"]
         .as_i64()
         .expect("instrument id")
+}
+
+/// A fund created from OP's list: it has an OP listing and no Yahoo one.
+async fn op_created_fund(market: &Market) -> i64 {
+    add(
+        market,
+        json!({ "provider": "op", "symbol": "FI4000108436" }),
+    )
+    .await
+    .json()["id"]
+        .as_i64()
+        .expect("instrument id")
+}
+
+/// A fund stored directly with one listing, for a case the API fixtures cannot
+/// build.
+async fn seed_fund(
+    market: &Market,
+    provider: &str,
+    symbol: &str,
+    isin: &str,
+    currency: &str,
+) -> i64 {
+    let new = NewInstrument {
+        kind: InstrumentKind::Fund,
+        name: "A fund",
+        isin: Some(isin),
+        currency,
+    };
+    let listing = NewListing {
+        provider,
+        symbol,
+        exchange: None,
+        currency,
+        timezone: None,
+    };
+    let now = "2026-11-25T12:00:00Z".parse().expect("timestamp");
+    instruments::create(&market.app.state.pool, new, listing, now)
+        .await
+        .expect("the seeded fund")
 }
 
 async fn latest(market: &Market, id: i64) -> serde_json::Value {
@@ -475,5 +519,177 @@ async fn an_ft_price_in_another_currency_is_refused() {
         latest(&market, id).await,
         json!(null),
         "an EUR fund does not take a USD price"
+    );
+}
+
+#[tokio::test]
+async fn an_op_fund_takes_its_nav_from_the_op_list() {
+    let market = market().await;
+    let id = op_created_fund(&market).await;
+    // Funds are due after 20:00 Helsinki; the clock starts at 14:00.
+    market.app.advance(SignedDuration::from_hours(6));
+
+    let done = refresh::tick(&market.app.state).await.expect("refresh");
+
+    let latest = latest(&market, id).await;
+    assert_eq!(
+        (
+            done.quotes,
+            latest["date"].clone(),
+            latest["close"].clone(),
+            latest["currency"].clone(),
+            latest["source"].clone(),
+            latest["as_of"].clone(),
+        ),
+        (
+            1,
+            json!("2026-09-30"),
+            json!("213.79"),
+            json!("EUR"),
+            json!("op"),
+            json!("2026-09-30T00:00:00Z"),
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_op_nav_is_not_stored_again_the_next_evening() {
+    let market = market().await;
+    op_created_fund(&market).await;
+    market.app.advance(SignedDuration::from_hours(6));
+    refresh::tick(&market.app.state)
+        .await
+        .expect("first evening");
+
+    market.app.advance(SignedDuration::from_hours(24));
+    let done = refresh::tick(&market.app.state)
+        .await
+        .expect("next evening");
+
+    assert_eq!(done.quotes, 0, "the same NAV date is not stored again");
+}
+
+#[tokio::test]
+async fn the_op_switch_skips_the_op_prices() {
+    let market = market().await;
+    let id = op_created_fund(&market).await;
+    let saved = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({ "op_funds": false }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK);
+    market.app.advance(SignedDuration::from_hours(6));
+
+    let done = refresh::tick(&market.app.state).await.expect("refresh");
+
+    assert_eq!(
+        (done.quotes, latest(&market, id).await),
+        (0, json!(null)),
+        "OP is not read while the switch is off"
+    );
+}
+
+#[tokio::test]
+async fn an_op_nav_never_replaces_a_manual_price() {
+    let market = market().await;
+    let id = op_created_fund(&market).await;
+    let at = "2026-11-20T10:00:00Z".parse().expect("timestamp");
+    prices::record(
+        &market.app.state.pool,
+        &Price {
+            instrument_id: id,
+            date: date(2026, 9, 30),
+            close: "100".parse().expect("decimal"),
+            currency: "EUR".to_owned(),
+            source: prices::MANUAL.to_owned(),
+            as_of: at,
+            checked_at: at,
+        },
+    )
+    .await
+    .expect("the manual price");
+    market.app.advance(SignedDuration::from_hours(6));
+
+    refresh::tick(&market.app.state).await.expect("refresh");
+
+    let latest = latest(&market, id).await;
+    assert_eq!(
+        (latest["source"].clone(), latest["close"].clone()),
+        (json!("manual"), json!("100"))
+    );
+}
+
+#[tokio::test]
+async fn a_yahoo_listed_fund_on_the_op_list_takes_the_op_nav() {
+    let market = market().await;
+    let id = seed_fund(&market, "yahoo", "LEGACY", "FI4000108436", "EUR").await;
+    // Funds are due after 20:00 Helsinki; the clock starts at 14:00.
+    market.app.advance(SignedDuration::from_hours(6));
+
+    let done = refresh::tick(&market.app.state).await.expect("refresh");
+
+    let latest = latest(&market, id).await;
+    assert_eq!(
+        (
+            done.quotes,
+            latest["date"].clone(),
+            latest["close"].clone(),
+            latest["source"].clone(),
+        ),
+        (1, json!("2026-09-30"), json!("213.79"), json!("op"))
+    );
+}
+
+#[tokio::test]
+async fn an_op_listing_absent_from_the_list_is_not_repriced_every_tick() {
+    let market = market().await;
+    seed_fund(&market, "op", "FI4000315700", "FI4000315700", "EUR").await;
+    market.app.advance(SignedDuration::from_hours(6));
+
+    let first = refresh::tick(&market.app.state).await.expect("the evening");
+    market.app.advance(SignedDuration::from_mins(30));
+    let later = refresh::tick(&market.app.state).await.expect("later");
+
+    assert_eq!(
+        (first.quotes, first.failed, later.failed),
+        (0, 1, 0),
+        "OP does not list the fund; the attempt waits out the slot"
+    );
+}
+
+#[tokio::test]
+async fn an_op_nav_in_another_currency_is_refused() {
+    let market = market().await;
+    // A fund Yahoo listed in dollars, whose ISIN OP's list carries.
+    let id = seed_fund(&market, "yahoo", "LEGACY", "FI4000108436", "USD").await;
+    market.app.advance(SignedDuration::from_hours(6));
+
+    let done = refresh::tick(&market.app.state).await.expect("refresh");
+
+    assert_eq!(
+        (done.quotes, latest(&market, id).await),
+        (0, json!(null)),
+        "an EUR NAV does not price a USD fund"
+    );
+}
+
+#[tokio::test]
+async fn an_op_outage_waits_out_the_evening_slot() {
+    let market = market().await;
+    seed_fund(&market, "op", "FI4000108436", "FI4000108436", "EUR").await;
+    market.yahoo.serve_challenge_page();
+    market.app.advance(SignedDuration::from_hours(6));
+
+    let first = refresh::tick(&market.app.state).await.expect("the evening");
+    market.app.advance(SignedDuration::from_mins(30));
+    let later = refresh::tick(&market.app.state).await.expect("later");
+
+    assert_eq!(
+        (first.quotes, first.failed, later.quotes, later.failed),
+        (0, 1, 0, 0),
+        "one attempt an evening, whatever the list answers"
     );
 }
