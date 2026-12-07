@@ -12,6 +12,7 @@ export type RuleKind =
   | 'concentration'
   | 'stale_price'
   | 'news_impact'
+  | 'formula'
 
 export interface RuleView {
   id: number
@@ -53,7 +54,7 @@ export const PORTFOLIO_KINDS: readonly RuleKind[] = [
 
 /** Whether the kind compares against a number. */
 export function needsThreshold(kind: RuleKind): boolean {
-  return kind !== 'stale_price'
+  return kind !== 'stale_price' && kind !== 'formula'
 }
 
 /** The translation key naming a kind. */
@@ -140,6 +141,13 @@ export function alertLine(alert: AlertView, t: TFunction): string {
         name,
         value: formatDecimal(alert.value),
       })
+    case 'formula':
+      return alert.instrument_name === null
+        ? t('alerts.line.formula', { formula: alert.detail ?? '' })
+        : t('alerts.line.formula_holding', {
+            name: alert.instrument_name,
+            formula: alert.detail ?? '',
+          })
   }
 }
 

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatMoney, formatQuantity, type Instrument } from '@/lib/book'
+import type { Formula } from '@/lib/formulas'
 import { formatDate, formatShare, todayIso } from '@/lib/format'
 import { rangeQuery } from '@/lib/performance'
 import { ACCOUNT, BUY, DIVIDEND, NOKIA, PORTFOLIO, STATE, amount } from '@/test/bookFixtures'
@@ -79,6 +80,13 @@ describe('HoldingPage', () => {
     expect(await screen.findByText(formatMoney('6.50', 'EUR'))).toBeInTheDocument()
     expect(amount(calls, `/instruments/3/prices/${date}`, 'PUT')[0]?.body).toEqual({
       close: '6.50',
+    })
+    // The save changes the figures, so the formula values read again.
+    await waitFor(() => {
+      const reads = calls.filter(
+        (call) => call.method === 'GET' && call.path === '/portfolios/7/formulas',
+      )
+      expect(reads.length).toBeGreaterThan(1)
     })
   })
 
@@ -317,6 +325,39 @@ describe('HoldingPage', () => {
       const asked = calls.filter((call) => call.path === '/instruments/3/prices').at(-1)
       expect(asked?.query).toBe(rangeQuery('1Y'))
     })
+  })
+
+  it('shows the holding formulas with their values', async () => {
+    const formula: Formula = {
+      id: 9,
+      name: 'Held units',
+      scope: 'holding',
+      expression: 'holding.quantity',
+      description: 'The units this account holds.',
+      format: 'number',
+      show_as_metric: true,
+      alert: null,
+      values: [{ account_id: 11, kind: 'number', text: '10', unavailable: null }],
+      created_at: '2026-12-01T10:00:00Z',
+      updated_at: '2026-12-01T10:00:00Z',
+    }
+    const calls = fakeApi({
+      ...report(),
+      'GET /portfolios/7/formulas': { body: [formula] },
+    })
+    renderApp('/holdings/3')
+
+    const panel = within(await screen.findByRole('region', { name: 'Custom metrics' }))
+    expect(await panel.findByText('Held units')).toBeInTheDocument()
+    const decimals = new Intl.NumberFormat(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+    expect(panel.getByText(decimals.format(10))).toBeInTheDocument()
+    const read = calls.find(
+      (call) => call.method === 'GET' && call.path === '/portfolios/7/formulas',
+    )
+    expect(read?.query).toBe('?instrument_id=3')
   })
 
   it('shows the failure when the portfolio list cannot be read', async () => {

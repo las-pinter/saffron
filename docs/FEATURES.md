@@ -13,6 +13,7 @@ bearer token alone.
 - [Overview](#overview)
 - [Prices and exchange rates](#prices-and-exchange-rates)
 - [Alerts](#alerts)
+- [Formulas and formula alerts](#formulas-and-formula-alerts)
 - [Alert pushes through ntfy](#alert-pushes-through-ntfy)
 - [News sources](#news-sources)
 - [News impact](#news-impact)
@@ -68,6 +69,20 @@ evaluation can also be asked for by hand, without touching the day's mark:
 curl -X POST http://localhost:8640/api/portfolios/1/alerts/run \
   -H 'Origin: http://localhost:8640' -b cookies.txt
 ```
+
+## Formulas and formula alerts
+
+A formula is a safe expression over one portfolio or one holding. It can show
+as a custom metric on the overview or a holding's page, raise an alert when it
+is true, or do both; a formula alert uses the same inbox, push setting, 22:00
+pass, and 24-hour cooldown as the typed rules. Owners and editors write them;
+every member reads. The editor offers a server-checked preview, the scope's
+field and function reference, and an AI request that fills the expression but
+never saves on its own.
+
+The full reference — the language, every field and function, the 2,000
+character and 50 formula limits, the one-year performance window, and the API
+recipes — is in [`FORMULAS.md`](FORMULAS.md).
 
 ## Alert pushes through ntfy
 
@@ -352,10 +367,11 @@ until the next month or a higher cap. A user may turn on privacy mode
 AI prompts and leaves only weights.
 
 Each job has its own reply budget, in output tokens: the daily brief 2,000, an
-instrument call 1,200, a news reading 1,000, the ask box 2,000, and the
-discovery review 2,000. The matching field under Settings → AI assistant (or
-the `ai_reply_budget_*` settings) overrides it; an empty field uses the default,
-and a value outside 1 to 8,000 is refused as `invalid_reply_budget`. A reply
+instrument call 1,200, a news reading 1,000, the ask box 2,000, the discovery
+review 2,000, and a formula suggestion 800. The matching field under
+Settings → AI assistant (or the `ai_reply_budget_*` settings) overrides it; an
+empty field uses the default, and a value outside 1 to 8,000 is refused as
+`invalid_reply_budget`. A reply
 that stops at its budget is refused with `ai_reply_truncated`, naming the
 budget, instead of being shown half-written; a model that answers with
 reasoning alone is refused with `ai_reasoning_only`. A truncated or

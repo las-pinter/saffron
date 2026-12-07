@@ -215,6 +215,7 @@
       "budgetNews": "News impact budget",
       "budgetAsk": "Ask box budget",
       "budgetDiscovery": "Discovery review budget",
+      "budgetFormula": "Formula suggestion budget",
       "budgetHint": "Empty uses the default of {{tokens}} tokens.",
       "budgetInvalid": "A reply budget is a whole number from 1 to {{max}} tokens.",
       "spent": "This month: {{spent}} of {{cap}}.",
@@ -572,7 +573,8 @@
       "drift": "Allocation drift",
       "concentration": "Concentration",
       "stale_price": "Stale price",
-      "news_impact": "News impact"
+      "news_impact": "News impact",
+      "formula": "Formula"
     },
     "kindHint": {
       "price_above": "fires when the price closes above the threshold",
@@ -592,7 +594,9 @@
       "drift": "{{name}} is {{value}} from its target",
       "concentration": "{{name}} has a weight of {{value}}",
       "stale_price": "The price of {{name}} ({{date}}) is {{days}} business days old",
-      "news_impact": "{{name}} — impact {{value}}/5"
+      "news_impact": "{{name}} — impact {{value}}/5",
+      "formula": "The formula {{formula}} matched",
+      "formula_holding": "{{name}} matched the formula {{formula}}"
     },
     "rules": {
       "empty": "No rules here yet.",
@@ -859,5 +863,47 @@
       "existing": "{{name}} was already in the universe; its fee is saved.",
       "present": "{{name}} is already in the universe."
     }
+  },
+  "formulas": {
+    "title": "Formulas",
+    "description": "Custom metrics and alert conditions written in Saffron's expression language.",
+    "empty": "No formulas yet.",
+    "add": "Add formula",
+    "newLabel": "New formula",
+    "edit": "Edit",
+    "editLabel": "Edit {{name}}",
+    "deleteLabel": "Remove formula {{name}}",
+    "deleteConfirm": "Delete formula?",
+    "deleteConfirmLabel": "Delete formula? {{name}}",
+    "name": "Name",
+    "expression": "Expression",
+    "expressionHint": "Numbers, booleans, and text over this portfolio's fields. Preview before saving.",
+    "descriptionField": "Description",
+    "format": "Format",
+    "formatNumber": "Number",
+    "formatPercent": "Percent",
+    "formatCurrency": "Portfolio currency",
+    "showAsMetric": "Show as a metric",
+    "alertWhenTrue": "Alert when true",
+    "alertPush": "Also send to the phone",
+    "preview": "Preview",
+    "previewing": "Checking…",
+    "previewResult": "Preview: {{value}}",
+    "aiTitle": "Ask AI",
+    "aiPrompt": "What should the formula compute?",
+    "aiAsk": "Ask AI",
+    "aiAsking": "Asking…",
+    "aiWarning": "Your request goes to the configured AI provider. Portfolio values and holdings do not.",
+    "aiExplanation": "AI: {{text}}",
+    "aiAssumptions": "Assumptions: {{text}}",
+    "badgeMetric": "Metric",
+    "badgeAlert": "Alert",
+    "badgeAlertOff": "Alert off",
+    "nothingEnabled": "Show the formula as a metric or switch its alert on.",
+    "helpTitle": "Fields and functions",
+    "helpFields": "Fields",
+    "helpFunctions": "Functions",
+    "holdingTitle": "Custom metrics",
+    "holdingDescription": "Formulas that run on this holding, with the values they read now."
   }
 }

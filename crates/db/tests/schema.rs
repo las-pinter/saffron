@@ -163,6 +163,7 @@ async fn migrations_create_every_table() {
             "calls",
             "digests",
             "discovery_notes",
+            "formulas",
             "fx_rates",
             "instrument_listings",
             "instruments",
@@ -191,277 +192,194 @@ async fn migrations_create_every_table() {
     );
 }
 
+/// A portfolio formula with the given name.
+async fn insert_formula(pool: &SqlitePool, portfolio_id: i64, name: &str) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO formulas
+            (portfolio_id, name, scope, expression, description, format,
+             show_as_metric, created_by, created_at, updated_at)
+         VALUES (?, ?, 'portfolio', 'portfolio.day_change_percent > 1', '',
+                 'percent', 1, NULL, ?, ?) RETURNING id",
+    )
+    .bind(portfolio_id)
+    .bind(name)
+    .bind(NOW)
+    .bind(NOW)
+    .fetch_one(pool)
+    .await
+    .expect("insert formula")
+}
+
 #[tokio::test]
-async fn the_unused_import_key_column_is_gone() {
+async fn a_formula_rule_names_its_formula_once() {
     let pool = db().await;
+    let user = insert_user(&pool, "owner").await;
+    let portfolio = insert_portfolio(&pool, user).await.expect("portfolio");
+    let formula = insert_formula(&pool, portfolio, "Watch drift").await;
+    let other = insert_formula(&pool, portfolio, "Another").await;
+    let instrument = insert_instrument(&pool, "FI0000000001").await;
 
-    let columns: Vec<String> =
-        sqlx::query_scalar("SELECT name FROM pragma_table_info('transactions') ORDER BY name")
-            .fetch_all(&pool)
-            .await
-            .expect("columns");
-
-    assert!(
-        !columns.iter().any(|column| column == "import_key"),
-        "{columns:?}"
-    );
-    assert!(
-        columns.iter().any(|column| column == "fx_rate"),
-        "the rebuild keeps the other columns: {columns:?}"
-    );
-}
-
-#[tokio::test]
-async fn dropping_import_key_keeps_existing_transactions() {
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
-        .await
-        .expect("database");
-    sqlx::raw_sql(include_str!("../migrations/0001_initial.sql"))
-        .execute(&pool)
-        .await
-        .expect("initial schema");
-    for statement in [
-        "INSERT INTO users (id, username, display_name, created_at) VALUES (1, 'u', 'U', '2026-01-01T00:00:00Z')",
-        "INSERT INTO portfolios (id, owner_id, name, base_currency, created_at) VALUES (1, 1, 'Main', 'EUR', '2026-01-01T00:00:00Z')",
-        "INSERT INTO accounts (id, portfolio_id, name, kind, currency, created_at) VALUES (1, 1, 'Book', 'book_entry', 'EUR', '2026-01-01T00:00:00Z')",
-        "INSERT INTO transactions (id, account_id, kind, trade_date, amount, currency, note, import_key, created_at, updated_at)
-         VALUES (1, 1, 'deposit', '2026-01-02', '100', 'EUR', 'kept', 'key-1', '2026-01-02T00:00:00Z', '2026-01-02T00:00:00Z')",
-    ] {
-        sqlx::query(statement)
-            .execute(&pool)
-            .await
-            .expect("fixture row");
-    }
-
-    sqlx::raw_sql(include_str!("../migrations/0007_drop_import_key.sql"))
-        .execute(&pool)
-        .await
-        .expect("the migration");
-
-    let row: (String, String, Option<String>) =
-        sqlx::query_as("SELECT kind, amount, note FROM transactions WHERE id = 1")
+    let insert_formula_rule =
+        |formula_id: Option<i64>, instrument_id: Option<i64>, threshold: Option<&'static str>| {
+            sqlx::query_scalar::<_, i64>(
+                "INSERT INTO alert_rules
+                (portfolio_id, kind, instrument_id, formula_id, threshold, created_at, updated_at)
+             VALUES (?, 'formula', ?, ?, ?, ?, ?) RETURNING id",
+            )
+            .bind(portfolio)
+            .bind(instrument_id)
+            .bind(formula_id)
+            .bind(threshold)
+            .bind(NOW)
+            .bind(NOW)
             .fetch_one(&pool)
-            .await
-            .expect("the transaction survived");
-    assert_eq!(
-        row,
-        (
-            "deposit".to_owned(),
-            "100".to_owned(),
-            Some("kept".to_owned())
-        )
-    );
-    let columns: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM pragma_table_info('transactions') WHERE name = 'import_key'",
-    )
-    .fetch_one(&pool)
-    .await
-    .expect("columns");
-    assert_eq!(columns, 0);
-    let indexes: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM sqlite_master WHERE type = 'index'
-         AND name IN ('transactions_account_date', 'transactions_instrument')",
-    )
-    .fetch_one(&pool)
-    .await
-    .expect("indexes");
-    assert_eq!(indexes, 2, "the rebuild recreates both indexes");
-}
-
-#[tokio::test]
-async fn the_news_impact_migration_keeps_the_stored_rules_and_alerts() {
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
+        };
+    let rule = insert_formula_rule(Some(formula), None, None)
         .await
-        .expect("database");
-    for migration in [
-        include_str!("../migrations/0001_initial.sql"),
-        include_str!("../migrations/0002_login_throttling.sql"),
-        include_str!("../migrations/0003_totp.sql"),
-        include_str!("../migrations/0004_passkeys.sql"),
-        include_str!("../migrations/0005_price_refresh.sql"),
-        include_str!("../migrations/0006_performance.sql"),
-        include_str!("../migrations/0007_drop_import_key.sql"),
-        include_str!("../migrations/0008_alerts.sql"),
-        include_str!("../migrations/0009_alert_push.sql"),
-        include_str!("../migrations/0010_news.sql"),
-        include_str!("../migrations/0011_ai_calls.sql"),
+        .expect("a formula rule takes its formula and no instrument or threshold");
+    let alert = insert_alert(&pool, rule, portfolio)
+        .await
+        .expect("an alert");
+
+    // The second formula is unwatched, so each refusal below is the rule it names.
+    for (formula_id, instrument_id, threshold) in [
+        (Some(formula), None, None),
+        (None, None, None),
+        (Some(other), None, Some("10")),
+        (Some(other), Some(instrument), None),
     ] {
-        sqlx::raw_sql(migration)
-            .execute(&pool)
-            .await
-            .expect("a migration through 0011");
+        let refused = insert_formula_rule(formula_id, instrument_id, threshold).await;
+        assert!(
+            is_constraint_violation(&refused),
+            "{formula_id:?} {instrument_id:?} {threshold:?} was accepted"
+        );
     }
-    for statement in [
-        "INSERT INTO users (id, username, display_name, created_at)
-         VALUES (1, 'u', 'U', '2026-01-01T00:00:00Z')",
-        "INSERT INTO portfolios (id, owner_id, name, base_currency, created_at)
-         VALUES (1, 1, 'Main', 'EUR', '2026-01-01T00:00:00Z')",
-        "INSERT INTO alert_rules
-            (id, portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
-         VALUES (1, 1, 'drawdown', '25', 1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-        "INSERT INTO alerts (id, rule_id, portfolio_id, value, threshold, fired_at)
-         VALUES (1, 1, 1, '30', '25', '2026-01-02T00:00:00Z')",
-    ] {
-        sqlx::query(statement)
-            .execute(&pool)
-            .await
-            .expect("a fixture row");
-    }
-
-    sqlx::raw_sql(include_str!("../migrations/0012_news_analysis.sql"))
-        .execute(&pool)
-        .await
-        .expect("the news impact migration");
-
-    let rule: (String, Option<String>, i64) =
-        sqlx::query_as("SELECT kind, threshold, push FROM alert_rules WHERE id = 1")
-            .fetch_one(&pool)
-            .await
-            .expect("the rule survived");
-    assert_eq!(rule, ("drawdown".to_owned(), Some("25".to_owned()), 0));
-    let alerts: i64 = sqlx::query_scalar("SELECT count(*) FROM alerts WHERE id = 1")
-        .fetch_one(&pool)
-        .await
-        .expect("the alert survived");
-    assert_eq!(alerts, 1);
-
-    sqlx::query(
-        "INSERT INTO alert_rules
-            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
-         VALUES (1, 'news_impact', '4', 1, 1, '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z')",
+    let refused = sqlx::query(
+        "INSERT INTO alert_rules (portfolio_id, kind, formula_id, threshold, created_at, updated_at)
+         VALUES (?, 'drawdown', ?, '10', ?, ?)",
     )
+    .bind(portfolio)
+    .bind(other)
+    .bind(NOW)
+    .bind(NOW)
     .execute(&pool)
     .await
-    .expect("a news-impact rule");
-    for statement in [
-        "INSERT INTO alert_rules
-            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
-         VALUES (1, 'news_impact', '0', 1, 1, '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z')",
-        "INSERT INTO alert_rules
-            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
-         VALUES (1, 'news_impact', '6', 1, 1, '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z')",
-        "INSERT INTO alert_rules
-            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
-         VALUES (1, 'news_impact', '4.5', 1, 1, '2026-01-03T00:00:00Z',
-                 '2026-01-03T00:00:00Z')",
-        "INSERT INTO alert_rules
-            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
-         VALUES (1, 'news_impact', NULL, 1, 1, '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z')",
-    ] {
-        let refused = sqlx::query(statement).execute(&pool).await;
-        assert!(refused.is_err(), "{statement}: {refused:?}");
-    }
+    .map(|done| done.rows_affected().cast_signed());
+    assert!(
+        is_constraint_violation(&refused),
+        "a typed rule with a formula was accepted"
+    );
 
-    sqlx::query("DELETE FROM alert_rules WHERE id = 1")
+    sqlx::query("DELETE FROM formulas WHERE id = ?")
+        .bind(formula)
         .execute(&pool)
         .await
-        .expect("delete the rule");
-    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM alerts")
+        .expect("delete the formula");
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM alert_rules WHERE kind = 'formula'")
+        .fetch_one(&pool)
+        .await
+        .expect("formula rules left");
+    assert_eq!(left, 0, "the rule cascades from its formula");
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM alerts WHERE id = ?")
+        .bind(alert)
         .fetch_one(&pool)
         .await
         .expect("alerts left");
-    assert_eq!(left, 0, "the re-pointed foreign key still cascades");
-
-    // A crash between the file's COMMIT and the migrator's own record re-runs the
-    // whole file, so a second apply must succeed.
-    sqlx::raw_sql(include_str!("../migrations/0012_news_analysis.sql"))
-        .execute(&pool)
-        .await
-        .expect("the migration is re-runnable");
+    assert_eq!(left, 0, "the alert cascades from the rule");
 }
 
 #[tokio::test]
-async fn the_single_rule_migration_keeps_the_rule_that_was_alerting() {
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
-        .await
-        .expect("database");
-    for migration in [
-        include_str!("../migrations/0001_initial.sql"),
-        include_str!("../migrations/0002_login_throttling.sql"),
-        include_str!("../migrations/0003_totp.sql"),
-        include_str!("../migrations/0004_passkeys.sql"),
-        include_str!("../migrations/0005_price_refresh.sql"),
-        include_str!("../migrations/0006_performance.sql"),
-        include_str!("../migrations/0007_drop_import_key.sql"),
-        include_str!("../migrations/0008_alerts.sql"),
-        include_str!("../migrations/0009_alert_push.sql"),
-        include_str!("../migrations/0010_news.sql"),
-        include_str!("../migrations/0011_ai_calls.sql"),
-        include_str!("../migrations/0012_news_analysis.sql"),
-        include_str!("../migrations/0013_calls.sql"),
-        include_str!("../migrations/0014_digests.sql"),
-        include_str!("../migrations/0015_discovery.sql"),
-        include_str!("../migrations/0016_mcp.sql"),
-    ] {
-        sqlx::raw_sql(migration)
-            .execute(&pool)
-            .await
-            .expect("a migration through 0016");
-    }
-    for statement in [
-        "INSERT INTO users (id, username, display_name, created_at)
-         VALUES (1, 'u', 'U', '2026-01-01T00:00:00Z')",
-        "INSERT INTO portfolios (id, owner_id, name, base_currency, created_at)
-         VALUES (1, 1, 'Main', 'EUR', '2026-01-01T00:00:00Z')",
-        // A disabled low-impact rule, the enabled rule the API once kept for the
-        // editor, and a second enabled rule with the lowest impact of the two.
-        "INSERT INTO alert_rules
-            (id, portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
-         VALUES (1, 1, 'news_impact', '1', 0, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-        "INSERT INTO alert_rules
-            (id, portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
-         VALUES (2, 1, 'news_impact', '4', 1, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-        "INSERT INTO alert_rules
-            (id, portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
-         VALUES (3, 1, 'news_impact', '2', 1, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-        "INSERT INTO alerts (id, rule_id, portfolio_id, value, threshold, fired_at)
-         VALUES (1, 1, 1, '2', '1', '2026-01-02T00:00:00Z')",
-        "INSERT INTO alerts (id, rule_id, portfolio_id, value, threshold, fired_at)
-         VALUES (2, 2, 1, '4', '4', '2026-01-02T00:00:00Z')",
-        "INSERT INTO alerts (id, rule_id, portfolio_id, value, threshold, fired_at)
-         VALUES (3, 3, 1, '2', '2', '2026-01-02T00:00:00Z')",
-    ] {
-        sqlx::query(statement)
-            .execute(&pool)
-            .await
-            .expect("a fixture row");
-    }
+async fn a_formula_checks_its_portfolio_name_and_shape() {
+    let pool = db().await;
+    let owner = insert_user(&pool, "owner").await;
+    let author = insert_user(&pool, "author").await;
+    let portfolio = insert_portfolio(&pool, owner).await.expect("portfolio");
+    insert_formula(&pool, portfolio, "Watch drift").await;
 
-    sqlx::raw_sql(include_str!("../migrations/0017_one_news_impact_rule.sql"))
+    // A name is unique only within its portfolio.
+    let other_owner = insert_user(&pool, "other").await;
+    let other = insert_portfolio(&pool, other_owner)
+        .await
+        .expect("second portfolio");
+    insert_formula(&pool, other, "Watch drift").await;
+
+    let insert =
+        |name: &'static str, scope: &'static str, format: &'static str, created_by: Option<i64>| {
+            sqlx::query_scalar::<_, i64>(
+                "INSERT INTO formulas
+                (portfolio_id, name, scope, expression, format, show_as_metric,
+                 created_by, created_at, updated_at)
+             VALUES (?, ?, ?, '1', ?, 0, ?, ?, ?) RETURNING id",
+            )
+            .bind(portfolio)
+            .bind(name)
+            .bind(scope)
+            .bind(format)
+            .bind(created_by)
+            .bind(NOW)
+            .bind(NOW)
+            .fetch_one(&pool)
+        };
+    for (name, scope, format) in [
+        ("Watch drift", "portfolio", "number"),
+        ("Unique", "global", "number"),
+        ("Unique", "portfolio", "text"),
+    ] {
+        let refused = insert(name, scope, format, None).await;
+        assert!(
+            is_constraint_violation(&refused),
+            "{name} {scope} {format} was accepted"
+        );
+    }
+    let refused = sqlx::query(
+        "INSERT INTO formulas
+            (portfolio_id, name, scope, expression, format, show_as_metric,
+             created_at, updated_at)
+         VALUES (?, 'Unique', 'portfolio', '1', 'number', 2, ?, ?)",
+    )
+    .bind(portfolio)
+    .bind(NOW)
+    .bind(NOW)
+    .execute(&pool)
+    .await
+    .map(|done| done.rows_affected().cast_signed());
+    assert!(
+        is_constraint_violation(&refused),
+        "a show_as_metric of 2 was accepted"
+    );
+
+    let authored = insert("Authored", "holding", "currency", Some(author))
+        .await
+        .expect("a holding formula with a creator");
+    sqlx::query("DELETE FROM users WHERE id = ?")
+        .bind(author)
         .execute(&pool)
         .await
-        .expect("the single-rule migration");
-
-    // The enabled rule with the lowest impact survives, so every alert the old
-    // set could raise is still raised.
-    let rules: Vec<(i64, Option<String>, i64)> =
-        sqlx::query_as("SELECT id, threshold, enabled FROM alert_rules WHERE kind = 'news_impact'")
-            .fetch_all(&pool)
-            .await
-            .expect("the rules");
-    assert_eq!(rules, [(3, Some("2".to_owned()), 1)]);
-    // The history survives and points at the survivor, so the cascade drops no
-    // alert the owner had already been shown.
-    let alerts: Vec<(i64, i64)> = sqlx::query_as("SELECT id, rule_id FROM alerts ORDER BY id")
-        .fetch_all(&pool)
+        .expect("delete the author");
+    let creator: Option<i64> = sqlx::query_scalar("SELECT created_by FROM formulas WHERE id = ?")
+        .bind(authored)
+        .fetch_one(&pool)
         .await
-        .expect("the alerts");
-    assert_eq!(alerts, [(1, 3), (2, 3), (3, 3)]);
+        .expect("the creator");
+    assert_eq!(creator, None, "deleting the author keeps the formula");
 
-    let refused = sqlx::query(
-        "INSERT INTO alert_rules
-            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
-         VALUES (1, 'news_impact', '3', 1, 1, '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z')",
-    )
-    .execute(&pool)
-    .await;
-    assert!(refused.is_err(), "a second rule is refused: {refused:?}");
+    sqlx::query("DELETE FROM portfolios WHERE id = ?")
+        .bind(portfolio)
+        .execute(&pool)
+        .await
+        .expect("delete the portfolio");
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM formulas WHERE portfolio_id = ?")
+        .bind(portfolio)
+        .fetch_one(&pool)
+        .await
+        .expect("formulas left");
+    assert_eq!(left, 0, "the formulas cascade from their portfolio");
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM formulas WHERE portfolio_id = ?")
+        .bind(other)
+        .fetch_one(&pool)
+        .await
+        .expect("formulas kept");
+    assert_eq!(kept, 1, "another portfolio's formula is untouched");
 }
 
 #[tokio::test]

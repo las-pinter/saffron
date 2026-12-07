@@ -25,6 +25,18 @@ pub use error::FormulaError;
 pub use eval::{Context, EvalError, Value};
 pub use schema::{Field, Function};
 
+/// The names of the fields `scope` may read, in table order.
+#[must_use]
+pub fn fields(scope: Scope) -> Vec<&'static str> {
+    schema::field_names(scope)
+}
+
+/// The signatures of the functions `scope` may call, in table order.
+#[must_use]
+pub fn function_signatures(scope: Scope) -> Vec<&'static str> {
+    schema::function_signatures(scope)
+}
+
 /// The longest expression accepted, in characters.
 pub const MAX_CHARS: usize = 2_000;
 /// The deepest expression tree and parse nesting accepted.

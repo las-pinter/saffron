@@ -229,6 +229,7 @@ pub fn text_of(
         Some(RuleKind::Concentration) => "Concentration",
         Some(RuleKind::StalePrice) => "Stale price",
         Some(RuleKind::NewsImpact) => "News impact",
+        Some(RuleKind::Formula) => "Formula alert",
         None => "Alert",
     };
     let target = instrument
@@ -274,6 +275,14 @@ pub fn text_of(
         }
         Some(RuleKind::NewsImpact) => {
             format!("{portfolio_name}: {target} (impact {value}/5)")
+        }
+        Some(RuleKind::Formula) => {
+            let formula = alert.detail.as_deref().unwrap_or("formula");
+            if instrument.is_some() {
+                format!("{portfolio_name}: {target} matched the formula {formula}")
+            } else {
+                format!("{portfolio_name}: the formula {formula} matched")
+            }
         }
         None => format!("{portfolio_name}: {target} — {value}"),
     };
@@ -393,6 +402,24 @@ mod tests {
                 false,
                 "Saffron: News impact",
                 "Home: Nokia wins the order (impact 5/5)",
+            ),
+            (
+                "formula",
+                "1",
+                None,
+                Some("Watch drift"),
+                true,
+                "Saffron: Formula alert",
+                "Home: Nokia matched the formula Watch drift",
+            ),
+            (
+                "formula",
+                "1",
+                None,
+                Some("Watch drift"),
+                false,
+                "Saffron: Formula alert",
+                "Home: the formula Watch drift matched",
             ),
         ];
         for (kind, value, threshold, detail, named, title, body) in cases {

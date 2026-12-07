@@ -164,93 +164,102 @@ impl Field {
     }
 }
 
-/// A built-in function a formula may call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Function {
-    /// `abs(number)`
-    Abs,
-    /// `min(number, number, ...)`
-    Min,
-    /// `max(number, number, ...)`
-    Max,
-    /// `round(number, places)`
-    Round,
-    /// `portfolio.asset_class_weight("Stock")`
-    AssetClassWeight,
-    /// `portfolio.region_weight("Europe")`
-    RegionWeight,
-    /// `portfolio.asset_class_drift("Stock")`
-    AssetClassDrift,
-    /// `portfolio.region_drift("Europe")`
-    RegionDrift,
-    /// `portfolio.max_weight()`
-    MaxWeight,
-    /// `portfolio.top_weight(n)`
-    TopWeight,
+/// Defines the function enum, its matches, and its signature table from one
+/// list, so a new function cannot be added to one and forgotten in another.
+macro_rules! functions {
+    ($(
+        $(#[$doc:meta])*
+        $variant:ident => $name:literal, $signature:literal, $arity:expr, $scope:expr
+    ),* $(,)?) => {
+        /// A built-in function a formula may call.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Function {
+            $( $(#[$doc])* $variant, )*
+        }
+
+        impl Function {
+            /// The function's source name.
+            #[must_use]
+            pub(crate) fn name(self) -> &'static str {
+                match self { $( Self::$variant => $name, )* }
+            }
+
+            /// The function named `name`, if there is one.
+            pub(crate) fn parse(name: &str) -> Option<Self> {
+                match name {
+                    $( $name => Some(Self::$variant), )*
+                    _ => None,
+                }
+            }
+
+            /// How many arguments the function takes.
+            pub(crate) fn arity(self) -> Arity {
+                match self { $( Self::$variant => $arity, )* }
+            }
+
+            /// The scope a function needs, when it is not available in both.
+            pub(crate) fn scope(self) -> Option<Scope> {
+                match self { $( Self::$variant => $scope, )* }
+            }
+        }
+
+        /// Every function with its signature, in a stable order. The signatures
+        /// are the reference an AI prompt or a help panel shows.
+        const FUNCTIONS: &[(Function, &str)] = &[
+            $( (Function::$variant, $signature), )*
+        ];
+    };
 }
 
-impl Function {
-    /// The function's source name.
-    #[must_use]
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Abs => "abs",
-            Self::Min => "min",
-            Self::Max => "max",
-            Self::Round => "round",
-            Self::AssetClassWeight => "portfolio.asset_class_weight",
-            Self::RegionWeight => "portfolio.region_weight",
-            Self::AssetClassDrift => "portfolio.asset_class_drift",
-            Self::RegionDrift => "portfolio.region_drift",
-            Self::MaxWeight => "portfolio.max_weight",
-            Self::TopWeight => "portfolio.top_weight",
-        }
-    }
+functions! {
+    /// `abs(number)`
+    Abs => "abs", "abs(number)", Arity::Exact(1), None,
+    /// `min(number, number, ...)`
+    Min => "min", "min(number, number, ...)", Arity::AtLeast(2), None,
+    /// `max(number, number, ...)`
+    Max => "max", "max(number, number, ...)", Arity::AtLeast(2), None,
+    /// `round(number, places)`
+    Round => "round", "round(number, places)", Arity::Exact(2), None,
+    /// `portfolio.asset_class_weight("equity")`
+    AssetClassWeight => "portfolio.asset_class_weight",
+        "portfolio.asset_class_weight(\"equity\")",
+        Arity::Exact(1), Some(Scope::Portfolio),
+    /// `portfolio.region_weight("europe")`
+    RegionWeight => "portfolio.region_weight",
+        "portfolio.region_weight(\"europe\")",
+        Arity::Exact(1), Some(Scope::Portfolio),
+    /// `portfolio.asset_class_drift("equity")`
+    AssetClassDrift => "portfolio.asset_class_drift",
+        "portfolio.asset_class_drift(\"equity\")",
+        Arity::Exact(1), Some(Scope::Portfolio),
+    /// `portfolio.region_drift("europe")`
+    RegionDrift => "portfolio.region_drift",
+        "portfolio.region_drift(\"europe\")",
+        Arity::Exact(1), Some(Scope::Portfolio),
+    /// `portfolio.max_weight()`
+    MaxWeight => "portfolio.max_weight", "portfolio.max_weight()",
+        Arity::Exact(0), Some(Scope::Portfolio),
+    /// `portfolio.top_weight(n)`
+    TopWeight => "portfolio.top_weight", "portfolio.top_weight(n)",
+        Arity::Exact(1), Some(Scope::Portfolio),
+}
 
-    /// The function named `name`, if there is one.
-    pub(crate) fn parse(name: &str) -> Option<Self> {
-        match name {
-            "abs" => Some(Self::Abs),
-            "min" => Some(Self::Min),
-            "max" => Some(Self::Max),
-            "round" => Some(Self::Round),
-            "portfolio.asset_class_weight" => Some(Self::AssetClassWeight),
-            "portfolio.region_weight" => Some(Self::RegionWeight),
-            "portfolio.asset_class_drift" => Some(Self::AssetClassDrift),
-            "portfolio.region_drift" => Some(Self::RegionDrift),
-            "portfolio.max_weight" => Some(Self::MaxWeight),
-            "portfolio.top_weight" => Some(Self::TopWeight),
-            _ => None,
-        }
-    }
+/// The names of the fields `scope` may read, in table order.
+pub(crate) fn field_names(scope: Scope) -> Vec<&'static str> {
+    let table = match scope {
+        Scope::Portfolio => PORTFOLIO_FIELDS,
+        Scope::Holding => HOLDING_FIELDS,
+    };
+    table.iter().map(|(name, _)| *name).collect()
+}
 
-    /// How many arguments the function takes.
-    pub(crate) fn arity(self) -> Arity {
-        match self {
-            Self::Abs
-            | Self::AssetClassWeight
-            | Self::RegionWeight
-            | Self::AssetClassDrift
-            | Self::RegionDrift
-            | Self::TopWeight => Arity::Exact(1),
-            Self::Min | Self::Max => Arity::AtLeast(2),
-            Self::Round => Arity::Exact(2),
-            Self::MaxWeight => Arity::Exact(0),
-        }
-    }
-
-    /// The scope a function needs, when it is not available in both.
-    pub(crate) fn scope(self) -> Option<Scope> {
-        match self {
-            Self::Abs | Self::Min | Self::Max | Self::Round => None,
-            Self::AssetClassWeight
-            | Self::RegionWeight
-            | Self::AssetClassDrift
-            | Self::RegionDrift
-            | Self::MaxWeight
-            | Self::TopWeight => Some(Scope::Portfolio),
-        }
-    }
+/// The signatures of the functions `scope` may call.
+pub(crate) fn function_signatures(scope: Scope) -> Vec<&'static str> {
+    FUNCTIONS
+        .iter()
+        .filter(|(function, _)| function.scope().is_none_or(|needed| needed == scope))
+        .map(|(_, signature)| *signature)
+        .collect()
 }
 
 /// How many arguments a function accepts.
@@ -279,6 +288,53 @@ impl Arity {
             Self::Exact(2) => "two arguments",
             Self::AtLeast(2) => "at least two arguments",
             Self::Exact(_) | Self::AtLeast(_) => "a different number of arguments",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_name_lists_follow_the_scope() {
+        let portfolio = field_names(Scope::Portfolio);
+        assert!(portfolio.contains(&"portfolio.total_value"));
+        assert!(!portfolio.contains(&"holding.quantity"));
+
+        let holding = field_names(Scope::Holding);
+        assert!(holding.contains(&"holding.quantity"));
+        assert!(!holding.contains(&"portfolio.total_value"));
+
+        let portfolio_functions = function_signatures(Scope::Portfolio);
+        assert!(
+            portfolio_functions
+                .iter()
+                .any(|signature| signature.starts_with("portfolio.max_weight"))
+        );
+        let holding_functions = function_signatures(Scope::Holding);
+        assert!(
+            !holding_functions
+                .iter()
+                .any(|signature| signature.starts_with("portfolio.max_weight"))
+        );
+        assert!(holding_functions.contains(&"abs(number)"));
+
+        assert!(
+            holding_functions.contains(&"round(number, places)"),
+            "the signatures carry their arguments"
+        );
+    }
+
+    #[test]
+    fn every_function_round_trips_through_its_name() {
+        for (function, signature) in FUNCTIONS {
+            assert_eq!(Function::parse(function.name()), Some(*function));
+            assert!(
+                signature.starts_with(&format!("{}(", function.name())),
+                "{signature} does not open with {}(",
+                function.name()
+            );
         }
     }
 }

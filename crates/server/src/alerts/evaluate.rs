@@ -14,6 +14,7 @@ use saffron_db::{
     prices, time, transactions,
 };
 
+use super::formula::FormulaPass;
 use crate::{
     alerts::{COOLDOWN_HOURS, RuleKind},
     error::ApiResult,
@@ -25,7 +26,7 @@ use crate::{
 pub const DRAWDOWN_DAYS: i64 = 365;
 
 /// A rule that fired, ready to be stored.
-struct Candidate {
+pub(super) struct Candidate {
     kind: RuleKind,
     alert: NewAlert,
 }
@@ -48,6 +49,12 @@ pub async fn portfolio(state: &AppState, portfolio: &Portfolio) -> ApiResult<Vec
     } else {
         None
     };
+    // Formula rules read their own context; it is built once for the whole pass.
+    let formula_pass = if rules.iter().any(is_formula) {
+        Some(FormulaPass::build(state, portfolio).await?)
+    } else {
+        None
+    };
     let mut candidates = Vec::new();
     for rule in &rules {
         let Some(kind) = RuleKind::parse(&rule.kind) else {
@@ -63,12 +70,20 @@ pub async fn portfolio(state: &AppState, portfolio: &Portfolio) -> ApiResult<Vec
             RuleKind::Drift => drift(report.as_ref(), rule),
             RuleKind::Concentration => concentration(report.as_ref(), rule),
             RuleKind::StalePrice => stale(state, report.as_ref(), rule).await?,
-            // The news impact run raises these, not this pass.
+            // The news impact run raises news-impact rules.
             RuleKind::NewsImpact => Vec::new(),
+            RuleKind::Formula => formula_pass
+                .as_ref()
+                .map_or_else(Vec::new, |pass| pass.candidates(rule)),
         };
         candidates.extend(fired);
     }
     store(state, candidates, now).await
+}
+
+/// Whether `rule` watches a formula.
+fn is_formula(rule: &Rule) -> bool {
+    rule.kind == RuleKind::Formula.as_str()
 }
 
 /// Whether a rule reads the performance report.
@@ -76,7 +91,7 @@ fn needs_report(rule: &Rule) -> bool {
     RuleKind::parse(&rule.kind).is_some_and(|kind| {
         !matches!(
             kind,
-            RuleKind::PriceAbove | RuleKind::PriceBelow | RuleKind::NewsImpact
+            RuleKind::PriceAbove | RuleKind::PriceBelow | RuleKind::NewsImpact | RuleKind::Formula
         )
     })
 }
@@ -265,7 +280,7 @@ async fn stale(
 }
 
 /// A candidate alert for `rule`.
-fn fired(
+pub(super) fn fired(
     rule: &Rule,
     kind: RuleKind,
     instrument_id: Option<i64>,

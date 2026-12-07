@@ -15,7 +15,7 @@ pub use agent::{Loop, closing_system, converse, run_tool, scheduled_search, sear
 pub(crate) use budget::parse_reply_budget;
 pub use budget::{
     Job, MAX_REPLY_TOKENS, REPLY_BUDGET_ASK, REPLY_BUDGET_CALL, REPLY_BUDGET_DIGEST,
-    REPLY_BUDGET_DISCOVERY, REPLY_BUDGET_NEWS, reply_budget,
+    REPLY_BUDGET_DISCOVERY, REPLY_BUDGET_FORMULA, REPLY_BUDGET_NEWS, reply_budget,
 };
 pub use call::{Call, check_search_cap, complete, log_search, note_unreadable};
 pub use saffron_ai::prompt::HoldingLine;

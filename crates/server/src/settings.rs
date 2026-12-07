@@ -122,6 +122,8 @@ pub struct SettingsPatch {
     #[serde(default)]
     pub(crate) ai_reply_budget_discovery: Option<String>,
     #[serde(default)]
+    pub(crate) ai_reply_budget_formula: Option<String>,
+    #[serde(default)]
     pub(crate) ai_exa_key: Option<String>,
     #[serde(default)]
     pub(crate) ai_exa_base: Option<String>,

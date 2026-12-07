@@ -11,6 +11,7 @@ import { NoPortfolioCard } from '@/portfolio/NoPortfolioCard'
 import { RuleList } from '@/alerts/RuleList'
 import { INSTRUMENT_KINDS } from '@/lib/alerts'
 import { usePortfolio } from '@/portfolio/context'
+import { FormulasSection } from '@/pages/formulas/FormulasSection'
 import { AiSection } from './holding/AiSection'
 import { HoldingTransactions } from './holding/HoldingTransactions'
 import { ManualPriceForm } from './holding/ManualPriceForm'
@@ -35,6 +36,14 @@ interface BodyProps {
 function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
   const { t } = useTranslation()
   const holding = useHolding(portfolio.id, instrumentId, range)
+  // A save on this page changes the figures above and the formula values, so
+  // one counter tells the formula panel to read again.
+  const [version, setVersion] = useState(0)
+
+  async function reload() {
+    await holding.reload()
+    setVersion((current) => current + 1)
+  }
 
   const instrument = holding.instrument
   const price = instrument?.latest_price ?? null
@@ -164,7 +173,7 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
                 key={instrument.id}
                 instrumentId={instrument.id}
                 currency={instrument.currency}
-                onSaved={holding.reload}
+                onSaved={reload}
               />
             ) : null}
           </Card>
@@ -284,6 +293,13 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
                   </section>
                 ))}
           </Card>
+          <FormulasSection
+            key={`${instrumentId.toString()}:${version.toString()}`}
+            portfolio={portfolio}
+            scope="holding"
+            instrumentId={instrumentId}
+            accounts={accounts}
+          />
           {instrument ? (
             <Card
               title={t('alerts.rules.instrumentTitle')}
@@ -303,7 +319,7 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
             lots={lots}
             rows={ownRows}
             canWrite={canWrite}
-            reload={holding.reload}
+            reload={reload}
           />
         </>
       ) : null}

@@ -13,6 +13,7 @@ import { refreshPrices } from '@/lib/refresh'
 import { NoPortfolioCard } from '@/portfolio/NoPortfolioCard'
 import { AttentionList } from '@/alerts/AttentionList'
 import { usePortfolio } from '@/portfolio/context'
+import { FormulasSection } from '@/pages/formulas/FormulasSection'
 import { Holdings } from './Holdings'
 import { NetWorth } from './NetWorth'
 import { RangePicker } from '@/components/RangePicker'
@@ -202,6 +203,7 @@ function OverviewView({ portfolio }: ViewProps) {
           <NetWorth performance={overview.performance} positions={overview.positions} />
           <AttentionList portfolioId={portfolio.id} />
           <Holdings positions={overview.positions} accounts={overview.accounts} />
+          <FormulasSection portfolio={portfolio} scope="portfolio" />
           <Allocation performance={overview.performance} />
           <Gaps performance={overview.performance} positions={overview.positions} />
         </>

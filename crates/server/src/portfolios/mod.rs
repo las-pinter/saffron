@@ -75,6 +75,7 @@ pub fn one_portfolio(state: AppState) -> Router<AppState> {
         .merge(crate::digest::routes())
         .merge(crate::discovery::routes())
         .merge(crate::alerts::routes())
+        .merge(crate::formulas::routes())
         .merge(crate::news::routes())
         .route("/benchmark", put(set_benchmark))
         .route("/import", post(imports::run))

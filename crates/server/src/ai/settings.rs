@@ -68,6 +68,9 @@ pub struct AiView {
     /// The stored reply budget of the discovery review; empty means the
     /// default.
     pub reply_budget_discovery: String,
+    /// The stored reply budget of one formula suggestion; empty means the
+    /// default.
+    pub reply_budget_formula: String,
     /// The built-in reply budget of each job, shown as the form's hints.
     pub reply_budget_defaults: ReplyBudgetDefaults,
     /// The largest reply budget the server accepts, in tokens.
@@ -87,6 +90,8 @@ pub struct ReplyBudgetDefaults {
     pub ask: u32,
     /// The discovery review.
     pub discovery: u32,
+    /// One formula suggestion.
+    pub formula: u32,
 }
 
 /// The AI settings as they stand.
@@ -132,12 +137,14 @@ pub(crate) async fn view(state: &AppState) -> ApiResult<AiView> {
         reply_budget_news: ai::text_or(state, ai::REPLY_BUDGET_NEWS, "").await?,
         reply_budget_ask: ai::text_or(state, ai::REPLY_BUDGET_ASK, "").await?,
         reply_budget_discovery: ai::text_or(state, ai::REPLY_BUDGET_DISCOVERY, "").await?,
+        reply_budget_formula: ai::text_or(state, ai::REPLY_BUDGET_FORMULA, "").await?,
         reply_budget_defaults: ReplyBudgetDefaults {
             digest: ai::Job::Digest.default_tokens(),
             call: ai::Job::Call.default_tokens(),
             news: ai::Job::News.default_tokens(),
             ask: ai::Job::Ask.default_tokens(),
             discovery: ai::Job::Discovery.default_tokens(),
+            formula: ai::Job::Formula.default_tokens(),
         },
         reply_budget_max: ai::MAX_REPLY_TOKENS,
     })
@@ -174,6 +181,7 @@ pub(crate) struct Changes {
     pub reply_budget_news: Option<String>,
     pub reply_budget_ask: Option<String>,
     pub reply_budget_discovery: Option<String>,
+    pub reply_budget_formula: Option<String>,
     pub exa_key: KeyChange,
     pub exa_base: Option<String>,
     pub scheduled_search: Option<bool>,
@@ -240,31 +248,12 @@ pub(crate) fn prepare(state: &AppState, patch: &SettingsPatch) -> ApiResult<Chan
             .as_deref()
             .map(|text| check_prices(text.trim()))
             .transpose()?,
-        reply_budget_digest: patch
-            .ai_reply_budget_digest
-            .as_deref()
-            .map(|text| check_reply_budget(text.trim()))
-            .transpose()?,
-        reply_budget_call: patch
-            .ai_reply_budget_call
-            .as_deref()
-            .map(|text| check_reply_budget(text.trim()))
-            .transpose()?,
-        reply_budget_news: patch
-            .ai_reply_budget_news
-            .as_deref()
-            .map(|text| check_reply_budget(text.trim()))
-            .transpose()?,
-        reply_budget_ask: patch
-            .ai_reply_budget_ask
-            .as_deref()
-            .map(|text| check_reply_budget(text.trim()))
-            .transpose()?,
-        reply_budget_discovery: patch
-            .ai_reply_budget_discovery
-            .as_deref()
-            .map(|text| check_reply_budget(text.trim()))
-            .transpose()?,
+        reply_budget_digest: budget_field(patch.ai_reply_budget_digest.as_deref())?,
+        reply_budget_call: budget_field(patch.ai_reply_budget_call.as_deref())?,
+        reply_budget_news: budget_field(patch.ai_reply_budget_news.as_deref())?,
+        reply_budget_ask: budget_field(patch.ai_reply_budget_ask.as_deref())?,
+        reply_budget_discovery: budget_field(patch.ai_reply_budget_discovery.as_deref())?,
+        reply_budget_formula: budget_field(patch.ai_reply_budget_formula.as_deref())?,
         exa_key: seal_field(
             state,
             patch.ai_exa_key.as_deref(),
@@ -350,6 +339,7 @@ pub(crate) async fn apply(state: &AppState, user_id: i64, changes: &Changes) -> 
         (ai::REPLY_BUDGET_NEWS, &changes.reply_budget_news),
         (ai::REPLY_BUDGET_ASK, &changes.reply_budget_ask),
         (ai::REPLY_BUDGET_DISCOVERY, &changes.reply_budget_discovery),
+        (ai::REPLY_BUDGET_FORMULA, &changes.reply_budget_formula),
     ] {
         if let Some(value) = value {
             store(state, key, value, user_id, "reply_budget").await?;
@@ -421,6 +411,11 @@ fn check_prices(text: &str) -> ApiResult<String> {
     saffron_ai::pricing::overrides(text)
         .map_err(|error| ApiError::bad_request("invalid_prices", error.to_string()))?;
     Ok(text.to_owned())
+}
+
+/// One checked reply-budget field.
+fn budget_field(text: Option<&str>) -> ApiResult<Option<String>> {
+    text.map(|text| check_reply_budget(text.trim())).transpose()
 }
 
 /// A reply budget: empty clears it to the default, otherwise a whole number of

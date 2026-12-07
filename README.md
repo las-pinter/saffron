@@ -41,6 +41,10 @@ providers are configuration.
 - **An inbox that matters.** Alerts for prices, daily moves, drawdown, drift,
   concentration, stale prices, and news impact, in the app and on your phone
   through ntfy.
+- **Formulas you write.** Safe expressions for custom metrics on the overview
+  or a holding, and for alert conditions that inherit the same inbox, push, and
+  cooldown; AI can draft one from a plain-language request. See
+  [`docs/FORMULAS.md`](docs/FORMULAS.md).
 - **News for what you hold.** Nasdaq company announcements hourly and Google
   News every two hours, with optional AI readings of how a story touches your
   position.

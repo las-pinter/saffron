@@ -8,6 +8,7 @@
 //! same condition alerts one person once a day, not once a tick.
 
 pub mod evaluate;
+mod formula;
 pub mod rules;
 pub mod schedule;
 mod threshold;
