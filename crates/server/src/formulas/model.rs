@@ -1,7 +1,7 @@
 //! The formula API's types: the requests it accepts, the views it answers, and
 //! the checks a definition passes before it is stored.
 
-use saffron_core::formula::{EvalError, Scope, Value};
+use saffron_core::formula::{EvalError, Scope, Value, fields, function_signatures};
 use saffron_db::{alerts::Rule, decimal, formulas::Formula as Stored};
 use serde::{Deserialize, Serialize};
 
@@ -230,6 +230,39 @@ pub struct PreviewView {
     /// One value for a portfolio expression, and one per matching holding for a
     /// holding expression.
     pub values: Vec<FormulaValueView>,
+}
+
+/// The field and function reference a formula author reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FormulaSchemaView {
+    /// The portfolio scope's names.
+    pub portfolio: ScopeSchemaView,
+    /// The holding scope's names.
+    pub holding: ScopeSchemaView,
+}
+
+/// One scope's field and function names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScopeSchemaView {
+    /// The field names.
+    pub fields: Vec<&'static str>,
+    /// The function signatures, each with its arguments.
+    pub functions: Vec<&'static str>,
+}
+
+/// The reference for both scopes, read from the engine's own tables.
+#[must_use]
+pub fn schema() -> FormulaSchemaView {
+    FormulaSchemaView {
+        portfolio: ScopeSchemaView {
+            fields: fields(Scope::Portfolio),
+            functions: function_signatures(Scope::Portfolio),
+        },
+        holding: ScopeSchemaView {
+            fields: fields(Scope::Holding),
+            functions: function_signatures(Scope::Holding),
+        },
+    }
 }
 
 /// Body of `POST /api/portfolios/{portfolio_id}/formulas`.

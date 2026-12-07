@@ -19,8 +19,8 @@ use saffron_db::{
 use super::{
     context::{Contexts, contexts},
     model::{
-        CreateRequest, FormulaFormat, FormulaScope, FormulaValueView, FormulaView, ListQuery,
-        PreviewRequest, PreviewView, UpdateRequest,
+        CreateRequest, FormulaFormat, FormulaSchemaView, FormulaScope, FormulaValueView,
+        FormulaView, ListQuery, PreviewRequest, PreviewView, UpdateRequest,
     },
     validation::{MAX_FORMULAS, check_description, check_expression, check_name, nothing_enabled},
 };
@@ -38,6 +38,7 @@ use crate::{
 pub fn routes() -> axum::Router<AppState> {
     axum::Router::new()
         .route("/formulas", get(list).post(create))
+        .route("/formulas/schema", get(schema))
         .route("/formulas/preview", post(preview))
         .route("/formulas/suggest", post(super::suggest::suggest))
         .route("/formulas/{formula_id}", patch(update).delete(delete))
@@ -329,6 +330,11 @@ pub async fn delete(
         .await;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `GET /api/portfolios/{portfolio_id}/formulas/schema`
+pub async fn schema() -> Json<FormulaSchemaView> {
+    Json(super::model::schema())
 }
 
 /// `POST /api/portfolios/{portfolio_id}/formulas/preview`

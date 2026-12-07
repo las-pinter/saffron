@@ -241,6 +241,40 @@ async fn a_viewer_reads_formulas_but_may_not_write_them() {
 }
 
 #[tokio::test]
+async fn the_schema_reference_follows_each_scope() {
+    let Household { app, admin, member } = household().await;
+    let portfolio = portfolio(&app, &admin, "Home").await;
+    share(&app, &admin, &portfolio, "member", "viewer").await;
+    let path = format!("/api/portfolios/{portfolio}/formulas/schema");
+
+    let reply = app.get(&path).cookie(&member).send().await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    let schema = reply.json();
+    let fields = |scope: &str| {
+        schema[scope]["fields"]
+            .as_array()
+            .expect("a field list")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+    };
+    let functions = |scope: &str| {
+        schema[scope]["functions"]
+            .as_array()
+            .expect("a function list")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+    };
+
+    assert!(fields("portfolio").contains(&"portfolio.total_value"));
+    assert!(!fields("portfolio").contains(&"holding.quantity"));
+    assert!(fields("holding").contains(&"holding.quantity"));
+    assert!(functions("holding").contains(&"round(number, places)"));
+    assert!(!functions("holding").contains(&"portfolio.max_weight()"));
+}
+
+#[tokio::test]
 async fn formula_requests_are_validated() {
     let f = fixture().await;
     let long_name = "n".repeat(81);
