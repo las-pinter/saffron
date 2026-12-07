@@ -572,7 +572,8 @@
       "drift": "Allocation drift",
       "concentration": "Concentration",
       "stale_price": "Stale price",
-      "news_impact": "News impact"
+      "news_impact": "News impact",
+      "formula": "Formula"
     },
     "kindHint": {
       "price_above": "fires when the price closes above the threshold",
@@ -592,7 +593,9 @@
       "drift": "{{name}} is {{value}} from its target",
       "concentration": "{{name}} has a weight of {{value}}",
       "stale_price": "The price of {{name}} ({{date}}) is {{days}} business days old",
-      "news_impact": "{{name}} — impact {{value}}/5"
+      "news_impact": "{{name}} — impact {{value}}/5",
+      "formula": "The formula {{formula}} matched",
+      "formula_holding": "{{name}} matched the formula {{formula}}"
     },
     "rules": {
       "empty": "No rules here yet.",

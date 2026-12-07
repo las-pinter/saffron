@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { i18n } from '@/i18n'
 import { formatDate, formatPoints } from './format'
-import { alertLine, thresholdText, type AlertView, type RuleView } from './alerts'
+import { alertLine, needsThreshold, thresholdText, type AlertView, type RuleView } from './alerts'
 
 const DRIFT: AlertView = {
   id: 7,
@@ -50,6 +50,32 @@ describe('alertLine', () => {
     ).toBe('Nokia wins an order — impact 5/5')
   })
 
+  it('names the formula a portfolio alert matched', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(alertLine({ ...DRIFT, kind: 'formula', detail: 'Drift watch', value: '1' }, t)).toBe(
+      'The formula Drift watch matched',
+    )
+  })
+
+  it('names the holding and the formula a holding alert matched', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(
+      alertLine(
+        {
+          ...DRIFT,
+          kind: 'formula',
+          detail: 'Watch drift',
+          instrument_id: 3,
+          instrument_name: 'Nokia',
+          value: '1',
+        },
+        t,
+      ),
+    ).toBe('Nokia matched the formula Watch drift')
+  })
+
   it('shows a stale price with its day in the interface words', () => {
     const t = i18n.getFixedT('en')
 
@@ -86,5 +112,11 @@ describe('thresholdText', () => {
     const t = i18n.getFixedT('en')
 
     expect(thresholdText(rule, null, t)).toBe('impact at least 4')
+  })
+})
+
+describe('needsThreshold', () => {
+  it('keeps a formula rule from showing a threshold', () => {
+    expect(needsThreshold('formula')).toBe(false)
   })
 })

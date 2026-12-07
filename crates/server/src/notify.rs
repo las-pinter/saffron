@@ -403,6 +403,24 @@ mod tests {
                 "Saffron: News impact",
                 "Home: Nokia wins the order (impact 5/5)",
             ),
+            (
+                "formula",
+                "1",
+                None,
+                Some("Watch drift"),
+                true,
+                "Saffron: Formula alert",
+                "Home: Nokia matched the formula Watch drift",
+            ),
+            (
+                "formula",
+                "1",
+                None,
+                Some("Watch drift"),
+                false,
+                "Saffron: Formula alert",
+                "Home: the formula Watch drift matched",
+            ),
         ];
         for (kind, value, threshold, detail, named, title, body) in cases {
             let mut alert = alert(kind, value, threshold);
