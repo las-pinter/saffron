@@ -1,5 +1,12 @@
 import { useId, type ComponentProps } from 'react'
 
+/** The label style every text control shares. */
+export const fieldLabelClass = 'block text-sm font-medium text-sf-text-secondary'
+
+/** The input style every text control shares. */
+export const fieldInputClass =
+  'mt-1.5 h-11 w-full rounded-lg border border-sf-border bg-sf-surface-sunken px-3 text-foreground placeholder:text-sf-text-muted'
+
 interface FieldProps extends ComponentProps<'input'> {
   label: string
   hint?: string
@@ -13,13 +20,13 @@ export function Field({ label, hint, id, className = '', ...props }: FieldProps)
 
   return (
     <div>
-      <label htmlFor={inputId} className="block text-sm font-medium text-sf-text-secondary">
+      <label htmlFor={inputId} className={fieldLabelClass}>
         {label}
       </label>
       <input
         id={inputId}
         aria-describedby={hintId}
-        className={`mt-1.5 h-11 w-full rounded-lg border border-sf-border bg-sf-surface-sunken px-3 text-foreground placeholder:text-sf-text-muted ${className}`}
+        className={`${fieldInputClass} ${className}`}
         {...props}
       />
       {hint ? (

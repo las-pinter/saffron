@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DateField } from '@/components/DateField'
 import { ErrorText } from '@/components/Feedback'
 import { Field, SelectField } from '@/components/Field'
 import { Button } from '@/components/ui/button'
@@ -18,7 +19,7 @@ import {
   type TransactionKind,
 } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
-import { formatDate, todayIso } from '@/lib/format'
+import { todayIso } from '@/lib/format'
 import { InstrumentPicker, type PickedInstrument } from './InstrumentPicker'
 
 /** Seeds a new row from the surface that opened the form. */
@@ -89,6 +90,7 @@ export function TransactionForm({
   const [note, setNote] = useState(initial?.note ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [dateAttempted, setDateAttempted] = useState(false)
 
   const account = accounts.find((row) => row.id === accountId)
   const effectiveCurrency = currency.trim() === '' ? (account?.currency ?? '') : currency
@@ -117,6 +119,11 @@ export function TransactionForm({
     setError(null)
     if (accountId === 0) {
       setError(t('holdings.transactions.accountNeeded'))
+      return
+    }
+    // The field shows the format error once this form asks it to.
+    if (date === '') {
+      setDateAttempted(true)
       return
     }
     if (kindNeedsInstrument(kind) && instrument === null) {
@@ -191,14 +198,13 @@ export function TransactionForm({
             </option>
           ))}
         </SelectField>
-        <Field
+        <DateField
           label={t('holdings.transactions.date')}
           name="date"
-          type="date"
           required
-          hint={formatDate(date)}
+          revealInvalid={dateAttempted}
           value={date}
-          onChange={(event) => setDate(event.target.value)}
+          onChange={setDate}
         />
         {kindNeedsQuantity(kind) ? (
           <Field

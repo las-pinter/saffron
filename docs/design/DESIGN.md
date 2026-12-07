@@ -134,9 +134,11 @@ Rules:
   (narrow space for thousands, comma for decimals). Format through `Intl`
   with the user's locale; do not hand-build strings.
 - Calendar days use `DD/MM/YYYY` (for example `04/12/2026`), formatted through
-  `Intl` with the `en-GB` day format; times stay in the user's locale. A native
-  date input keeps the browser's own day order, so a form shows the chosen day
-  in `DD/MM/YYYY` beneath it.
+  `Intl` with the `en-GB` day format; times stay in the user's locale. A day is
+  entered in a text field as `DD/MM/YYYY`, not a native date input: the browser
+  draws a native control in its own day order, and the page cannot change it.
+  The field also parses `D/M/YYYY` and eight digits, and normalizes to
+  `DD/MM/YYYY` on blur.
 - Percentages: `+1,22 %`. Percentage-point differences: `−1,3 pp`.
 - Every price and every computed figure shown with an AI opinion carries an
   "as of" time (e.g. "prices as of 17:35 EET", "NAV 23 Nov" for funds).

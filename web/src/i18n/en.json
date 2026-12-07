@@ -5,6 +5,8 @@
   "common": {
     "about": "About {{label}}",
     "cancel": "Cancel",
+    "dateInvalid": "Enter the day as DD/MM/YYYY.",
+    "datePlaceholder": "DD/MM/YYYY",
     "error": "Something went wrong. Try again.",
     "loading": "Loading…",
     "remove": "Remove",

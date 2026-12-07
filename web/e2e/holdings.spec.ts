@@ -133,6 +133,7 @@ test('a buy is recorded and its holding shows the right value', async ({ page })
 
   const transactions = page.getByRole('region', { name: 'Transactions' })
   await transactions.getByRole('button', { name: 'Add transaction' }).click()
+  await expect(page.getByLabel('Date')).toHaveValue(/^\d{2}\/\d{2}\/\d{4}$/)
   await page.getByLabel('Find an instrument').fill('Nokia')
   await page.getByRole('button', { name: 'Search' }).click()
   await page.getByRole('button', { name: /Nokia Oyj/ }).click()

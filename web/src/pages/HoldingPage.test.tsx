@@ -74,6 +74,7 @@ describe('HoldingPage', () => {
     renderApp('/holdings/3')
 
     const priceRegion = within(await screen.findByRole('region', { name: 'Price' }))
+    expect(priceRegion.getByLabelText('Date')).toHaveValue(formatDate(date))
     await userEvent.type(priceRegion.getByLabelText('Price (EUR)'), '6.50')
     await userEvent.click(priceRegion.getByRole('button', { name: 'Add price' }))
 

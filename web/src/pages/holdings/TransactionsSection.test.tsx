@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatDate } from '@/lib/format'
@@ -282,9 +282,9 @@ describe('TransactionsSection', () => {
     )
     // The account can move; the row keeps its currency when it does.
     expect(await screen.findByLabelText('Account')).toBeEnabled()
-    // The native date input follows the browser; the hint states the day as DD/MM/YYYY.
+    // The day is typed and shown as DD/MM/YYYY.
     const editForm = within(await screen.findByRole('form', { name: 'Edit transaction' }))
-    expect(editForm.getByText(editDate)).toBeInTheDocument()
+    expect(editForm.getByLabelText('Date')).toHaveValue(editDate)
     const price = await screen.findByLabelText('Price')
     expect(price).toHaveValue('50')
     await userEvent.clear(price)
@@ -302,6 +302,62 @@ describe('TransactionsSection', () => {
       fee: '0',
       note: 'first',
     })
+  })
+
+  it('sends a typed day as YYYY-MM-DD', async () => {
+    const calls = fakeApi({
+      ...book(),
+      'PATCH /portfolios/7/transactions/21': { body: { ...BUY, date: '2026-11-21' } },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(
+      await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
+    )
+    const date = await screen.findByLabelText('Date')
+    await userEvent.clear(date)
+    await userEvent.type(date, '21/11/2026')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Transaction updated.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions/21', 'PATCH')[0]?.body).toMatchObject({
+      date: '2026-11-21',
+    })
+  })
+
+  it('refuses to save an incomplete day', async () => {
+    const calls = fakeApi(book())
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(
+      await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
+    )
+    const date = await screen.findByLabelText('Date')
+    await userEvent.clear(date)
+    await userEvent.type(date, '21/11')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Enter the day as DD/MM/YYYY.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions/21', 'PATCH')).toHaveLength(0)
+  })
+
+  it('states an incomplete day on submit without a blur', async () => {
+    const calls = fakeApi(book())
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(
+      await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
+    )
+    const date = await screen.findByLabelText('Date')
+    await userEvent.clear(date)
+    await userEvent.type(date, '21/11')
+    fireEvent.submit(screen.getByRole('form', { name: 'Edit transaction' }))
+
+    expect(await screen.findByText('Enter the day as DD/MM/YYYY.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions/21', 'PATCH')).toHaveLength(0)
   })
 
   it('moves a stored transaction to another account', async () => {

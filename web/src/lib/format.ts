@@ -72,6 +72,27 @@ export function formatDate(day: string): string {
   return DAY.format(new Date(year, month - 1, date))
 }
 
+/**
+ * A typed day as YYYY-MM-DD: DD/MM/YYYY, D/M/YYYY, or eight digits. An
+ * impossible day (31/02/2026) and a partial one are null.
+ */
+export function parseDate(text: string): string | null {
+  const parts =
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text.trim()) ??
+    /^(\d{2})(\d{2})(\d{4})$/.exec(text.trim())
+  if (parts === null) return null
+  const [, dayText, monthText, yearText] = parts
+  if (dayText === undefined || monthText === undefined || yearText === undefined) return null
+  const day = Number(dayText)
+  const month = Number(monthText)
+  const year = Number(yearText)
+  const date = new Date(year, month - 1, day)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    return null
+  }
+  return `${yearText}-${monthText.padStart(2, '0')}-${dayText.padStart(2, '0')}`
+}
+
 /** A date's day in the browser's own calendar, in the interface's day format. */
 function localDay(date: Date): string {
   return DAY.format(date)
