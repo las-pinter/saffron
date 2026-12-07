@@ -895,16 +895,14 @@
     "aiWarning": "Your request goes to the configured AI provider. Portfolio values and holdings do not.",
     "aiExplanation": "AI: {{text}}",
     "aiAssumptions": "Assumptions: {{text}}",
-    "scopePortfolio": "Portfolio",
-    "scopeHolding": "Holding",
     "badgeMetric": "Metric",
     "badgeAlert": "Alert",
     "badgeAlertOff": "Alert off",
     "nothingEnabled": "Show the formula as a metric or switch its alert on.",
-    "previewNone": "The expression read no values here.",
-    "previewOnHolding": "Preview a holding formula from the holding page.",
     "helpTitle": "Fields and functions",
     "helpFields": "Fields",
-    "helpFunctions": "Functions"
+    "helpFunctions": "Functions",
+    "holdingTitle": "Custom metrics",
+    "holdingDescription": "Formulas that run on this holding, with the values they read now."
   }
 }

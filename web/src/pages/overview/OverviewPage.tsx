@@ -203,7 +203,7 @@ function OverviewView({ portfolio }: ViewProps) {
           <NetWorth performance={overview.performance} positions={overview.positions} />
           <AttentionList portfolioId={portfolio.id} />
           <Holdings positions={overview.positions} accounts={overview.accounts} />
-          <FormulasSection portfolio={portfolio} />
+          <FormulasSection portfolio={portfolio} scope="portfolio" />
           <Allocation performance={overview.performance} />
           <Gaps performance={overview.performance} positions={overview.positions} />
         </>

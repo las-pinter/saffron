@@ -1,6 +1,6 @@
 /** The formula API's shapes, and how a metric value reads. */
 
-import { formatMoney } from './book'
+import { accountName, formatMoney, type Account } from './book'
 
 export type FormulaScope = 'portfolio' | 'holding'
 
@@ -81,4 +81,22 @@ export function formulaValueText(
     default:
       return TWO_DECIMALS.format(number)
   }
+}
+
+/** A formula's values joined for display; each account is named when several report. */
+export function formulaValuesText(
+  format: FormulaFormat,
+  values: FormulaValue[],
+  currency: string,
+  accounts: Account[] | null,
+): string {
+  if (values.length === 0) return '—'
+  return values
+    .map((value) => {
+      const text = formulaValueText(format, value, currency)
+      return value.account_id === null || values.length === 1
+        ? text
+        : `${accountName(accounts, value.account_id)}: ${text}`
+    })
+    .join(' · ')
 }

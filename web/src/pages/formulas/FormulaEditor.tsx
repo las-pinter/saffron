@@ -4,10 +4,10 @@ import { CheckField, Field, SelectField } from '@/components/Field'
 import { ErrorText } from '@/components/Feedback'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
-import type { Portfolio } from '@/lib/book'
+import type { Account, Portfolio } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
 import {
-  formulaValueText,
+  formulaValuesText,
   type Formula,
   type FormulaFormat,
   type FormulaScope,
@@ -24,6 +24,8 @@ interface FormulaEditorProps {
   formula: Formula | null
   /** The instrument a holding formula previews against. */
   instrumentId?: number
+  /** The portfolio's accounts, to name a holding preview's values. */
+  accounts?: Account[] | null
   onSaved: () => void | Promise<void>
   onCancel: () => void
 }
@@ -34,6 +36,7 @@ export function FormulaEditor({
   scope,
   formula,
   instrumentId,
+  accounts,
   onSaved,
   onCancel,
 }: FormulaEditorProps) {
@@ -56,8 +59,6 @@ export function FormulaEditor({
   const [ask, setAsk] = useState('')
   const [asking, setAsking] = useState(false)
   const [suggestion, setSuggestion] = useState<FormulaSuggestion | null>(null)
-  // A holding preview needs an instrument; the overview has none until task 9.
-  const previewable = scope === 'portfolio' || instrumentId !== undefined
 
   function changeExpression(next: string) {
     setExpression(next)
@@ -143,7 +144,7 @@ export function FormulaEditor({
   const previewText =
     preview === null
       ? null
-      : preview.map((value) => formulaValueText(format, value, portfolio.base_currency)).join(' · ')
+      : formulaValuesText(format, preview, portfolio.base_currency, accounts ?? null)
 
   return (
     <form
@@ -219,27 +220,21 @@ export function FormulaEditor({
       {nothingEnabled ? (
         <p className="text-sm text-sf-loss">{t('formulas.nothingEnabled')}</p>
       ) : null}
-      {previewable ? (
-        <div className="flex flex-wrap items-center gap-3 border-t border-sf-border pt-4">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={previewing || expression.trim() === ''}
-            onClick={() => void check()}
-          >
-            {previewing ? t('formulas.previewing') : t('formulas.preview')}
-          </Button>
-          {previewText === null ? null : (
-            <p role="status" className="text-sm text-sf-text-secondary">
-              {previewText === ''
-                ? t('formulas.previewNone')
-                : t('formulas.previewResult', { value: previewText })}
-            </p>
-          )}
-        </div>
-      ) : (
-        <p className="text-xs text-sf-text-muted">{t('formulas.previewOnHolding')}</p>
-      )}
+      <div className="flex flex-wrap items-center gap-3 border-t border-sf-border pt-4">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={previewing || expression.trim() === ''}
+          onClick={() => void check()}
+        >
+          {previewing ? t('formulas.previewing') : t('formulas.preview')}
+        </Button>
+        {previewText === null ? null : (
+          <p role="status" className="text-sm text-sf-text-secondary">
+            {t('formulas.previewResult', { value: previewText })}
+          </p>
+        )}
+      </div>
       {previewError === null ? null : <ErrorText>{previewError}</ErrorText>}
       <div className="space-y-2 border-t border-sf-border pt-4">
         <p className="text-sm font-medium text-sf-text-secondary">{t('formulas.aiTitle')}</p>
