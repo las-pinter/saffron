@@ -1,6 +1,6 @@
 //! Alert rules and the alerts they fired.
 
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 
 /// A rule as it is stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,7 +13,9 @@ pub struct Rule {
     pub kind: String,
     /// The security, for the rules that name one.
     pub instrument_id: Option<i64>,
-    /// The value the rule compares against; `None` for a stale-price rule.
+    /// The formula a `formula` rule watches.
+    pub formula_id: Option<i64>,
+    /// The value the rule compares against; `None` for a stale-price or formula rule.
     pub threshold: Option<String>,
     /// Whether the daily pass considers it.
     pub enabled: bool,
@@ -76,6 +78,7 @@ type RuleRow = (
     i64,
     String,
     Option<i64>,
+    Option<i64>,
     Option<String>,
     i64,
     i64,
@@ -132,13 +135,24 @@ fn alert_of(row: AlertRow) -> Alert {
 }
 
 fn rule_of(row: RuleRow) -> Rule {
-    let (id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at, updated_at) =
-        row;
+    let (
+        id,
+        portfolio_id,
+        kind,
+        instrument_id,
+        formula_id,
+        threshold,
+        enabled,
+        push,
+        created_at,
+        updated_at,
+    ) = row;
     Rule {
         id,
         portfolio_id,
         kind,
         instrument_id,
+        formula_id,
         threshold,
         enabled: enabled != 0,
         push: push != 0,
@@ -147,12 +161,13 @@ fn rule_of(row: RuleRow) -> Rule {
     }
 }
 
-/// The rules of `portfolio_id`, enabled or not, by id.
+/// The typed rules of `portfolio_id`, enabled or not, by id. A formula's rule is
+/// managed with its formula, not in this list.
 pub async fn rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sqlx::Error> {
     let rows: Vec<RuleRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at,
-                updated_at
-         FROM alert_rules WHERE portfolio_id = ? ORDER BY id",
+        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, push,
+                created_at, updated_at
+         FROM alert_rules WHERE portfolio_id = ? AND kind <> 'formula' ORDER BY id",
     )
     .bind(portfolio_id)
     .fetch_all(pool)
@@ -163,8 +178,8 @@ pub async fn rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sq
 /// The rules the daily pass considers, by id.
 pub async fn enabled_rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sqlx::Error> {
     let rows: Vec<RuleRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at,
-                updated_at
+        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, push,
+                created_at, updated_at
          FROM alert_rules WHERE portfolio_id = ? AND enabled = 1 ORDER BY id",
     )
     .bind(portfolio_id)
@@ -180,8 +195,8 @@ pub async fn rule(
     id: i64,
 ) -> Result<Option<Rule>, sqlx::Error> {
     let row: Option<RuleRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at,
-                updated_at
+        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, push,
+                created_at, updated_at
          FROM alert_rules WHERE portfolio_id = ? AND id = ?",
     )
     .bind(portfolio_id)
@@ -220,6 +235,7 @@ pub async fn create_rule(
         portfolio_id,
         kind: kind.to_owned(),
         instrument_id,
+        formula_id: None,
         threshold: threshold.map(str::to_owned),
         enabled: true,
         push,
@@ -249,6 +265,105 @@ pub async fn update_rule(
     .bind(portfolio_id)
     .bind(id)
     .execute(pool)
+    .await?;
+    Ok(changed.rows_affected() > 0)
+}
+
+/// A formula's alert rule, when it has one.
+pub async fn formula_rule(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    formula_id: i64,
+) -> Result<Option<Rule>, sqlx::Error> {
+    let mut connection = pool.acquire().await?;
+    formula_rule_on(&mut connection, portfolio_id, formula_id).await
+}
+
+/// [`formula_rule`] on a caller's connection, so a write lands with it.
+pub(crate) async fn formula_rule_on(
+    connection: &mut SqliteConnection,
+    portfolio_id: i64,
+    formula_id: i64,
+) -> Result<Option<Rule>, sqlx::Error> {
+    let row: Option<RuleRow> = sqlx::query_as(
+        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, push,
+                created_at, updated_at
+         FROM alert_rules WHERE portfolio_id = ? AND formula_id = ? AND kind = 'formula'",
+    )
+    .bind(portfolio_id)
+    .bind(formula_id)
+    .fetch_optional(connection)
+    .await?;
+    Ok(row.map(rule_of))
+}
+
+/// Every formula rule of `portfolio_id`, by rule id.
+pub async fn formula_rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sqlx::Error> {
+    let rows: Vec<RuleRow> = sqlx::query_as(
+        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, push,
+                created_at, updated_at
+         FROM alert_rules WHERE portfolio_id = ? AND kind = 'formula' ORDER BY id",
+    )
+    .bind(portfolio_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(rule_of).collect())
+}
+
+/// Stores a formula's alert rule on a caller's transaction.
+pub(crate) async fn create_formula_rule_on(
+    connection: &mut SqliteConnection,
+    portfolio_id: i64,
+    formula_id: i64,
+    push: bool,
+    at: &str,
+) -> Result<Rule, sqlx::Error> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO alert_rules
+            (portfolio_id, kind, formula_id, threshold, enabled, push, created_at, updated_at)
+         VALUES (?, 'formula', ?, NULL, 1, ?, ?, ?) RETURNING id",
+    )
+    .bind(portfolio_id)
+    .bind(formula_id)
+    .bind(i64::from(push))
+    .bind(at)
+    .bind(at)
+    .fetch_one(connection)
+    .await?;
+    Ok(Rule {
+        id,
+        portfolio_id,
+        kind: "formula".to_owned(),
+        instrument_id: None,
+        formula_id: Some(formula_id),
+        threshold: None,
+        enabled: true,
+        push,
+        created_at: at.to_owned(),
+        updated_at: at.to_owned(),
+    })
+}
+
+/// Sets a formula rule's enabled and push flags on a caller's transaction; false
+/// when the portfolio has no such formula rule.
+pub(crate) async fn set_rule_enabled_on(
+    connection: &mut SqliteConnection,
+    portfolio_id: i64,
+    id: i64,
+    enabled: bool,
+    push: bool,
+    at: &str,
+) -> Result<bool, sqlx::Error> {
+    let changed = sqlx::query(
+        "UPDATE alert_rules SET enabled = ?, push = ?, updated_at = ?
+         WHERE portfolio_id = ? AND id = ? AND kind = 'formula'",
+    )
+    .bind(i64::from(enabled))
+    .bind(i64::from(push))
+    .bind(at)
+    .bind(portfolio_id)
+    .bind(id)
+    .execute(connection)
     .await?;
     Ok(changed.rows_affected() > 0)
 }
