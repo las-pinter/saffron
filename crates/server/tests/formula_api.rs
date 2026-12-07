@@ -411,6 +411,7 @@ async fn formula_changes_are_audited() {
             "alert.rule_update",
             "formula.update",
             "formula.delete",
+            "alert.rule_delete",
         ]
     );
 }
@@ -646,6 +647,38 @@ async fn a_partial_alert_change_keeps_the_enabled_state() {
         );
         assert_eq!(changed.json()["alert"]["enabled"], json!(false), "{body}");
     }
+
+    // A formula without a rule is not given one by a partial alert object.
+    let metric_only = create(&f, json!({ "name": "No rule yet" })).await;
+    assert_eq!(
+        metric_only.status,
+        StatusCode::CREATED,
+        "{:?}",
+        metric_only.json()
+    );
+    let metric_id = metric_only.json()["id"].clone();
+    for body in [
+        json!({ "alert": {} }),
+        json!({ "alert": { "push": false } }),
+    ] {
+        let changed = patch(&f, &metric_id, body.clone()).await;
+        assert_eq!(
+            changed.status,
+            StatusCode::OK,
+            "{body}: {:?}",
+            changed.json()
+        );
+        assert_eq!(changed.json()["alert"], Value::Null, "{body}");
+    }
+    let rules: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM alert_rules WHERE portfolio_id = ? AND formula_id = ?",
+    )
+    .bind(f.portfolio.as_i64().expect("portfolio id"))
+    .bind(metric_id.as_i64().expect("formula id"))
+    .fetch_one(&f.app.state.pool)
+    .await
+    .expect("rules");
+    assert_eq!(rules, 0, "a partial alert object creates no rule");
 }
 
 #[tokio::test]

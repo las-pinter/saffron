@@ -266,7 +266,7 @@ fn merged(
     let alert = request.alert.as_ref().map(|change| AlertUpdate {
         enabled: change
             .enabled
-            .unwrap_or_else(|| existing_rule.is_none_or(|rule| rule.enabled)),
+            .unwrap_or_else(|| existing_rule.is_some_and(|rule| rule.enabled)),
         push: change
             .push
             .unwrap_or_else(|| existing_rule.is_none_or(|rule| rule.push)),
@@ -300,6 +300,7 @@ pub async fn delete(
     let Some(stored) = formulas::get(&state.pool, portfolio.id, formula_id).await? else {
         return Err(ApiError::not_found());
     };
+    let rule = alerts::formula_rule(&state.pool, portfolio.id, formula_id).await?;
     if !formulas::delete(&state.pool, portfolio.id, formula_id).await? {
         return Err(ApiError::not_found());
     }
@@ -313,6 +314,19 @@ pub async fn delete(
         entry(&session.user, &access.0, "formula.delete", Some(&detail)),
     )
     .await;
+    if let Some(rule) = rule {
+        let detail = serde_json::json!({
+            "rule_id": rule.id,
+            "formula_id": stored.id,
+            "cascade": true,
+        })
+        .to_string();
+        record_audit(
+            &state,
+            entry(&session.user, &access.0, "alert.rule_delete", Some(&detail)),
+        )
+        .await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
