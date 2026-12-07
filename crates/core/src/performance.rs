@@ -131,7 +131,8 @@ pub struct Share {
     pub key: String,
     /// Its market value in the base currency.
     pub value: Decimal,
-    /// Its share of the portfolio, in percent.
+    /// Its share of the invested value, in percent; an overdrawn bucket shows
+    /// no share.
     pub weight_percent: Decimal,
     /// The target share, when a target is set.
     pub target_percent: Option<Decimal>,
@@ -154,7 +155,8 @@ pub struct HoldingValue {
     pub account_value: Option<Decimal>,
     /// The account's currency.
     pub account_currency: String,
-    /// Its share of the portfolio's value, in percent.
+    /// Its share of the portfolio's net value, in percent; when the net value
+    /// is smaller than the holdings' value, its share of the holdings' value.
     pub weight_percent: Decimal,
     /// The change against the previous close, in the base currency.
     pub day_change_value: Option<Decimal>,
@@ -374,11 +376,6 @@ fn holdings_of(
                 let value = to_base(input.market, own, currency, input.base_currency, yesterday)?;
                 Some((value, before, units))
             });
-            let weight_percent = if total.is_zero() {
-                Decimal::ZERO
-            } else {
-                value / total * Decimal::from(100)
-            };
             let day_change_value = previous_value.and_then(|(before_value, _, units)| {
                 let now = units * close;
                 let now = to_base(input.market, now, currency, input.base_currency, day)?;
@@ -399,7 +396,7 @@ fn holdings_of(
                 value,
                 account_value,
                 account_currency: state.currency.clone(),
-                weight_percent,
+                weight_percent: Decimal::ZERO,
                 day_change_value,
                 day_change_percent,
                 cost_basis: holding.cost_basis,
@@ -418,6 +415,25 @@ fn holdings_of(
             .then(left.instrument_id.cmp(&right.instrument_id))
             .then(left.account_id.cmp(&right.account_id))
     });
+    // Overdrawn cash makes the net value smaller than the holdings, and an
+    // overdrawn portfolio can even have a negative net value. Counting the
+    // debt would flip or inflate the shares, so the denominator is the larger
+    // of the net value and the holdings' value.
+    let holdings: Decimal = rows
+        .iter()
+        .filter(|row| row.value > Decimal::ZERO)
+        .map(|row| row.value)
+        .sum();
+    let denominator = total.max(holdings);
+    if denominator > Decimal::ZERO {
+        for row in &mut rows {
+            // A negative value (a provider's bad close) has no share, matching
+            // the allocation's clamp, so the percent stays within 0 and 100.
+            if row.value > Decimal::ZERO {
+                row.weight_percent = row.value / denominator * Decimal::from(100);
+            }
+        }
+    }
     rows
 }
 
@@ -736,7 +752,6 @@ fn cash_value_of(book: &Book, input: &Input<'_>) -> Option<Decimal> {
 fn allocation_of(book: &Book, input: &Input<'_>, gaps: &mut Gaps) -> Allocation {
     let mut classes: BTreeMap<String, Decimal> = BTreeMap::new();
     let mut regions: BTreeMap<String, Decimal> = BTreeMap::new();
-    let mut total = Decimal::ZERO;
     for state in book.accounts.values() {
         if !state.cash.is_zero() {
             match to_base(
@@ -749,7 +764,6 @@ fn allocation_of(book: &Book, input: &Input<'_>, gaps: &mut Gaps) -> Allocation 
                 Some(cash) => {
                     *classes.entry("cash".to_owned()).or_default() += cash;
                     *regions.entry("global".to_owned()).or_default() += cash;
-                    total += cash;
                 }
                 None => {
                     gaps.currencies.insert(state.currency.clone());
@@ -777,13 +791,12 @@ fn allocation_of(book: &Book, input: &Input<'_>, gaps: &mut Gaps) -> Allocation 
             let region = info.map_or("other", |info| info.region.as_str());
             *classes.entry(class.to_owned()).or_default() += value;
             *regions.entry(region.to_owned()).or_default() += value;
-            total += value;
         }
     }
     let targets = input.targets;
     Allocation {
-        asset_class: shares(classes, total, targets.map(|targets| &targets.asset_class)),
-        region: shares(regions, total, targets.map(|targets| &targets.region)),
+        asset_class: shares(classes, targets.map(|targets| &targets.asset_class)),
+        region: shares(regions, targets.map(|targets| &targets.region)),
     }
 }
 
@@ -791,7 +804,6 @@ fn allocation_of(book: &Book, input: &Input<'_>, gaps: &mut Gaps) -> Allocation 
 /// is still shown, at zero, so its drift stays visible.
 fn shares(
     mut values: BTreeMap<String, Decimal>,
-    total: Decimal,
     targets: Option<&BTreeMap<String, Decimal>>,
 ) -> Vec<Share> {
     if let Some(targets) = targets {
@@ -799,11 +811,20 @@ fn shares(
             values.entry(key.clone()).or_insert(Decimal::ZERO);
         }
     }
+    // Shares are taken over the invested value only: an overdrawn cash bucket
+    // shows no share rather than a negative one, and the shares stay 0 to 100.
+    // With an all-positive book this is the same denominator as the holding
+    // rows; a negative row or bucket can make the two diverge.
+    let invested: Decimal = values
+        .values()
+        .filter(|value| **value > Decimal::ZERO)
+        .copied()
+        .sum();
     let mut shares: Vec<Share> = values
         .iter()
         .map(|(key, value)| {
-            let weight = if total > Decimal::ZERO {
-                (*value / total * Decimal::from(100)).round_dp(4)
+            let weight = if *value > Decimal::ZERO && invested > Decimal::ZERO {
+                (*value / invested * Decimal::from(100)).round_dp(4)
             } else {
                 Decimal::ZERO
             };

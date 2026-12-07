@@ -30,7 +30,7 @@ pub enum RuleKind {
     Drawdown,
     /// An asset class is at least the threshold points from its target.
     Drift,
-    /// A holding is at least the threshold percent of the book.
+    /// A holding's weight is at least the threshold percent.
     Concentration,
     /// A held instrument's price is older than the freshness rules allow.
     StalePrice,

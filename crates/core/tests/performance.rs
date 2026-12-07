@@ -18,6 +18,7 @@ const EUR: &str = "EUR";
 const USD: &str = "USD";
 const STOCK: i64 = 1;
 const FUND: i64 = 2;
+const OTHER: i64 = 3;
 
 fn dec(text: &str) -> Decimal {
     Decimal::from_str(text).expect("a decimal fixture")
@@ -130,7 +131,7 @@ fn market(prices: &[(i64, &[(&str, &str)])], fx: &[(&str, &[(&str, &str)])]) -> 
     for (instrument, entries) in prices {
         market.prices.insert(*instrument, closes(entries));
     }
-    for (instrument, currency) in [(STOCK, EUR), (FUND, USD)] {
+    for (instrument, currency) in [(STOCK, EUR), (FUND, USD), (OTHER, EUR)] {
         market.currencies.insert(instrument, currency.to_owned());
     }
     for (day, rates) in fx {
@@ -159,6 +160,13 @@ fn info() -> BTreeMap<i64, InstrumentInfo> {
             InstrumentInfo {
                 asset_class: "bond".to_owned(),
                 region: "north_america".to_owned(),
+            },
+        ),
+        (
+            OTHER,
+            InstrumentInfo {
+                asset_class: "equity".to_owned(),
+                region: "europe".to_owned(),
             },
         ),
     ]
@@ -641,4 +649,154 @@ fn a_short_gain_still_has_an_xirr() {
         "XIRR {:?}",
         report.xirr_percent
     );
+}
+
+#[test]
+fn a_negative_net_value_keeps_the_holding_weights_sane() {
+    // A portfolio can owe more cash than its holdings are worth: the net value
+    // is negative, but each holding's share of the holdings is still positive
+    // and the shares add up to a hundred.
+    let accounts = [account(1, EUR), account(2, EUR)];
+    let transactions = [
+        deposit(1, 1, "2026-01-02", "100", EUR),
+        buy(2, 1, STOCK, "2026-01-05", "3", "100", EUR),
+        buy(3, 2, STOCK, "2026-01-05", "1", "50", EUR),
+    ];
+    let market = market(
+        &[(STOCK, &[("2026-01-05", "100"), ("2026-01-06", "50")])],
+        &[],
+    );
+
+    let report = report(
+        &accounts,
+        &transactions,
+        &market,
+        "2026-01-02",
+        "2026-01-06",
+    );
+
+    assert_eq!(
+        report.points.last().expect("a last point").value,
+        dec("-50"),
+        "the net value is negative"
+    );
+    assert_eq!(report.holdings.len(), 2);
+    assert_eq!(report.holdings[0].value, dec("150"));
+    assert_eq!(report.holdings[0].weight_percent, dec("75"));
+    assert_eq!(report.holdings[1].value, dec("50"));
+    assert_eq!(report.holdings[1].weight_percent, dec("25"));
+    assert_eq!(
+        report.holdings[0].weight_percent + report.holdings[1].weight_percent,
+        dec("100"),
+        "the holdings' shares add up to a hundred"
+    );
+    // The allocation follows the same rule: equity 200 of the invested 200 is
+    // all of it, and the overdrawn cash shows no share rather than a negative
+    // one.
+    let share = |key: &str| {
+        report
+            .allocation
+            .asset_class
+            .iter()
+            .find(|share| share.key == key)
+            .expect("a share")
+            .weight_percent
+    };
+    assert_eq!(share("equity"), dec("100"));
+    assert_eq!(share("cash"), dec("0"));
+}
+
+#[test]
+fn a_negative_row_makes_its_class_share_differ_from_its_row_share() {
+    // The allocation takes a share over the positive class buckets, while a
+    // holding row takes it over the positive rows; a class that nets a
+    // positive and a negative holding shows the difference.
+    let accounts = [account(1, EUR)];
+    let transactions = [
+        deposit(1, 1, "2026-01-02", "100", EUR),
+        buy(2, 1, STOCK, "2026-01-05", "1", "100", EUR),
+        buy(3, 1, FUND, "2026-01-05", "1", "100", EUR),
+        buy(4, 1, OTHER, "2026-01-05", "1", "100", EUR),
+    ];
+    let mut market = market(
+        &[
+            (STOCK, &[("2026-01-05", "100"), ("2026-01-06", "100")]),
+            (FUND, &[("2026-01-05", "100"), ("2026-01-06", "100")]),
+            (OTHER, &[("2026-01-05", "100"), ("2026-01-06", "-50")]),
+        ],
+        &[],
+    );
+    market.currencies.insert(FUND, EUR.to_owned());
+
+    let report = report(
+        &accounts,
+        &transactions,
+        &market,
+        "2026-01-02",
+        "2026-01-06",
+    );
+
+    let row = |instrument: i64| {
+        report
+            .holdings
+            .iter()
+            .find(|row| row.instrument_id == instrument)
+            .expect("a holding")
+            .weight_percent
+    };
+    let share = |key: &str| {
+        report
+            .allocation
+            .asset_class
+            .iter()
+            .find(|share| share.key == key)
+            .expect("a share")
+            .weight_percent
+    };
+    assert_eq!(row(STOCK), dec("50"));
+    assert_eq!(row(FUND), dec("50"));
+    assert_eq!(row(OTHER), dec("0"));
+    assert_eq!(share("equity"), dec("33.3333"));
+    assert_eq!(share("bond"), dec("66.6667"));
+}
+
+#[test]
+fn a_negative_holding_value_has_no_weight() {
+    // A provider can store a negative close. The row keeps its negative value,
+    // but its share is zero rather than negative, so every weight stays
+    // within 0 and 100.
+    let accounts = [account(1, EUR)];
+    let transactions = [
+        deposit(1, 1, "2026-01-02", "100", EUR),
+        buy(2, 1, STOCK, "2026-01-05", "1", "100", EUR),
+        buy(3, 1, FUND, "2026-01-05", "1", "100", EUR),
+    ];
+    let mut market = market(
+        &[
+            (STOCK, &[("2026-01-05", "100"), ("2026-01-06", "100")]),
+            (FUND, &[("2026-01-05", "100"), ("2026-01-06", "-50")]),
+        ],
+        &[],
+    );
+    // The fund is valued in the base currency, so its close needs no rate.
+    market.currencies.insert(FUND, EUR.to_owned());
+
+    let report = report(
+        &accounts,
+        &transactions,
+        &market,
+        "2026-01-02",
+        "2026-01-06",
+    );
+
+    let weight = |instrument: i64| {
+        report
+            .holdings
+            .iter()
+            .find(|row| row.instrument_id == instrument)
+            .expect("a holding")
+            .weight_percent
+    };
+    assert_eq!(weight(STOCK), dec("100"));
+    assert_eq!(weight(FUND), dec("0"), "a negative value has no share");
 }

@@ -25,6 +25,23 @@ describe('alertLine', () => {
     expect(alertLine(DRIFT, t)).toBe(`Real estate is ${formatPoints('3')} from its target`)
   })
 
+  it('names a concentration with its weight, not a share of the book', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(
+      alertLine(
+        {
+          ...DRIFT,
+          kind: 'concentration',
+          instrument_id: 3,
+          instrument_name: 'Nokia',
+          value: '12.5',
+        },
+        t,
+      ),
+    ).toBe('Nokia has a weight of 12.5%')
+  })
+
   it('shows a high-impact story with its impact', () => {
     const t = i18n.getFixedT('en')
 

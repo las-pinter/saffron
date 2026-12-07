@@ -21,7 +21,8 @@ pub struct Instrument {
     pub currency: String,
     /// Its asset class, when an owner set one.
     pub asset_class: Option<String>,
-    /// Its region, when an owner set one.
+    /// Its region, when one is stored: an owner's classification, or a
+    /// provider's classification on create.
     pub region: Option<String>,
     /// When it was added, as RFC 3339 text.
     pub created_at: String,
@@ -156,21 +157,55 @@ pub async fn create(
     listing: NewListing<'_>,
     now: Timestamp,
 ) -> Result<i64, sqlx::Error> {
+    create_with_region(pool, instrument, listing, None, now).await
+}
+
+/// Creates an instrument with `listing` as its primary listing and `region` as
+/// its classification, in one transaction, and returns its id.
+pub async fn create_with_region(
+    pool: &SqlitePool,
+    instrument: NewInstrument<'_>,
+    listing: NewListing<'_>,
+    region: Option<&str>,
+    now: Timestamp,
+) -> Result<i64, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO instruments (kind, name, isin, currency, created_at)
-         VALUES (?, ?, ?, ?, ?) RETURNING id",
+    let id = insert_instrument(&mut tx, instrument, region, now).await?;
+    insert_listing(&mut tx, id, listing).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Creates an instrument with no provider listing, and returns its id.
+pub async fn create_unlisted(
+    pool: &SqlitePool,
+    instrument: NewInstrument<'_>,
+    now: Timestamp,
+) -> Result<i64, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let id = insert_instrument(&mut tx, instrument, None, now).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+async fn insert_instrument(
+    tx: &mut sqlx::SqliteConnection,
+    instrument: NewInstrument<'_>,
+    region: Option<&str>,
+    now: Timestamp,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO instruments (kind, name, isin, currency, region, created_at)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(instrument.kind.as_str())
     .bind(instrument.name)
     .bind(instrument.isin)
     .bind(instrument.currency)
+    .bind(region)
     .bind(time::to_text(now))
     .fetch_one(&mut *tx)
-    .await?;
-    insert_listing(&mut tx, id, listing).await?;
-    tx.commit().await?;
-    Ok(id)
+    .await
 }
 
 /// Adds `listing` to instrument `instrument_id`. It becomes the primary listing
@@ -180,8 +215,27 @@ pub async fn add_listing(
     instrument_id: i64,
     listing: NewListing<'_>,
 ) -> Result<(), sqlx::Error> {
+    add_listing_with_region(pool, instrument_id, listing, None).await
+}
+
+/// Adds `listing` to instrument `instrument_id` and sets `region` when the
+/// instrument has none, in one transaction, so an owner's classification always
+/// wins.
+pub async fn add_listing_with_region(
+    pool: &SqlitePool,
+    instrument_id: i64,
+    listing: NewListing<'_>,
+    region: Option<&str>,
+) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     insert_listing(&mut tx, instrument_id, listing).await?;
+    if let Some(region) = region {
+        sqlx::query("UPDATE instruments SET region = ? WHERE id = ? AND region IS NULL")
+            .bind(region)
+            .bind(instrument_id)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await
 }
 

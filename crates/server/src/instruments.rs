@@ -4,7 +4,7 @@
 
 use axum::{Json, extract::State, http::StatusCode};
 use saffron_core::{
-    instrument::Isin,
+    instrument::{InstrumentKind, Isin},
     performance::{ASSET_CLASSES, REGIONS},
 };
 use saffron_db::{
@@ -12,7 +12,7 @@ use saffron_db::{
     instruments::{Instrument, NewInstrument, NewListing},
     is_unique_violation,
 };
-use saffron_market::{Listing, MarketError, yahoo};
+use saffron_market::{Listing, MarketError, op, yahoo};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -28,6 +28,12 @@ use crate::{
 pub const MAX_QUERY_CHARS: usize = 100;
 /// Longest provider symbol, in characters.
 pub const MAX_SYMBOL_CHARS: usize = 32;
+/// Longest instrument name a manual create accepts, in characters.
+pub const MAX_NAME_CHARS: usize = 120;
+/// How many OP funds one lookup answers.
+pub const MAX_OP_HITS: usize = 8;
+/// The provider name for an instrument a user adds by hand.
+pub const MANUAL_PROVIDER: &str = "manual";
 
 /// Query of `GET /api/instruments/lookup`.
 #[derive(Debug, Deserialize)]
@@ -64,9 +70,24 @@ pub struct LookupHit {
 /// Body of `POST /api/instruments`.
 #[derive(Debug, Deserialize)]
 pub struct CreateRequest {
-    symbol: String,
+    /// The provider's symbol; a manual create names the instrument instead.
+    #[serde(default)]
+    symbol: Option<String>,
     #[serde(default)]
     isin: Option<String>,
+    /// The provider the listing comes from: `yahoo` (the default), `op`, or
+    /// `manual`.
+    #[serde(default)]
+    provider: Option<String>,
+    /// A manual instrument's name.
+    #[serde(default)]
+    name: Option<String>,
+    /// A manual instrument's ISO 4217 currency.
+    #[serde(default)]
+    currency: Option<String>,
+    /// A manual instrument's kind; `fund` when absent.
+    #[serde(default)]
+    kind: Option<String>,
 }
 
 /// An instrument as the API shows it.
@@ -160,21 +181,28 @@ impl From<Instrument> for InstrumentView {
     }
 }
 
-/// `GET /api/instruments/lookup?q=`: listings matching an ISIN, a symbol, or a name.
+/// `GET /api/instruments/lookup?q=`: listings matching an ISIN, a symbol, or a
+/// name. Yahoo is asked first; when it answers nothing or fails and the OP
+/// switch is on, OP's public fund list is searched by ISIN or name. A Yahoo
+/// failure still answers its error when OP finds nothing.
 pub async fn lookup(
     State(state): State<AppState>,
     _: CurrentUser,
     QueryParam(query): QueryParam<LookupQuery>,
 ) -> ApiResult<Json<LookupView>> {
     let text = validate_query(&query.q)?;
-    let hits = match state.market.yahoo.search(text).await {
-        Ok(hits) => hits,
-        Err(MarketError::NotFound) => Vec::new(),
-        Err(error) => return Err(provider_failure(&error)),
-    };
+    let (hits, failure): (Vec<saffron_market::SearchHit>, Option<MarketError>) =
+        match state.market.yahoo.search(text).await {
+            Ok(hits) => (hits, None),
+            Err(MarketError::NotFound) => (Vec::new(), None),
+            Err(error) => {
+                tracing::warn!(%error, "the Yahoo lookup failed; asking OP");
+                (Vec::new(), Some(error))
+            }
+        };
     let symbols: Vec<&str> = hits.iter().map(|hit| hit.symbol.as_str()).collect();
     let known = instruments::known_symbols(&state.pool, yahoo::PROVIDER, &symbols).await?;
-    let results = hits
+    let mut results: Vec<LookupHit> = hits
         .into_iter()
         .map(|hit| LookupHit {
             instrument_id: known
@@ -188,25 +216,94 @@ pub async fn lookup(
             exchange: hit.exchange,
         })
         .collect();
+    // Yahoo first, then OP's public list when Yahoo found nothing.
+    if results.is_empty() && crate::settings::op_funds(&state).await? {
+        results = op_hits(&state, text).await?;
+    }
+    // An empty answer from a failed Yahoo still says the provider failed.
+    if results.is_empty()
+        && let Some(error) = failure
+    {
+        return Err(provider_failure(&error));
+    }
     Ok(Json(LookupView {
         isin: Isin::parse(text).map(|isin| isin.as_str().to_owned()),
         results,
     }))
 }
 
-/// `POST /api/instruments`: adds the Yahoo listing `symbol`. Answers 201 with a new
-/// instrument; 200 when the listing is already known, or when `isin` names an
-/// instrument Saffron has, which then gains the listing. Each listing keeps the
-/// currency it is quoted in, so a listing may differ from its instrument's currency.
-/// For a listing Saffron already has, `isin` is ignored: the stored instrument is
-/// returned as it is.
+/// The OP funds matching `text`: an ISIN exactly, or part of the name. A
+/// failed OP read answers no hits, so a lookup still answers when OP does not.
+async fn op_hits(state: &AppState, text: &str) -> ApiResult<Vec<LookupHit>> {
+    let Some(funds) = state.op_list.funds(state).await else {
+        return Ok(Vec::new());
+    };
+    let isin = Isin::parse(text);
+    let needle = text.to_lowercase();
+    let hits: Vec<&op::OpFund> = funds
+        .iter()
+        .filter(|fund| match &isin {
+            Some(isin) => fund.isin == isin.as_str(),
+            None => fund.name.to_lowercase().contains(&needle),
+        })
+        .take(MAX_OP_HITS)
+        .collect();
+    let symbols: Vec<&str> = hits.iter().map(|fund| fund.isin.as_str()).collect();
+    let known = instruments::known_symbols(&state.pool, op::PROVIDER, &symbols).await?;
+    Ok(hits
+        .into_iter()
+        .map(|fund| LookupHit {
+            instrument_id: known
+                .iter()
+                .find(|(symbol, _)| *symbol == fund.isin)
+                .map(|(_, id)| *id),
+            provider: op::PROVIDER.to_owned(),
+            kind: "fund".to_owned(),
+            symbol: fund.isin.clone(),
+            name: fund.name.clone(),
+            exchange: None,
+        })
+        .collect())
+}
+
+/// `POST /api/instruments`: adds the listing `symbol` from `provider`, Yahoo
+/// unless the body names `op` or `manual`. Answers 201 with a new instrument;
+/// 200 when the listing is already known, or when `isin` names an instrument
+/// Saffron has, which then gains the listing. Each listing keeps the currency
+/// it is quoted in, so a listing may differ from its instrument's currency. For
+/// a listing Saffron already has, `isin` is ignored: the stored instrument is
+/// returned as it is. A `manual` body names `name`, `currency`, and `kind`
+/// instead, and stores an instrument with no provider listing.
 pub async fn create(
     State(state): State<AppState>,
     CurrentUser(session): CurrentUser,
     JsonBody(request): JsonBody<CreateRequest>,
 ) -> ApiResult<(StatusCode, Json<InstrumentView>)> {
-    let symbol = validate_symbol(&request.symbol)?;
     let isin = request.isin.as_deref().map(validate_isin).transpose()?;
+    let provider = request
+        .provider
+        .as_deref()
+        .map(|name| name.trim().to_ascii_lowercase());
+    let provider = provider.as_deref().unwrap_or(yahoo::PROVIDER);
+    if provider == op::PROVIDER {
+        return create_op(
+            &state,
+            request.symbol.as_deref().unwrap_or_default(),
+            isin.as_ref(),
+            session.user.id,
+        )
+        .await;
+    }
+    if provider == MANUAL_PROVIDER {
+        return create_manual(&state, &request, isin.as_ref(), session.user.id).await;
+    }
+    if provider != yahoo::PROVIDER {
+        return Err(ApiError::bad_request(
+            "unknown_provider",
+            "the provider is `yahoo`, `op`, or `manual`",
+        ));
+    }
+    let symbol = validate_symbol(request.symbol.as_deref().unwrap_or_default())?;
     if let Some(id) = instruments::id_by_listing(&state.pool, yahoo::PROVIDER, symbol).await? {
         return found(&state, StatusCode::OK, id).await;
     }
@@ -228,7 +325,137 @@ pub async fn create(
             ),
             error => provider_failure(&error),
         })?;
-    let (stored, id) = store(&state, &listing, isin.as_ref()).await?;
+    let (stored, id) = store(&state, yahoo::PROVIDER, &listing, isin.as_ref(), None).await?;
+    stored_reply(&state, session.user.id, stored, id, &listing.symbol).await
+}
+
+/// Adds the OP fund whose ISIN is `symbol`. The ISIN is checked against OP's
+/// list, so an instrument never carries another fund's ISIN.
+async fn create_op(
+    state: &AppState,
+    symbol: &str,
+    isin: Option<&Isin>,
+    user_id: i64,
+) -> ApiResult<(StatusCode, Json<InstrumentView>)> {
+    let code = Isin::parse(symbol)
+        .ok_or_else(|| ApiError::bad_request("unknown_symbol", "OP's fund list carries ISINs"))?;
+    if let Some(id) = instruments::id_by_listing(&state.pool, op::PROVIDER, code.as_str()).await? {
+        return found(state, StatusCode::OK, id).await;
+    }
+    if !crate::settings::op_funds(state).await? {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "op_disabled",
+            "OP fund data is turned off",
+        ));
+    }
+    let Some(funds) = state.op_list.funds(state).await else {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "op_unavailable",
+            "OP's fund list cannot be read now; try again later",
+        ));
+    };
+    let fund = funds
+        .iter()
+        .find(|fund| fund.isin == code.as_str())
+        .ok_or_else(|| {
+            ApiError::bad_request("unknown_symbol", "OP's fund list does not carry this ISIN")
+        })?;
+    if isin.is_some_and(|isin| isin.as_str() != fund.isin) {
+        return Err(ApiError::bad_request(
+            "isin_mismatch",
+            "the ISIN does not belong to this OP fund",
+        ));
+    }
+    let listing = Listing {
+        symbol: fund.isin.clone(),
+        name: fund.name.clone(),
+        kind: InstrumentKind::Fund,
+        currency: op::CURRENCY.to_owned(),
+        quote_currency: op::CURRENCY.to_owned(),
+        exchange: None,
+        timezone: None,
+    };
+    // A fund's region is where it invests, which OP names; its registration
+    // country says nothing about that. An owner's own classification wins.
+    let region = op_region(fund.region.as_deref());
+    let (stored, id) = store(state, op::PROVIDER, &listing, Some(&code), Some(region)).await?;
+    stored_reply(state, user_id, stored, id, &listing.symbol).await
+}
+
+/// Adds an instrument by hand, with no provider listing. Its name, currency,
+/// and kind are the user's, and its ISIN is optional.
+async fn create_manual(
+    state: &AppState,
+    request: &CreateRequest,
+    isin: Option<&Isin>,
+    user_id: i64,
+) -> ApiResult<(StatusCode, Json<InstrumentView>)> {
+    let name = validate_name(request.name.as_deref())?;
+    let currency =
+        crate::portfolios::validate_currency(request.currency.as_deref().unwrap_or_default())?;
+    let kind = match request.kind.as_deref() {
+        None => InstrumentKind::Fund,
+        Some(raw) => InstrumentKind::parse(&raw.trim().to_ascii_lowercase()).ok_or_else(|| {
+            ApiError::bad_request(
+                "invalid_kind",
+                "a kind is stock, etf, fund, bond, crypto, or other",
+            )
+        })?,
+    };
+    let new = NewInstrument {
+        kind,
+        name,
+        isin: isin.map(Isin::as_str),
+        currency: &currency,
+    };
+    let id = instruments::create_unlisted(&state.pool, new, state.clock.now())
+        .await
+        .map_err(|error| {
+            if is_unique_violation(&error) {
+                ApiError::conflict("isin_taken", "an instrument with this ISIN already exists")
+            } else {
+                error.into()
+            }
+        })?;
+    let reply = found(state, StatusCode::CREATED, id).await?;
+    let detail = serde_json::json!({ "name": name }).to_string();
+    let entry = audit::Entry {
+        user_id: Some(user_id),
+        action: "instrument.create",
+        target: Some(&reply.1.name),
+        detail: Some(&detail),
+    };
+    record_audit(state, entry).await;
+    Ok(reply)
+}
+
+/// The Saffron region an OP fund-region code names. A global fund is mixed, so
+/// it stays `other` rather than borrowing its registration country.
+fn op_region(code: Option<&str>) -> &'static str {
+    match code
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_uppercase()
+        .as_str()
+    {
+        "EUROPE" | "NORDIC" => "europe",
+        "NORTH-AMERICA" => "north_america",
+        "ASIA-DEVELOPING" => "emerging",
+        _ => "other",
+    }
+}
+
+/// The reply for a stored listing: its status, and an audit row when the store
+/// changed anything.
+async fn stored_reply(
+    state: &AppState,
+    user_id: i64,
+    stored: Stored,
+    id: i64,
+    symbol: &str,
+) -> ApiResult<(StatusCode, Json<InstrumentView>)> {
     let action = match stored {
         Stored::Created => Some("instrument.create"),
         Stored::Joined => Some("instrument.add_listing"),
@@ -239,16 +466,16 @@ pub async fn create(
     } else {
         StatusCode::OK
     };
-    let reply = found(&state, status, id).await?;
+    let reply = found(state, status, id).await?;
     if let Some(action) = action {
-        let detail = serde_json::json!({ "symbol": listing.symbol }).to_string();
+        let detail = serde_json::json!({ "symbol": symbol }).to_string();
         let entry = audit::Entry {
-            user_id: Some(session.user.id),
+            user_id: Some(user_id),
             action,
             target: Some(&reply.1.name),
             detail: Some(&detail),
         };
-        record_audit(&state, entry).await;
+        record_audit(state, entry).await;
     }
     Ok(reply)
 }
@@ -314,14 +541,17 @@ pub async fn classify(
 }
 
 /// Stores `listing`: on the instrument with `isin` when Saffron has one, or as a
-/// new instrument. A parallel request may store it first; that is not an error.
+/// new instrument, and sets `region` when the instrument has none, all in one
+/// transaction. A parallel request may store it first; that is not an error.
 async fn store(
     state: &AppState,
+    provider: &str,
     listing: &Listing,
     isin: Option<&Isin>,
+    region: Option<&str>,
 ) -> ApiResult<(Stored, i64)> {
     let new_listing = NewListing {
-        provider: yahoo::PROVIDER,
+        provider,
         symbol: &listing.symbol,
         exchange: listing.exchange.as_deref(),
         currency: &listing.quote_currency,
@@ -332,7 +562,7 @@ async fn store(
         None => None,
     };
     let stored = if let Some(id) = existing {
-        instruments::add_listing(&state.pool, id, new_listing)
+        instruments::add_listing_with_region(&state.pool, id, new_listing, region)
             .await
             .map(|()| (Stored::Joined, id))
     } else {
@@ -342,15 +572,18 @@ async fn store(
             isin: isin.map(Isin::as_str),
             currency: &listing.currency,
         };
-        instruments::create(&state.pool, new, new_listing, state.clock.now())
+        instruments::create_with_region(&state.pool, new, new_listing, region, state.clock.now())
             .await
             .map(|id| (Stored::Created, id))
     };
     match stored {
         Ok(stored) => Ok(stored),
         Err(error) if is_unique_violation(&error) => {
-            let id =
-                instruments::id_by_listing(&state.pool, yahoo::PROVIDER, &listing.symbol).await?;
+            // A parallel request committed the instrument first. If that was a
+            // create at another provider, this listing and its region are not
+            // stored yet; a retry adds both. The race cannot be reproduced in a
+            // test, so the branch answers the stored instrument as it is.
+            let id = instruments::id_by_listing(&state.pool, provider, &listing.symbol).await?;
             let id = match (id, isin) {
                 (Some(id), _) => Some(id),
                 (None, Some(isin)) => instruments::id_by_isin(&state.pool, isin.as_str()).await?,
@@ -452,6 +685,20 @@ fn validate_isin(raw: &str) -> ApiResult<Isin> {
     })
 }
 
+fn validate_name(raw: Option<&str>) -> ApiResult<&str> {
+    let name = raw.unwrap_or_default().trim();
+    if name.is_empty()
+        || name.chars().count() > MAX_NAME_CHARS
+        || name.chars().any(char::is_control)
+    {
+        return Err(ApiError::bad_request(
+            "invalid_name",
+            format!("an instrument name has 1 to {MAX_NAME_CHARS} characters"),
+        ));
+    }
+    Ok(name)
+}
+
 /// A classification value: trimmed, lower case, and one of `allowed`.
 fn validate_choice(raw: &str, allowed: &[&str], name: &str) -> ApiResult<String> {
     let value = raw.trim().to_ascii_lowercase();
@@ -462,4 +709,20 @@ fn validate_choice(raw: &str, allowed: &[&str], name: &str) -> ApiResult<String>
         ));
     }
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_op_region_code_names_the_investment_region() {
+        assert_eq!(op_region(Some("EUROPE")), "europe");
+        assert_eq!(op_region(Some(" nordic ")), "europe");
+        assert_eq!(op_region(Some("NORTH-AMERICA")), "north_america");
+        assert_eq!(op_region(Some("ASIA-DEVELOPING")), "emerging");
+        assert_eq!(op_region(Some("SOMETHING-NEW")), "other");
+        assert_eq!(op_region(Some("GLOBAL")), "other");
+        assert_eq!(op_region(None), "other");
+    }
 }

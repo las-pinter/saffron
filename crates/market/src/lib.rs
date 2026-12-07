@@ -3,6 +3,7 @@
 mod client;
 pub mod ecb;
 pub mod ft;
+pub mod op;
 pub mod yahoo;
 
 #[cfg(feature = "test-support")]
@@ -139,6 +140,8 @@ pub struct Providers {
     pub ft: ft::Ft,
     /// ECB reference rates.
     pub ecb: ecb::Ecb,
+    /// OP's public fund list.
+    pub op: op::Op,
 }
 
 impl Providers {
@@ -148,6 +151,7 @@ impl Providers {
             yahoo: yahoo::Yahoo::live()?,
             ft: ft::Ft::live()?,
             ecb: ecb::Ecb::live()?,
+            op: op::Op::live()?,
         })
     }
 }

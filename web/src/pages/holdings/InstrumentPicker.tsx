@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ErrorText } from '@/components/Feedback'
-import { Field } from '@/components/Field'
+import { Field, SelectField } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import type { Instrument, Lookup, LookupHit } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
+
+const KINDS = ['stock', 'etf', 'fund', 'bond', 'crypto', 'other'] as const
 
 export interface PickedInstrument {
   id: number
@@ -29,6 +31,11 @@ export function InstrumentPicker({ value, quickPicks = [], onPick }: InstrumentP
   const [isin, setIsin] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [manualOpen, setManualOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [kind, setKind] = useState<string>('fund')
+  const [currency, setCurrency] = useState('EUR')
+  const [manualIsin, setManualIsin] = useState('')
 
   async function search() {
     setBusy(true)
@@ -55,6 +62,7 @@ export function InstrumentPicker({ value, quickPicks = [], onPick }: InstrumentP
         ? await api.get<Instrument>(`/instruments/${hit.instrument_id}`)
         : await api.post<Instrument>('/instruments', {
             symbol: hit.symbol,
+            provider: hit.provider,
             ...(isin ? { isin } : {}),
           })
       pick({ id: view.id, name: view.name, currency: view.currency })
@@ -70,7 +78,37 @@ export function InstrumentPicker({ value, quickPicks = [], onPick }: InstrumentP
     setQuery('')
     setResults(null)
     setIsin(null)
+    setManualOpen(false)
     onPick(instrument)
+  }
+
+  async function addManually() {
+    setBusy(true)
+    setError(null)
+    try {
+      const view = await api.post<Instrument>('/instruments', {
+        provider: 'manual',
+        name: name.trim(),
+        kind,
+        currency: currency.trim().toUpperCase(),
+        ...(manualIsin.trim() ? { isin: manualIsin.trim().toUpperCase() } : {}),
+      })
+      setName('')
+      setManualIsin('')
+      pick({ id: view.id, name: view.name, currency: view.currency })
+    } catch (failure) {
+      setError(messageOf(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // The picker sits inside the transaction form; Enter in a manual field must
+  // not submit that form.
+  function keepEnter(event: KeyboardEvent) {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+    }
   }
 
   if (value) {
@@ -159,6 +197,63 @@ export function InstrumentPicker({ value, quickPicks = [], onPick }: InstrumentP
           ))}
         </ul>
       ) : null}
+      {manualOpen ? (
+        <div
+          role="group"
+          aria-label={t('holdings.instrument.manual')}
+          className="space-y-3 rounded-lg border border-sf-border p-3"
+        >
+          <p className="text-xs text-sf-text-muted">{t('holdings.instrument.manualHint')}</p>
+          <Field
+            label={t('holdings.instrument.name')}
+            name="manual_instrument_name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={keepEnter}
+          />
+          <div className="flex flex-wrap gap-2">
+            <SelectField
+              label={t('holdings.instrument.kind')}
+              name="manual_instrument_kind"
+              value={kind}
+              onChange={(event) => setKind(event.target.value)}
+            >
+              {KINDS.map((option) => (
+                <option key={option} value={option}>
+                  {t(`instrumentKind.${option}`)}
+                </option>
+              ))}
+            </SelectField>
+            <Field
+              label={t('holdings.instrument.currency')}
+              name="manual_instrument_currency"
+              value={currency}
+              maxLength={3}
+              onChange={(event) => setCurrency(event.target.value)}
+              onKeyDown={keepEnter}
+            />
+          </div>
+          <Field
+            label={t('holdings.instrument.isinOptional')}
+            name="manual_instrument_isin"
+            value={manualIsin}
+            maxLength={12}
+            onChange={(event) => setManualIsin(event.target.value)}
+            onKeyDown={keepEnter}
+          />
+          <Button
+            type="button"
+            disabled={busy || name.trim() === '' || currency.trim() === ''}
+            onClick={() => void addManually()}
+          >
+            {busy ? t('holdings.instrument.adding') : t('holdings.instrument.add')}
+          </Button>
+        </div>
+      ) : (
+        <Button type="button" variant="ghost" onClick={() => setManualOpen(true)}>
+          {t('holdings.instrument.manual')}
+        </Button>
+      )}
     </div>
   )
 }

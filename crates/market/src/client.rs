@@ -39,6 +39,14 @@ impl Client {
         let base = Url::parse(base).map_err(|error| {
             MarketError::Unavailable(format!("bad provider URL {base}: {error}"))
         })?;
+        // `url()` appends path segments, which a cannot-be-a-base URL has none
+        // of; the check here turns a misconfigured base into a typed error
+        // rather than a panic at the first request.
+        if !matches!(base.scheme(), "http" | "https") || base.host().is_none() {
+            return Err(MarketError::Unavailable(format!(
+                "bad provider URL {base}: an http or https host is required"
+            )));
+        }
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .timeout(TIMEOUT)
@@ -160,6 +168,20 @@ impl Throttle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_base_without_an_http_host_is_refused() {
+        for base in ["file:///etc/passwd", "data:,x", "not a url"] {
+            assert!(
+                matches!(
+                    Client::new(base, Duration::ZERO),
+                    Err(MarketError::Unavailable(_))
+                ),
+                "{base}"
+            );
+        }
+        assert!(Client::new("http://127.0.0.1:1", Duration::ZERO).is_ok());
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_429_pauses_requests_for_the_first_backoff() {

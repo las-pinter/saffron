@@ -1,8 +1,10 @@
-//! A local stand-in for Yahoo and FT that serves recorded responses, for tests.
+//! A local stand-in for the market providers that serves recorded responses,
+//! for tests.
 //!
-//! The fixtures were recorded from the live endpoints on 2026-11-26 and trimmed
-//! to the fields Saffron reads. Like Yahoo, it answers 429 to a request without a
-//! browser-like `User-Agent`.
+//! The Yahoo, FT, and ECB fixtures were recorded from the live endpoints on
+//! 2026-11-26 and the OP ones on 2026-12-06, trimmed to the fields Saffron
+//! reads. Like Yahoo, it answers 429 to a request without a browser-like
+//! `User-Agent`.
 
 use std::{
     net::SocketAddr,
@@ -15,7 +17,7 @@ use std::{
 
 use axum::{
     Router,
-    extract::{Path, Query, State},
+    extract::{Path, Query, RawQuery, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::get,
@@ -23,7 +25,7 @@ use axum::{
 use serde::Deserialize;
 use tokio::{net::TcpListener, task::JoinHandle};
 
-use crate::{MarketError, Providers, ft::Ft, yahoo::Yahoo};
+use crate::{MarketError, Providers, ft::Ft, op::Op, yahoo::Yahoo};
 
 const SEARCHES: &[(&str, &str)] = &[
     (
@@ -88,6 +90,9 @@ const FT_HISTORY_EMPTY: &str = include_str!("../fixtures/ft/history_empty.json")
 
 const CHART_NOT_FOUND: &str = include_str!("../fixtures/yahoo/chart_not_found.json");
 const NO_RESULTS: &str = r#"{"count":0,"quotes":[],"news":[]}"#;
+/// OP's public fund list, recorded on 2026-12-06, cut to the fields Saffron
+/// reads.
+const OP_FUNDS: &str = include_str!("../fixtures/op/fundlist.json");
 
 /// A running stand-in. It stops when dropped.
 #[derive(Debug)]
@@ -104,6 +109,7 @@ struct Shared {
     forced_status: AtomicU16,
     forced_yahoo_status: AtomicU16,
     two_currency_ft: AtomicBool,
+    challenge_page: AtomicBool,
 }
 
 impl MockMarket {
@@ -122,6 +128,11 @@ impl MockMarket {
             .route("/data/equities/ajax/get-historical-prices", get(ft_history))
             .route("/stats/eurofxref/eurofxref-daily.xml", get(ecb_daily))
             .route("/stats/eurofxref/eurofxref-hist.zip", get(ecb_history))
+            .route(
+                "/en/private-customers/savings-and-investments/funds/all-funds",
+                get(op_page),
+            )
+            .route("/portal2/fundlist-json.php", get(op_list))
             .with_state(Arc::clone(&shared));
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -150,6 +161,7 @@ impl MockMarket {
             yahoo: self.client()?,
             ft: self.ft_client()?,
             ecb: self.ecb_client()?,
+            op: self.op_client()?,
         })
     }
 
@@ -161,6 +173,17 @@ impl MockMarket {
     /// An FT client for this stand-in with no gap between requests.
     pub fn ft_client(&self) -> Result<Ft, MarketError> {
         Ft::new(&self.url(), Duration::ZERO)
+    }
+
+    /// An OP client for this stand-in with no gap between requests.
+    pub fn op_client(&self) -> Result<Op, MarketError> {
+        Op::new(&self.url(), Duration::ZERO)
+    }
+
+    /// Answers the all-funds page without its stored token, as a challenge
+    /// page does.
+    pub fn serve_challenge_page(&self) {
+        self.shared.challenge_page.store(true, Ordering::SeqCst);
     }
 
     /// Answers every later request with `status` and an empty body.
@@ -368,6 +391,56 @@ fn json(status: StatusCode, body: &'static str) -> Response {
 
 fn json_owned(status: StatusCode, body: String) -> Response {
     (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
+}
+
+/// Answers OP's all-funds page with the token and base the client reads. The
+/// base points back at this stand-in, so the list request returns here.
+async fn op_page(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if let Some(refusal) = refusal(&shared, &headers) {
+        return refusal;
+    }
+    let host = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok())
+        .unwrap_or("127.0.0.1");
+    // The challenge page keeps a usable base but stores no token, so only the
+    // token check can turn it into a typed error.
+    if shared.challenge_page.load(Ordering::SeqCst) {
+        let page = format!(
+            r#"<script>window.sessionStorage.setItem("public_path", "http://{host}");</script>"#
+        );
+        return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html")], page).into_response();
+    }
+    let page = format!(
+        r#"<script>window.sessionStorage.setItem("data_token", "&timestamp=1&language=en");window.sessionStorage.setItem("public_path", "http://{host}");</script>"#
+    );
+    (StatusCode::OK, [(header::CONTENT_TYPE, "text/html")], page).into_response()
+}
+
+async fn op_list(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+) -> Response {
+    if let Some(refusal) = refusal(&shared, &headers) {
+        return refusal;
+    }
+    // The live endpoint needs the page's token; a client that loses it must
+    // not look like a successful read.
+    let query = query.unwrap_or_default();
+    let carries_token = [
+        "timestamp=",
+        "language=fi",
+        "y_rahastot=-1",
+        "product_card_links=1",
+        "group=all",
+    ]
+    .iter()
+    .all(|part| query.contains(part));
+    if !carries_token {
+        return (StatusCode::BAD_REQUEST, "a fund-list token is required").into_response();
+    }
+    json(StatusCode::OK, OP_FUNDS)
 }
 
 async fn ecb_daily(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {

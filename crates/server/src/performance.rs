@@ -143,7 +143,8 @@ pub struct ShareView {
     pub key: String,
     /// Its market value, as decimal text.
     pub value: String,
-    /// Its share of the portfolio, in percent, as decimal text.
+    /// Its share of the invested value, in percent, as decimal text; an
+    /// overdrawn bucket shows no share.
     pub weight_percent: String,
     /// The target share, when set, as decimal text.
     pub target_percent: Option<String>,

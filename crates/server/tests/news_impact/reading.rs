@@ -166,7 +166,7 @@ async fn the_prompt_carries_the_position_value_and_currency() {
         .clone();
     assert_eq!(seen.len(), 1);
     assert!(seen[0].contains("600.00 EUR"), "{}", seen[0]);
-    assert!(seen[0].contains("100.0% of the portfolio"), "{}", seen[0]);
+    assert!(seen[0].contains("weight 100.0%"), "{}", seen[0]);
 }
 
 #[tokio::test]

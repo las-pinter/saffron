@@ -91,7 +91,7 @@ pub fn call_message(
             Some(weight) => {
                 let _ = writeln!(
                     text,
-                    "You hold this instrument: {weight:.1}% of the portfolio."
+                    "You hold this instrument at a weight of {weight:.1}%."
                 );
             }
             None => {
@@ -227,7 +227,7 @@ mod tests {
         );
 
         assert!(
-            text.contains("You hold this instrument: 54.5% of the portfolio."),
+            text.contains("You hold this instrument at a weight of 54.5%."),
             "{text}"
         );
     }

@@ -37,7 +37,7 @@ async fn privacy_mode_keeps_the_portfolio_amount_out_of_the_prompt() {
 
     let body = &seen_bodies(&f)[0];
     assert!(!body.contains("600.00"), "{body}");
-    assert!(body.contains("- Nokia: 54.5% of the portfolio"), "{body}");
+    assert!(body.contains("- Nokia: weight 54.5%"), "{body}");
 }
 
 #[tokio::test]

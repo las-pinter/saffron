@@ -12,7 +12,8 @@ pub struct HoldingLine {
     pub name: String,
     /// Its value in the portfolio's currency, when a price is known.
     pub value: Option<Decimal>,
-    /// Its share of the portfolio in percent, when a price is known.
+    /// Its weight in percent: its share of the portfolio's net value, or of
+    /// the holdings' value when cash is overdrawn, when a price is known.
     pub weight: Option<Decimal>,
 }
 
@@ -27,12 +28,12 @@ pub fn portfolio_summary(lines: &[HoldingLine], privacy: bool, currency: &str) -
             (Some(value), Some(weight)) if !privacy => {
                 let _ = writeln!(
                     text,
-                    "- {}: {:.2} {currency} ({:.1}% of the portfolio)",
+                    "- {}: {:.2} {currency} (weight {:.1}%)",
                     line.name, value, weight
                 );
             }
             (Some(_), Some(weight)) => {
-                let _ = writeln!(text, "- {}: {:.1}% of the portfolio", line.name, weight);
+                let _ = writeln!(text, "- {}: weight {:.1}%", line.name, weight);
             }
             _ => {
                 let _ = writeln!(text, "- {}: held, no price yet", line.name);
@@ -128,8 +129,10 @@ mod tests {
     fn a_normal_prompt_carries_the_value() {
         let text = portfolio_summary(&lines(), false, "EUR");
 
-        assert!(text.contains("1234.56 EUR"), "{text}");
-        assert!(text.contains("12.3%"), "{text}");
+        // The label is basis-neutral: the weight is the holdings' share when
+        // cash is overdrawn, so the prompt cannot call it a share of the
+        // portfolio in every case.
+        assert_eq!(text, "- Nokia: 1234.56 EUR (weight 12.3%)\n");
     }
 
     #[test]
@@ -146,7 +149,7 @@ mod tests {
         assert!(!text.contains("EUR"), "{text}");
         assert!(!text.contains('€'), "{text}");
         assert!(!text.contains("1234"), "{text}");
-        assert!(text.contains("12.3%"), "{text}");
+        assert_eq!(text, "- Nokia: weight 12.3%\n");
     }
 
     #[test]

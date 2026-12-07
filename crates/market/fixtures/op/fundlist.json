@@ -1,0 +1,18 @@
+{
+  "inst": [
+    {
+      "name": "OP-Amerikka",
+      "isin": "FI4000088042",
+      "price": "319.96",
+      "datetime_price": "1796256000",
+      "fund_region_code": "NORTH-AMERICA"
+    },
+    {
+      "name": "OP-Metsänomistaja",
+      "isin": "FI4000108436",
+      "price": "213.79",
+      "datetime_price": "1790726400",
+      "fund_region_code": "NORDIC"
+    }
+  ]
+}

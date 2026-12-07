@@ -62,6 +62,71 @@ describe('TransactionsSection', () => {
     expect(amount(calls, '/instruments/lookup')[0]?.path).toBe('/instruments/lookup')
   })
 
+  it('adds an OP fund with its provider', async () => {
+    const fund = { ...NOKIA, id: 9, kind: 'fund', name: 'OP-Metsänomistaja', isin: 'FI4000108436' }
+    const calls = fakeApi({
+      ...book(),
+      'GET /instruments/lookup': {
+        body: {
+          isin: 'FI4000108436',
+          results: [
+            {
+              provider: 'op',
+              symbol: 'FI4000108436',
+              name: 'OP-Metsänomistaja',
+              kind: 'fund',
+              exchange: null,
+              instrument_id: null,
+            },
+          ],
+        },
+      },
+      'POST /instruments': { body: fund },
+      'POST /portfolios/7/transactions': { body: { ...BUY, id: 24 } },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    await userEvent.type(await screen.findByLabelText('Find an instrument'), 'metsänomistaja')
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+    await userEvent.click(await screen.findByRole('button', { name: /OP-Metsänomistaja/ }))
+
+    expect(await screen.findByRole('button', { name: 'Change' })).toBeInTheDocument()
+    expect(amount(calls, '/instruments', 'POST')[0]?.body).toEqual({
+      symbol: 'FI4000108436',
+      provider: 'op',
+      isin: 'FI4000108436',
+    })
+  })
+
+  it('adds an instrument by hand without a provider', async () => {
+    const fund = { ...NOKIA, id: 12, kind: 'fund', name: 'Private Fund', isin: null }
+    const calls = fakeApi({
+      ...book(),
+      'POST /instruments': { body: fund },
+      'POST /portfolios/7/transactions': { body: { ...BUY, id: 25 } },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add an instrument by hand' }))
+    const manual = within(await screen.findByRole('group', { name: 'Add an instrument by hand' }))
+    await userEvent.type(manual.getByLabelText('Name'), 'Private Fund')
+    await userEvent.clear(manual.getByLabelText('Currency'))
+    await userEvent.type(manual.getByLabelText('Currency'), 'usd')
+    await userEvent.click(manual.getByRole('button', { name: 'Add instrument' }))
+
+    expect(await screen.findByRole('button', { name: 'Change' })).toBeInTheDocument()
+    expect(amount(calls, '/instruments', 'POST')[0]?.body).toEqual({
+      provider: 'manual',
+      name: 'Private Fund',
+      kind: 'fund',
+      currency: 'USD',
+    })
+  })
+
   it('fills the instrument from a quick pick without a search', async () => {
     const calls = fakeApi({
       ...book(),
@@ -410,6 +475,7 @@ describe('TransactionsSection', () => {
     expect(await screen.findByRole('button', { name: 'Change' })).toBeInTheDocument()
     expect(amount(calls, '/instruments', 'POST')[0]?.body).toEqual({
       symbol: 'NOKIA.HE',
+      provider: 'yahoo',
       isin: 'FI0009000681',
     })
   })

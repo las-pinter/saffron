@@ -2,8 +2,8 @@
 //!
 //! A rule belongs to one portfolio and watches for one condition: a price above or
 //! below a number, a holding's daily move, the portfolio's drawdown from its peak,
-//! an asset class drifting from its target, a holding growing past a share of the
-//! book, or a held price going stale. The pass runs once a local day after
+//! an asset class drifting from its target, a holding's weight passing the
+//! threshold, or a held price going stale. The pass runs once a local day after
 //! [`schedule::HOUR`]; a rule that fired within [`COOLDOWN_HOURS`] stays quiet, so the
 //! same condition alerts one person once a day, not once a tick.
 

@@ -204,8 +204,9 @@ pub struct HoldingValues {
 impl HoldingValues {
     /// Reads the documented fields from one position and its classification.
     ///
-    /// The weight is a share of the view's total, so it is unavailable when a
-    /// holding or a currency in that total could not be valued.
+    /// The weight is a share of the view's total, or of the holdings' value
+    /// when that is greater, so it is unavailable when a holding or a currency
+    /// in that total could not be valued.
     #[must_use]
     pub fn new(
         positions: &PositionsView,

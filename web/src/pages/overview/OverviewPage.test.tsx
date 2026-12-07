@@ -97,7 +97,7 @@ describe('OverviewPage', () => {
       {
         scope: holdings,
         button: 'About Weight',
-        text: "The holding's share of the portfolio's net worth.",
+        text: "The holding's share of the portfolio's net worth. When the net value is smaller than the holdings' value, its share of the holdings' value instead.",
       },
       {
         scope: allocation,

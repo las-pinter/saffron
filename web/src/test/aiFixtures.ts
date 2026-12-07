@@ -106,6 +106,7 @@ export function aiView(overrides: Partial<SettingsView['ai']> = {}): SettingsVie
 export function settingsView(ai: Partial<SettingsView['ai']> = {}): SettingsView {
   return {
     ft_fallback: false,
+    op_funds: true,
     digest_on: false,
     discovery_on: false,
     ntfy: { url: '', topic: '', token_set: false, ready: false },

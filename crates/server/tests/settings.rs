@@ -44,6 +44,38 @@ async fn latest(market: &Market, id: i64) -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn op_fund_data_is_on_until_an_administrator_turns_it_off() {
+    let market = market().await;
+    let default = market
+        .app
+        .get("/api/settings")
+        .cookie(&market.admin)
+        .send()
+        .await;
+
+    assert_eq!(default.json()["op_funds"], json!(true));
+
+    let off = market
+        .app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&market.admin)
+        .json(json!({ "op_funds": false }))
+        .send()
+        .await;
+    let shown = market
+        .app
+        .get("/api/settings")
+        .cookie(&market.admin)
+        .send()
+        .await;
+
+    assert_eq!(
+        (off.status, shown.json()["op_funds"].clone()),
+        (StatusCode::OK, json!(false))
+    );
+}
+
+#[tokio::test]
 async fn a_fallback_price_needs_the_setting_and_an_administrator() {
     let market = market().await;
     market.app.create_user(&market.admin, "member").await;
@@ -62,13 +94,16 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
         .cookie(&market.admin)
         .send()
         .await;
+    let member_shown = market.app.get("/api/settings").cookie(&member).send().await;
 
+    assert_eq!(member_shown.status, StatusCode::FORBIDDEN);
     assert_eq!(
         (refused.status, shown.json()),
         (
             StatusCode::FORBIDDEN,
             json!({
                 "ft_fallback": false,
+                "op_funds": true,
                 "digest_on": false,
                 "discovery_on": false,
                 "ntfy": { "url": "", "topic": "", "token_set": false, "ready": false },

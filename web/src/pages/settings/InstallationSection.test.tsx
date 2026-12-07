@@ -28,6 +28,7 @@ function settingsApi(ftFallback = false, destination = ntfy()) {
     'GET /settings': {
       body: {
         ft_fallback: ftFallback,
+        op_funds: true,
         digest_on: false,
         discovery_on: false,
         ntfy: destination,
@@ -59,9 +60,40 @@ describe('InstallationSection', () => {
     expect(calls.filter((call) => call.method === 'PATCH')[0]?.body).toEqual({ ft_fallback: true })
   })
 
+  it('turns OP fund data off and reports it', async () => {
+    const calls = fakeApi({
+      ...settingsApi(),
+      'PATCH /settings': {
+        body: {
+          ft_fallback: false,
+          op_funds: false,
+          digest_on: false,
+          discovery_on: false,
+          ntfy: ntfy(),
+          news: news(),
+          ai: aiView(),
+        },
+      },
+    })
+    renderApp('/settings')
+    const section = within(await screen.findByRole('region', { name: 'Installation' }))
+
+    const toggle = await section.findByLabelText('Use OP fund data')
+    expect(toggle).toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(
+      "Finds OP funds that Yahoo does not list and reads their NAVs from OP's public fund list; a fund already added through Yahoo takes OP's NAV when OP lists it.",
+    )
+    await userEvent.click(toggle)
+
+    expect(await section.findByText('Saved.')).toBeInTheDocument()
+    expect(toggle).not.toBeChecked()
+    expect(calls.filter((call) => call.method === 'PATCH')[0]?.body).toEqual({ op_funds: false })
+  })
+
   it('turns a news source off and reports it', async () => {
     const saved = {
       ft_fallback: false,
+      op_funds: true,
       digest_on: false,
       discovery_on: false,
       ntfy: ntfy(),
@@ -85,6 +117,7 @@ describe('InstallationSection', () => {
   it('turns the discovery review on', async () => {
     const saved: SettingsView = {
       ft_fallback: false,
+      op_funds: true,
       digest_on: false,
       discovery_on: true,
       ntfy: ntfy(),
