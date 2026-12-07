@@ -13,8 +13,9 @@ stocks, UCITS ETFs, US stocks, and a Finnish capital-income estimate — but
 nothing country-specific is hard-coded: currencies, exchanges, and data
 providers are configuration.
 
-> **Status:** v1.3.0 — web search for the AI features, an editable reply budget
-> per AI job, and an explanation on every overview figure. See the
+> **Status:** v1.4.0 — formulas for custom metrics and alert conditions, with
+> AI-assisted authoring, an editor, and metric values on the overview and
+> holding page. See the
 > [release notes](https://github.com/las-pinter/saffron/releases).
 > Saffron never places orders and is not financial advice.
 
@@ -76,7 +77,7 @@ curl -fO https://raw.githubusercontent.com/las-pinter/saffron/main/compose.yaml
 ```
 
 The compose file pulls `ghcr.io/las-pinter/saffron:latest` (pin a version such
-as `:1.3.0` for a release) and keeps your data in the `saffron-data` volume. If
+as `:1.4.0` for a release) and keeps your data in the `saffron-data` volume. If
 the GitHub package is private on your account, run `docker login ghcr.io`
 first.
 
