@@ -36,6 +36,8 @@ pub enum RuleKind {
     StalePrice,
     /// A news item's impact on the position reaches the threshold.
     NewsImpact,
+    /// A stored formula evaluates to true; such a rule belongs to its formula.
+    Formula,
 }
 
 impl RuleKind {
@@ -51,6 +53,7 @@ impl RuleKind {
             Self::Concentration => "concentration",
             Self::StalePrice => "stale_price",
             Self::NewsImpact => "news_impact",
+            Self::Formula => "formula",
         }
     }
 
@@ -64,6 +67,7 @@ impl RuleKind {
             "concentration" => Some(Self::Concentration),
             "stale_price" => Some(Self::StalePrice),
             "news_impact" => Some(Self::NewsImpact),
+            "formula" => Some(Self::Formula),
             _ => None,
         }
     }
@@ -77,7 +81,7 @@ impl RuleKind {
     /// Whether the rule compares against a threshold number.
     #[must_use]
     pub const fn has_threshold(self) -> bool {
-        !matches!(self, Self::StalePrice)
+        !matches!(self, Self::StalePrice | Self::Formula)
     }
 }
 
@@ -171,6 +175,14 @@ fn rule_exists() -> ApiError {
     )
 }
 
+/// The refusal to manage a formula's rule through the typed rule routes.
+fn formula_rule_managed() -> ApiError {
+    ApiError::bad_request(
+        "formula_rule_managed",
+        "a formula's alert is managed with the formula, not as a typed rule",
+    )
+}
+
 /// `POST /api/portfolios/{portfolio_id}/alerts/rules`
 pub async fn create_rule(
     State(state): State<AppState>,
@@ -178,6 +190,9 @@ pub async fn create_rule(
     access: PortfolioAccess,
     JsonBody(request): JsonBody<CreateRequest>,
 ) -> ApiResult<(StatusCode, Json<RuleView>)> {
+    if request.kind == RuleKind::Formula {
+        return Err(formula_rule_managed());
+    }
     let threshold = check_threshold(request.kind, request.threshold.as_deref())?;
     match (request.kind.names_instrument(), request.instrument_id) {
         (true, None) => {
@@ -250,6 +265,9 @@ pub async fn update_rule(
     };
     let kind = RuleKind::parse(&existing.kind)
         .ok_or_else(|| ApiError::internal(format!("stored rule kind `{}`", existing.kind)))?;
+    if kind == RuleKind::Formula {
+        return Err(formula_rule_managed());
+    }
     if request.threshold.is_none() && request.enabled.is_none() && request.push.is_none() {
         return Err(ApiError::bad_request(
             "empty_update",
@@ -297,6 +315,12 @@ pub async fn delete_rule(
     access: PortfolioAccess,
     PathParam((_, rule_id)): PathParam<(i64, i64)>,
 ) -> ApiResult<StatusCode> {
+    let Some(existing) = alerts::rule(&state.pool, access.0.portfolio.id, rule_id).await? else {
+        return Err(ApiError::not_found());
+    };
+    if RuleKind::parse(&existing.kind) == Some(RuleKind::Formula) {
+        return Err(formula_rule_managed());
+    }
     if !alerts::delete_rule(&state.pool, access.0.portfolio.id, rule_id).await? {
         return Err(ApiError::not_found());
     }

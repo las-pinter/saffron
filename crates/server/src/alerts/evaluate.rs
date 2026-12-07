@@ -63,8 +63,9 @@ pub async fn portfolio(state: &AppState, portfolio: &Portfolio) -> ApiResult<Vec
             RuleKind::Drift => drift(report.as_ref(), rule),
             RuleKind::Concentration => concentration(report.as_ref(), rule),
             RuleKind::StalePrice => stale(state, report.as_ref(), rule).await?,
-            // The news impact run raises these, not this pass.
-            RuleKind::NewsImpact => Vec::new(),
+            // The news impact run raises news-impact rules; a formula rule
+            // belongs to its formula and is not raised here.
+            RuleKind::NewsImpact | RuleKind::Formula => Vec::new(),
         };
         candidates.extend(fired);
     }
@@ -76,7 +77,7 @@ fn needs_report(rule: &Rule) -> bool {
     RuleKind::parse(&rule.kind).is_some_and(|kind| {
         !matches!(
             kind,
-            RuleKind::PriceAbove | RuleKind::PriceBelow | RuleKind::NewsImpact
+            RuleKind::PriceAbove | RuleKind::PriceBelow | RuleKind::NewsImpact | RuleKind::Formula
         )
     })
 }

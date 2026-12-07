@@ -2,5 +2,9 @@
 //! builders that fill them from the stored book.
 
 mod context;
+mod model;
+mod routes;
+mod validation;
 
 pub use context::{Contexts, HoldingContext, HoldingValues, PortfolioValues, contexts};
+pub use routes::routes;
