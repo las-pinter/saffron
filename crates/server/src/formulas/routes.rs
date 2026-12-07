@@ -39,6 +39,7 @@ pub fn routes() -> axum::Router<AppState> {
     axum::Router::new()
         .route("/formulas", get(list).post(create))
         .route("/formulas/preview", post(preview))
+        .route("/formulas/suggest", post(super::suggest::suggest))
         .route("/formulas/{formula_id}", patch(update).delete(delete))
 }
 

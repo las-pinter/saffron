@@ -4,5 +4,6 @@ mod ask;
 #[path = "../common/mod.rs"]
 mod common;
 mod digest;
+mod formula;
 mod job;
 mod support;
