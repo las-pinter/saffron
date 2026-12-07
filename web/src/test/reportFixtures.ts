@@ -118,6 +118,7 @@ export function report(): Routes {
     'GET /auth/state': signedIn(LAS),
     'GET /portfolios': { body: [PORTFOLIO] },
     'GET /portfolios/7/performance': { body: PERFORMANCE },
+    'GET /portfolios/7/formulas': { body: [] },
     'GET /portfolios/7/positions': { body: POSITIONS },
     'GET /portfolios/7/accounts': { body: [ACCOUNT] },
     'GET /portfolios/7/holdings': { body: [STATE] },

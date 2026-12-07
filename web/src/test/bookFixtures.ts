@@ -125,6 +125,7 @@ export function book(portfolio: Portfolio = PORTFOLIO): Routes {
     'GET /portfolios/7/alerts/unread': { body: { count: 0 } },
     'GET /portfolios/7/alerts': { body: [] },
     'GET /portfolios/7/alerts/rules': { body: [] },
+    'GET /portfolios/7/formulas': { body: [] },
     'GET /instruments/3': { body: NOKIA },
   }
 }
