@@ -69,6 +69,8 @@ async fn a_suggestion_returns_a_checked_expression() {
         "under 2000 characters",
         "equity, bond, cash",
         "europe, north_america",
+        "give zero for an unknown key",
+        "drift function is unavailable when the key has no target",
     ] {
         assert!(prompt.contains(needle), "missing {needle:?} in {prompt}");
     }

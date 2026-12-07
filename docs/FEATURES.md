@@ -13,6 +13,7 @@ bearer token alone.
 - [Overview](#overview)
 - [Prices and exchange rates](#prices-and-exchange-rates)
 - [Alerts](#alerts)
+- [Formulas and formula alerts](#formulas-and-formula-alerts)
 - [Alert pushes through ntfy](#alert-pushes-through-ntfy)
 - [News sources](#news-sources)
 - [News impact](#news-impact)
@@ -68,6 +69,20 @@ evaluation can also be asked for by hand, without touching the day's mark:
 curl -X POST http://localhost:8640/api/portfolios/1/alerts/run \
   -H 'Origin: http://localhost:8640' -b cookies.txt
 ```
+
+## Formulas and formula alerts
+
+A formula is a safe expression over one portfolio or one holding. It can show
+as a custom metric on the overview or a holding's page, raise an alert when it
+is true, or do both; a formula alert uses the same inbox, push setting, 22:00
+pass, and 24-hour cooldown as the typed rules. Owners and editors write them;
+every member reads. The editor offers a server-checked preview, the scope's
+field and function reference, and an AI request that fills the expression but
+never saves on its own.
+
+The full reference — the language, every field and function, the 2,000
+character and 50 formula limits, the one-year performance window, and the API
+recipes — is in [`FORMULAS.md`](FORMULAS.md).
 
 ## Alert pushes through ntfy
 

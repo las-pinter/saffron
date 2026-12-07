@@ -127,8 +127,9 @@ Fields of the {scope} scope:
 - {field_list}
 
 The asset-class keys are {asset_classes}; the region keys are {regions}. The \
-portfolio weight and drift functions match these keys exactly, and an unknown \
-key is zero. Keep the expression under {MAX_CHARS} characters.
+portfolio weight functions match these keys exactly and give zero for an \
+unknown key; a drift function is unavailable when the key has no target. Keep \
+the expression under {MAX_CHARS} characters.
 
 Answer with exactly one JSON object and nothing else:
 {{\"expression\": \"<the formula>\", \"explanation\": \"<what it computes, in plain words>\", \"assumptions\": \"<any currency or data assumption>\"}}",

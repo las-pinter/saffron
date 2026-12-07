@@ -83,7 +83,9 @@ describe('FormulasSection', () => {
     expect(section.getByText('Metric')).toBeInTheDocument()
     expect(section.queryByRole('button', { name: 'Add formula' })).not.toBeInTheDocument()
     expect(section.queryByRole('button', { name: 'Edit Cash share' })).not.toBeInTheDocument()
-    expect(section.queryByRole('button', { name: 'Delete Cash share' })).not.toBeInTheDocument()
+    expect(
+      section.queryByRole('button', { name: 'Remove formula Cash share' }),
+    ).not.toBeInTheDocument()
   })
 
   it('creates a formula with its alert', async () => {
@@ -385,8 +387,8 @@ describe('FormulasSection', () => {
       alert: { enabled: false, push: true },
     })
 
-    await userEvent.click(screen.getByRole('button', { name: 'Delete Cash ratio' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Delete Cash ratio for good' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove formula Cash ratio' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete formula? Cash ratio' }))
 
     expect(await screen.findByText('No formulas yet.')).toBeInTheDocument()
     expect(calls.some((call) => call.method === 'DELETE' && call.path === `${PATH}/5`)).toBe(true)

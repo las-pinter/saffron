@@ -200,6 +200,7 @@ function overviewStubs() {
     '/portfolios/9/accounts': { body: [ACCOUNT] },
     '/portfolios/9/holdings': { body: [STATE] },
     '/portfolios/9/transactions': { body: [BUY, DIVIDEND] },
+    '/portfolios/9/formulas': { body: [] },
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: PRICES },
   }
