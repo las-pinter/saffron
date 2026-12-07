@@ -209,19 +209,10 @@ impl Function {
 
     /// The function named `name`, if there is one.
     pub(crate) fn parse(name: &str) -> Option<Self> {
-        match name {
-            "abs" => Some(Self::Abs),
-            "min" => Some(Self::Min),
-            "max" => Some(Self::Max),
-            "round" => Some(Self::Round),
-            "portfolio.asset_class_weight" => Some(Self::AssetClassWeight),
-            "portfolio.region_weight" => Some(Self::RegionWeight),
-            "portfolio.asset_class_drift" => Some(Self::AssetClassDrift),
-            "portfolio.region_drift" => Some(Self::RegionDrift),
-            "portfolio.max_weight" => Some(Self::MaxWeight),
-            "portfolio.top_weight" => Some(Self::TopWeight),
-            _ => None,
-        }
+        FUNCTIONS
+            .iter()
+            .find(|(function, _)| function.name() == name)
+            .map(|(function, _)| *function)
     }
 
     /// How many arguments the function takes.
@@ -253,6 +244,48 @@ impl Function {
     }
 }
 
+/// The names of the fields `scope` may read, in table order.
+pub(crate) fn field_names(scope: Scope) -> Vec<&'static str> {
+    let table = match scope {
+        Scope::Portfolio => PORTFOLIO_FIELDS,
+        Scope::Holding => HOLDING_FIELDS,
+    };
+    table.iter().map(|(name, _)| *name).collect()
+}
+
+/// Every function with its signature, in a stable order. The signatures are
+/// the reference an AI prompt or a help panel shows.
+const FUNCTIONS: &[(Function, &str)] = &[
+    (Function::Abs, "abs(number)"),
+    (Function::Min, "min(number, number, ...)"),
+    (Function::Max, "max(number, number, ...)"),
+    (Function::Round, "round(number, places)"),
+    (
+        Function::AssetClassWeight,
+        "portfolio.asset_class_weight(\"equity\")",
+    ),
+    (
+        Function::RegionWeight,
+        "portfolio.region_weight(\"europe\")",
+    ),
+    (
+        Function::AssetClassDrift,
+        "portfolio.asset_class_drift(\"equity\")",
+    ),
+    (Function::RegionDrift, "portfolio.region_drift(\"europe\")"),
+    (Function::MaxWeight, "portfolio.max_weight()"),
+    (Function::TopWeight, "portfolio.top_weight(n)"),
+];
+
+/// The signatures of the functions `scope` may call.
+pub(crate) fn function_signatures(scope: Scope) -> Vec<&'static str> {
+    FUNCTIONS
+        .iter()
+        .filter(|(function, _)| function.scope().is_none_or(|needed| needed == scope))
+        .map(|(_, signature)| *signature)
+        .collect()
+}
+
 /// How many arguments a function accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Arity {
@@ -279,6 +312,53 @@ impl Arity {
             Self::Exact(2) => "two arguments",
             Self::AtLeast(2) => "at least two arguments",
             Self::Exact(_) | Self::AtLeast(_) => "a different number of arguments",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_name_lists_follow_the_scope() {
+        let portfolio = field_names(Scope::Portfolio);
+        assert!(portfolio.contains(&"portfolio.total_value"));
+        assert!(!portfolio.contains(&"holding.quantity"));
+
+        let holding = field_names(Scope::Holding);
+        assert!(holding.contains(&"holding.quantity"));
+        assert!(!holding.contains(&"portfolio.total_value"));
+
+        let portfolio_functions = function_signatures(Scope::Portfolio);
+        assert!(
+            portfolio_functions
+                .iter()
+                .any(|signature| signature.starts_with("portfolio.max_weight"))
+        );
+        let holding_functions = function_signatures(Scope::Holding);
+        assert!(
+            !holding_functions
+                .iter()
+                .any(|signature| signature.starts_with("portfolio.max_weight"))
+        );
+        assert!(holding_functions.contains(&"abs(number)"));
+
+        assert!(
+            holding_functions.contains(&"round(number, places)"),
+            "the signatures carry their arguments"
+        );
+    }
+
+    #[test]
+    fn every_function_round_trips_through_its_name() {
+        for (function, signature) in FUNCTIONS {
+            assert_eq!(Function::parse(function.name()), Some(*function));
+            assert!(
+                signature.starts_with(&format!("{}(", function.name())),
+                "{signature} does not open with {}(",
+                function.name()
+            );
         }
     }
 }
