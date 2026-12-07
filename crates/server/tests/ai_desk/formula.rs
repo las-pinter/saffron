@@ -163,6 +163,29 @@ async fn a_reply_without_the_optional_texts_still_suggests() {
 }
 
 #[tokio::test]
+async fn a_suggestion_uses_the_stored_reply_budget() {
+    let f = fixture().await;
+    script(&f, vec![suggestion("portfolio.holdings_count > 0")]);
+    let saved = f
+        .app
+        .call(axum::http::Method::PATCH, "/api/settings")
+        .cookie(&f.cookie)
+        .json(json!({ "ai_reply_budget_formula": "900" }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+
+    let reply = suggest(&f, ask_for()).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    let bodies = seen_bodies(&f);
+    assert!(
+        bodies[0].contains("\"max_tokens\":900"),
+        "the stored budget is sent: {}",
+        bodies[0]
+    );
+}
+
+#[tokio::test]
 async fn an_unusable_expression_is_unprocessable() {
     let f = fixture().await;
     script(&f, vec![suggestion("portfolio.nope > 1")]);

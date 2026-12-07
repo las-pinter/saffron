@@ -15,6 +15,8 @@ pub const REPLY_BUDGET_NEWS: &str = "ai.reply_budget.news";
 pub const REPLY_BUDGET_ASK: &str = "ai.reply_budget.ask";
 /// The reply budget of the discovery review, in tokens.
 pub const REPLY_BUDGET_DISCOVERY: &str = "ai.reply_budget.discovery";
+/// The reply budget of one formula suggestion, in tokens.
+pub const REPLY_BUDGET_FORMULA: &str = "ai.reply_budget.formula";
 
 /// The largest reply budget one job may be given, in tokens.
 pub const MAX_REPLY_TOKENS: u32 = 8_000;
@@ -32,6 +34,8 @@ pub enum Job {
     Ask,
     /// The discovery review.
     Discovery,
+    /// One formula suggestion.
+    Formula,
 }
 
 impl Job {
@@ -43,6 +47,7 @@ impl Job {
             Self::News => REPLY_BUDGET_NEWS,
             Self::Ask => REPLY_BUDGET_ASK,
             Self::Discovery => REPLY_BUDGET_DISCOVERY,
+            Self::Formula => REPLY_BUDGET_FORMULA,
         }
     }
 
@@ -52,6 +57,7 @@ impl Job {
         match self {
             Self::Call => 1_200,
             Self::News => 1_000,
+            Self::Formula => 800,
             Self::Digest | Self::Ask | Self::Discovery => 2_000,
         }
     }

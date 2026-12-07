@@ -133,6 +133,7 @@ describe('AiSection', () => {
       ai_reply_budget_news: '',
       ai_reply_budget_ask: '',
       ai_reply_budget_discovery: '',
+      ai_reply_budget_formula: '',
     })
   })
 
@@ -151,6 +152,7 @@ describe('AiSection', () => {
     expect(panel.getByLabelText('News impact budget')).toHaveAttribute('placeholder', '1000')
     expect(panel.getByLabelText('Ask box budget')).toHaveAttribute('placeholder', '2000')
     expect(panel.getByLabelText('Discovery review budget')).toHaveAttribute('placeholder', '2000')
+    expect(panel.getByLabelText('Formula suggestion budget')).toHaveAttribute('placeholder', '800')
 
     await userEvent.type(digest, '2500')
     await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))

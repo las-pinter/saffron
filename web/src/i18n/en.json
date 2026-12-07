@@ -215,6 +215,7 @@
       "budgetNews": "News impact budget",
       "budgetAsk": "Ask box budget",
       "budgetDiscovery": "Discovery review budget",
+      "budgetFormula": "Formula suggestion budget",
       "budgetHint": "Empty uses the default of {{tokens}} tokens.",
       "budgetInvalid": "A reply budget is a whole number from 1 to {{max}} tokens.",
       "spent": "This month: {{spent}} of {{cap}}.",

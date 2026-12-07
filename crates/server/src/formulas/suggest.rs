@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::model::{FormulaFormat, FormulaScope};
 use crate::{
-    ai::{Call, complete},
+    ai::{Call, Job, complete, reply_budget},
     auth::extract::CurrentUser,
     error::{ApiError, ApiResult},
     request::JsonBody,
@@ -23,8 +23,6 @@ use crate::{
 
 /// The longest request text sent to the provider.
 pub const MAX_REQUEST_CHARS: usize = 2_000;
-/// The reply budget for one suggestion.
-pub const MAX_TOKENS: u32 = 800;
 /// The AI call's purpose, as its log row records it.
 pub const PURPOSE: &str = "formula";
 
@@ -64,6 +62,7 @@ pub async fn suggest(
             format!("a suggestion request is 1 to {MAX_REQUEST_CHARS} characters"),
         ));
     }
+    let budget = reply_budget(&state, Job::Formula).await?;
     let reply = complete(
         &state,
         Call {
@@ -74,7 +73,7 @@ pub async fn suggest(
                 session: None,
                 messages: vec![Message::user(want)],
                 tools: Vec::new(),
-                max_tokens: MAX_TOKENS,
+                max_tokens: budget,
                 web_search: false,
             },
         },
