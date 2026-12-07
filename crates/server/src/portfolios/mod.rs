@@ -329,7 +329,7 @@ pub(crate) fn validate_currency(raw: &str) -> ApiResult<String> {
     }
     Err(ApiError::bad_request(
         "invalid_currency",
-        "the base currency is a three-letter ISO 4217 code, such as EUR",
+        "a currency is a three-letter ISO 4217 code, such as EUR",
     ))
 }
 

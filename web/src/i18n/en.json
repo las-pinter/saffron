@@ -311,7 +311,15 @@
       "searchHint": "Ticker, ISIN, or name.",
       "find": "Search",
       "searching": "Searching…",
-      "none": "No match."
+      "none": "No match.",
+      "manual": "Add an instrument by hand",
+      "manualHint": "For an instrument that no provider lists, such as a private fund.",
+      "name": "Name",
+      "kind": "Kind",
+      "currency": "Currency",
+      "isinOptional": "ISIN (optional)",
+      "add": "Add instrument",
+      "adding": "Adding…"
     },
     "transactions": {
       "title": "Transactions",

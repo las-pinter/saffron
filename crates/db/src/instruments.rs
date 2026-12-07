@@ -170,7 +170,31 @@ pub async fn create_with_region(
     now: Timestamp,
 ) -> Result<i64, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let id: i64 = sqlx::query_scalar(
+    let id = insert_instrument(&mut tx, instrument, region, now).await?;
+    insert_listing(&mut tx, id, listing).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Creates an instrument with no provider listing, and returns its id.
+pub async fn create_unlisted(
+    pool: &SqlitePool,
+    instrument: NewInstrument<'_>,
+    now: Timestamp,
+) -> Result<i64, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let id = insert_instrument(&mut tx, instrument, None, now).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+async fn insert_instrument(
+    tx: &mut sqlx::SqliteConnection,
+    instrument: NewInstrument<'_>,
+    region: Option<&str>,
+    now: Timestamp,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
         "INSERT INTO instruments (kind, name, isin, currency, region, created_at)
          VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
     )
@@ -181,10 +205,7 @@ pub async fn create_with_region(
     .bind(region)
     .bind(time::to_text(now))
     .fetch_one(&mut *tx)
-    .await?;
-    insert_listing(&mut tx, id, listing).await?;
-    tx.commit().await?;
-    Ok(id)
+    .await
 }
 
 /// Adds `listing` to instrument `instrument_id`. It becomes the primary listing

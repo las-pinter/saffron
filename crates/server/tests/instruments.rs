@@ -481,6 +481,253 @@ async fn seed_fund(market: &Market, region: Option<&str>) -> i64 {
 }
 
 #[tokio::test]
+async fn a_manual_instrument_is_stored_with_no_listing() {
+    let market = market().await;
+
+    let reply = add(
+        &market,
+        json!({
+            "provider": "manual",
+            "name": "  Private Fund  ",
+            "currency": "eur",
+            "kind": "fund",
+            "isin": "FI4000108436",
+        }),
+    )
+    .await;
+
+    assert_eq!(reply.status, StatusCode::CREATED);
+    let body = reply.json();
+    assert_eq!(
+        (
+            body["name"].clone(),
+            body["currency"].clone(),
+            body["kind"].clone(),
+            body["isin"].clone(),
+            body["asset_class"].clone(),
+            body["region"].clone(),
+            body["listings"].clone(),
+        ),
+        (
+            json!("Private Fund"),
+            json!("EUR"),
+            json!("fund"),
+            json!("FI4000108436"),
+            json!("equity"),
+            json!("other"),
+            json!([]),
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_manual_instrument_defaults_to_a_fund() {
+    let market = market().await;
+
+    let reply = add(
+        &market,
+        json!({ "provider": "manual", "name": "Private Fund", "currency": "EUR" }),
+    )
+    .await;
+
+    let body = reply.json();
+    assert_eq!(
+        (body["kind"].clone(), body["listings"].clone()),
+        (json!("fund"), json!([]))
+    );
+}
+
+#[tokio::test]
+async fn a_manual_instrument_needs_a_name() {
+    let market = market().await;
+
+    let reply = add(
+        &market,
+        json!({ "provider": "manual", "name": "   ", "currency": "EUR" }),
+    )
+    .await;
+
+    assert_eq!(
+        error(&reply),
+        (StatusCode::BAD_REQUEST, json!("invalid_name"))
+    );
+}
+
+#[tokio::test]
+async fn a_manual_currency_is_three_letters() {
+    let market = market().await;
+
+    let reply = add(
+        &market,
+        json!({ "provider": "manual", "name": "Private Fund", "currency": "EURO" }),
+    )
+    .await;
+
+    assert_eq!(
+        error(&reply),
+        (StatusCode::BAD_REQUEST, json!("invalid_currency"))
+    );
+}
+
+#[tokio::test]
+async fn a_manual_kind_is_checked() {
+    let market = market().await;
+
+    let reply = add(
+        &market,
+        json!({
+            "provider": "manual",
+            "name": "Private Fund",
+            "currency": "EUR",
+            "kind": "wizardry",
+        }),
+    )
+    .await;
+
+    assert_eq!(
+        error(&reply),
+        (StatusCode::BAD_REQUEST, json!("invalid_kind"))
+    );
+}
+
+#[tokio::test]
+async fn a_manual_name_has_at_most_120_characters() {
+    let market = market().await;
+
+    let reply = add(
+        &market,
+        json!({ "provider": "manual", "name": "x".repeat(121), "currency": "EUR" }),
+    )
+    .await;
+
+    assert_eq!(
+        error(&reply),
+        (StatusCode::BAD_REQUEST, json!("invalid_name"))
+    );
+}
+
+#[tokio::test]
+async fn a_manual_name_carries_no_control_characters() {
+    let market = market().await;
+
+    let reply = add(
+        &market,
+        json!({ "provider": "manual", "name": "Private\nFund", "currency": "EUR" }),
+    )
+    .await;
+
+    assert_eq!(
+        error(&reply),
+        (StatusCode::BAD_REQUEST, json!("invalid_name"))
+    );
+}
+
+#[tokio::test]
+async fn a_manual_kind_ignores_case() {
+    let market = market().await;
+
+    let reply = add(
+        &market,
+        json!({
+            "provider": "manual",
+            "name": "Private Fund",
+            "currency": "EUR",
+            "kind": "Fund",
+        }),
+    )
+    .await;
+
+    assert_eq!(
+        (reply.status, reply.json()["kind"].clone()),
+        (StatusCode::CREATED, json!("fund"))
+    );
+}
+
+#[tokio::test]
+async fn a_manual_isin_is_not_shared() {
+    let market = market().await;
+    let body = json!({ "provider": "manual", "name": "Private Fund", "currency": "EUR", "isin": "FI4000108436" });
+
+    let first = add(&market, body.clone()).await;
+    let again = add(&market, body).await;
+
+    assert_eq!(
+        (first.status, again.status, again.json()["error"].clone()),
+        (
+            StatusCode::CREATED,
+            StatusCode::CONFLICT,
+            json!("isin_taken")
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_manual_instrument_is_audited() {
+    let market = market().await;
+
+    add(
+        &market,
+        json!({ "provider": "manual", "name": "Private Fund", "currency": "EUR" }),
+    )
+    .await;
+
+    let row: (String, String, String) =
+        sqlx::query_as("SELECT action, target, detail FROM audit_log ORDER BY id DESC LIMIT 1")
+            .fetch_one(&market.app.state.pool)
+            .await
+            .expect("audit");
+    assert_eq!(
+        row,
+        (
+            "instrument.create".to_owned(),
+            "Private Fund".to_owned(),
+            r#"{"name":"Private Fund"}"#.to_owned()
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_manual_instrument_appears_in_the_book() {
+    let market = market().await;
+    let portfolio = common::portfolio_steps::portfolio(&market.app, &market.admin, "Home").await;
+    let account = common::book_steps::account(
+        &market.app,
+        &market.admin,
+        &portfolio,
+        json!({ "name": "Brokerage", "kind": "book_entry" }),
+    )
+    .await;
+    let id = add(
+        &market,
+        json!({ "provider": "manual", "name": "Private Fund", "currency": "EUR" }),
+    )
+    .await
+    .json()["id"]
+        .as_i64()
+        .expect("instrument id");
+
+    common::book_steps::record(
+        &market.app,
+        &market.admin,
+        &portfolio,
+        json!({
+            "account_id": account,
+            "instrument_id": id,
+            "kind": "buy",
+            "date": "2026-11-25",
+            "quantity": "10",
+            "price": "5",
+        }),
+    )
+    .await;
+    let holdings = common::book_steps::holdings(&market.app, &market.admin, &portfolio).await;
+    let holding =
+        common::book_steps::holding_of(common::book_steps::state_of(&holdings, account), id);
+
+    assert_eq!(holding["instrument_id"].as_i64(), Some(id));
+}
+
+#[tokio::test]
 async fn an_unknown_provider_is_refused() {
     let market = market().await;
 

@@ -28,8 +28,12 @@ use crate::{
 pub const MAX_QUERY_CHARS: usize = 100;
 /// Longest provider symbol, in characters.
 pub const MAX_SYMBOL_CHARS: usize = 32;
+/// Longest instrument name a manual create accepts, in characters.
+pub const MAX_NAME_CHARS: usize = 120;
 /// How many OP funds one lookup answers.
 pub const MAX_OP_HITS: usize = 8;
+/// The provider name for an instrument a user adds by hand.
+pub const MANUAL_PROVIDER: &str = "manual";
 
 /// Query of `GET /api/instruments/lookup`.
 #[derive(Debug, Deserialize)]
@@ -66,12 +70,24 @@ pub struct LookupHit {
 /// Body of `POST /api/instruments`.
 #[derive(Debug, Deserialize)]
 pub struct CreateRequest {
-    symbol: String,
+    /// The provider's symbol; a manual create names the instrument instead.
+    #[serde(default)]
+    symbol: Option<String>,
     #[serde(default)]
     isin: Option<String>,
-    /// The provider the listing comes from: `yahoo` (the default) or `op`.
+    /// The provider the listing comes from: `yahoo` (the default), `op`, or
+    /// `manual`.
     #[serde(default)]
     provider: Option<String>,
+    /// A manual instrument's name.
+    #[serde(default)]
+    name: Option<String>,
+    /// A manual instrument's ISO 4217 currency.
+    #[serde(default)]
+    currency: Option<String>,
+    /// A manual instrument's kind; `fund` when absent.
+    #[serde(default)]
+    kind: Option<String>,
 }
 
 /// An instrument as the API shows it.
@@ -251,12 +267,13 @@ async fn op_hits(state: &AppState, text: &str) -> ApiResult<Vec<LookupHit>> {
 }
 
 /// `POST /api/instruments`: adds the listing `symbol` from `provider`, Yahoo
-/// unless the body names `op`. Answers 201 with a new instrument; 200 when the
-/// listing is already known, or when `isin` names an instrument Saffron has,
-/// which then gains the listing. Each listing keeps the currency it is quoted
-/// in, so a listing may differ from its instrument's currency. For a listing
-/// Saffron already has, `isin` is ignored: the stored instrument is returned as
-/// it is.
+/// unless the body names `op` or `manual`. Answers 201 with a new instrument;
+/// 200 when the listing is already known, or when `isin` names an instrument
+/// Saffron has, which then gains the listing. Each listing keeps the currency
+/// it is quoted in, so a listing may differ from its instrument's currency. For
+/// a listing Saffron already has, `isin` is ignored: the stored instrument is
+/// returned as it is. A `manual` body names `name`, `currency`, and `kind`
+/// instead, and stores an instrument with no provider listing.
 pub async fn create(
     State(state): State<AppState>,
     CurrentUser(session): CurrentUser,
@@ -269,15 +286,24 @@ pub async fn create(
         .map(|name| name.trim().to_ascii_lowercase());
     let provider = provider.as_deref().unwrap_or(yahoo::PROVIDER);
     if provider == op::PROVIDER {
-        return create_op(&state, &request.symbol, isin.as_ref(), session.user.id).await;
+        return create_op(
+            &state,
+            request.symbol.as_deref().unwrap_or_default(),
+            isin.as_ref(),
+            session.user.id,
+        )
+        .await;
+    }
+    if provider == MANUAL_PROVIDER {
+        return create_manual(&state, &request, isin.as_ref(), session.user.id).await;
     }
     if provider != yahoo::PROVIDER {
         return Err(ApiError::bad_request(
             "unknown_provider",
-            "the provider is `yahoo` or `op`",
+            "the provider is `yahoo`, `op`, or `manual`",
         ));
     }
-    let symbol = validate_symbol(&request.symbol)?;
+    let symbol = validate_symbol(request.symbol.as_deref().unwrap_or_default())?;
     if let Some(id) = instruments::id_by_listing(&state.pool, yahoo::PROVIDER, symbol).await? {
         return found(&state, StatusCode::OK, id).await;
     }
@@ -356,6 +382,53 @@ async fn create_op(
     let region = op_region(fund.region.as_deref());
     let (stored, id) = store(state, op::PROVIDER, &listing, Some(&code), Some(region)).await?;
     stored_reply(state, user_id, stored, id, &listing.symbol).await
+}
+
+/// Adds an instrument by hand, with no provider listing. Its name, currency,
+/// and kind are the user's, and its ISIN is optional.
+async fn create_manual(
+    state: &AppState,
+    request: &CreateRequest,
+    isin: Option<&Isin>,
+    user_id: i64,
+) -> ApiResult<(StatusCode, Json<InstrumentView>)> {
+    let name = validate_name(request.name.as_deref())?;
+    let currency =
+        crate::portfolios::validate_currency(request.currency.as_deref().unwrap_or_default())?;
+    let kind = match request.kind.as_deref() {
+        None => InstrumentKind::Fund,
+        Some(raw) => InstrumentKind::parse(&raw.trim().to_ascii_lowercase()).ok_or_else(|| {
+            ApiError::bad_request(
+                "invalid_kind",
+                "a kind is stock, etf, fund, bond, crypto, or other",
+            )
+        })?,
+    };
+    let new = NewInstrument {
+        kind,
+        name,
+        isin: isin.map(Isin::as_str),
+        currency: &currency,
+    };
+    let id = instruments::create_unlisted(&state.pool, new, state.clock.now())
+        .await
+        .map_err(|error| {
+            if is_unique_violation(&error) {
+                ApiError::conflict("isin_taken", "an instrument with this ISIN already exists")
+            } else {
+                error.into()
+            }
+        })?;
+    let reply = found(state, StatusCode::CREATED, id).await?;
+    let detail = serde_json::json!({ "name": name }).to_string();
+    let entry = audit::Entry {
+        user_id: Some(user_id),
+        action: "instrument.create",
+        target: Some(&reply.1.name),
+        detail: Some(&detail),
+    };
+    record_audit(state, entry).await;
+    Ok(reply)
 }
 
 /// The Saffron region an OP fund-region code names. A global fund is mixed, so
@@ -610,6 +683,20 @@ fn validate_isin(raw: &str) -> ApiResult<Isin> {
             "an ISIN has 12 characters and a valid check digit",
         )
     })
+}
+
+fn validate_name(raw: Option<&str>) -> ApiResult<&str> {
+    let name = raw.unwrap_or_default().trim();
+    if name.is_empty()
+        || name.chars().count() > MAX_NAME_CHARS
+        || name.chars().any(char::is_control)
+    {
+        return Err(ApiError::bad_request(
+            "invalid_name",
+            format!("an instrument name has 1 to {MAX_NAME_CHARS} characters"),
+        ));
+    }
+    Ok(name)
 }
 
 /// A classification value: trimmed, lower case, and one of `allowed`.

@@ -100,6 +100,33 @@ describe('TransactionsSection', () => {
     })
   })
 
+  it('adds an instrument by hand without a provider', async () => {
+    const fund = { ...NOKIA, id: 12, kind: 'fund', name: 'Private Fund', isin: null }
+    const calls = fakeApi({
+      ...book(),
+      'POST /instruments': { body: fund },
+      'POST /portfolios/7/transactions': { body: { ...BUY, id: 25 } },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add an instrument by hand' }))
+    const manual = within(await screen.findByRole('group', { name: 'Add an instrument by hand' }))
+    await userEvent.type(manual.getByLabelText('Name'), 'Private Fund')
+    await userEvent.clear(manual.getByLabelText('Currency'))
+    await userEvent.type(manual.getByLabelText('Currency'), 'usd')
+    await userEvent.click(manual.getByRole('button', { name: 'Add instrument' }))
+
+    expect(await screen.findByRole('button', { name: 'Change' })).toBeInTheDocument()
+    expect(amount(calls, '/instruments', 'POST')[0]?.body).toEqual({
+      provider: 'manual',
+      name: 'Private Fund',
+      kind: 'fund',
+      currency: 'USD',
+    })
+  })
+
   it('fills the instrument from a quick pick without a search', async () => {
     const calls = fakeApi({
       ...book(),
