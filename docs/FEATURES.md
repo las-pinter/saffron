@@ -40,9 +40,14 @@ with the previous one.
 ## Prices and exchange rates
 
 Stocks and ETFs refresh during their exchange window, funds get their NAV in the
-evening, and the ECB reference rates arrive once each working day. An
-administrator can ask for every listing now instead of waiting for its slot; the
-scheduled tick keeps its own windows:
+evening, and the ECB reference rates arrive once each working day. A fund's
+evening NAV comes from FT, and from OP's own public fund list for a fund OP
+carries (the "Use OP fund data" switch, on by default). An instrument no
+provider lists can be added by hand in the instrument picker, with a name,
+kind, currency, and an optional ISIN; it has no provider listing, and its page
+takes a price by hand for a chosen day. A price entered by hand is never
+replaced by a provider for that day. An administrator can ask for every listing
+now instead of waiting for its slot; the scheduled tick keeps its own windows:
 
 ```sh
 curl -X POST http://localhost:8640/api/prices/refresh \

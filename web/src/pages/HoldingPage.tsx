@@ -13,6 +13,7 @@ import { INSTRUMENT_KINDS } from '@/lib/alerts'
 import { usePortfolio } from '@/portfolio/context'
 import { AiSection } from './holding/AiSection'
 import { HoldingTransactions } from './holding/HoldingTransactions'
+import { ManualPriceForm } from './holding/ManualPriceForm'
 import { NewsSection } from './holding/NewsSection'
 import { PriceChart } from './holding/PriceChart'
 import { useHolding } from './holding/useHolding'
@@ -71,6 +72,11 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
     (state) => !rows.some((row) => row.account_id === state.account_id),
   )
   const listing = instrument?.listings.find((entry) => entry.is_primary) ?? instrument?.listings[0]
+  // A price entered by hand is a price the provider cannot supply; the form
+  // shows while no price is known and while the latest one is the owner's.
+  // Instrument prices are global, so any signed-in user may enter one, as with
+  // the manual price route itself; the portfolio role does not gate it.
+  const canEnterPrice = price === null || price.source === 'manual'
 
   return (
     <>
@@ -153,6 +159,14 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
                 })}
               </p>
             )}
+            {canEnterPrice ? (
+              <ManualPriceForm
+                key={instrument.id}
+                instrumentId={instrument.id}
+                currency={instrument.currency}
+                onSaved={holding.reload}
+              />
+            ) : null}
           </Card>
           <Card title={t('holding.lotsTitle')} description={t('holding.lotsDescription')}>
             {lots.length === 0 ? (

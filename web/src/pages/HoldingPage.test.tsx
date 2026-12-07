@@ -1,10 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { formatMoney, formatQuantity } from '@/lib/book'
-import { formatDate, formatShare } from '@/lib/format'
+import { formatMoney, formatQuantity, type Instrument } from '@/lib/book'
+import { formatDate, formatShare, todayIso } from '@/lib/format'
 import { rangeQuery } from '@/lib/performance'
-import { ACCOUNT, BUY, DIVIDEND, PORTFOLIO, STATE, amount } from '@/test/bookFixtures'
+import { ACCOUNT, BUY, DIVIDEND, NOKIA, PORTFOLIO, STATE, amount } from '@/test/bookFixtures'
 import { fakeApi } from '@/test/fakeApi'
 import { renderApp } from '@/test/renderApp'
 import { POSITIONS, report } from '@/test/reportFixtures'
@@ -47,6 +47,72 @@ describe('HoldingPage', () => {
     ).toBeVisible()
     expect(price.getByText(`Your average cost ${formatMoney('50', 'EUR')}`)).toBeInTheDocument()
     expect(price.getByText('Buys')).toBeInTheDocument()
+  })
+
+  it('enters a price for an instrument no provider prices', async () => {
+    const date = todayIso()
+    const price = {
+      date,
+      close: '6.50',
+      currency: 'EUR',
+      source: 'manual',
+      as_of: `${date}T00:00:00Z`,
+      checked_at: `${date}T12:00:00Z`,
+      stale: false,
+    }
+    let instrument: Instrument = { ...NOKIA, latest_price: null }
+    const calls = fakeApi({
+      ...report(),
+      'GET /instruments/3': () => ({ body: instrument }),
+      'GET /instruments/3/prices': { body: [] },
+      [`PUT /instruments/3/prices/${date}`]: () => {
+        instrument = { ...instrument, latest_price: price }
+        return { body: price }
+      },
+    })
+    renderApp('/holdings/3')
+
+    const priceRegion = within(await screen.findByRole('region', { name: 'Price' }))
+    await userEvent.type(priceRegion.getByLabelText('Price (EUR)'), '6.50')
+    await userEvent.click(priceRegion.getByRole('button', { name: 'Add price' }))
+
+    expect(await screen.findByText(formatMoney('6.50', 'EUR'))).toBeInTheDocument()
+    expect(amount(calls, `/instruments/3/prices/${date}`, 'PUT')[0]?.body).toEqual({
+      close: '6.50',
+    })
+  })
+
+  it('offers no price form when a provider prices the instrument', async () => {
+    fakeApi(report())
+    renderApp('/holdings/3')
+
+    const priceRegion = within(await screen.findByRole('region', { name: 'Price' }))
+    expect(priceRegion.queryByLabelText('Price (EUR)')).toBeNull()
+  })
+
+  it("shows the server's refusal of a manual price", async () => {
+    const date = todayIso()
+    fakeApi({
+      ...report(),
+      'GET /instruments/3': { body: { ...NOKIA, latest_price: null } },
+      'GET /instruments/3/prices': { body: [] },
+      [`PUT /instruments/3/prices/${date}`]: {
+        status: 400,
+        body: {
+          error: 'future_date',
+          message: 'a price cannot be entered for a day that has not come',
+        },
+      },
+    })
+    renderApp('/holdings/3')
+
+    const priceRegion = within(await screen.findByRole('region', { name: 'Price' }))
+    await userEvent.type(priceRegion.getByLabelText('Price (EUR)'), '6.50')
+    await userEvent.click(priceRegion.getByRole('button', { name: 'Add price' }))
+
+    expect(
+      await screen.findByText('a price cannot be entered for a day that has not come'),
+    ).toBeInTheDocument()
   })
 
   it('lists only the instrument transactions', async () => {
