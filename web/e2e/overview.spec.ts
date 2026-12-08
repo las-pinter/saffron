@@ -162,6 +162,7 @@ const POSITIONS = {
   base_currency: 'EUR',
   as_of: '2026-11-25',
   total: '1100',
+  cash_value: '500',
   positions: [
     {
       account_id: 11,
@@ -231,6 +232,9 @@ test('every overview figure equals the API value', async ({ page }) => {
   ).toBeVisible()
   const worth = page.getByRole('region', { name: 'Net worth' })
   await expect(worth.getByText(formatMoney(POSITIONS.total, 'EUR'))).toBeVisible()
+  await expect(
+    worth.getByText(`Holdings ${formatMoney('600', 'EUR')} · Cash ${formatMoney('500', 'EUR')}`),
+  ).toBeVisible()
   await expect(worth.getByText(formatMoney(PERFORMANCE.day_change_value, 'EUR'))).toBeVisible()
   await expect(worth.getByText(formatPercent(PERFORMANCE.day_change_percent))).toBeVisible()
   await expect(worth.getByText(formatPercent(PERFORMANCE.twr_percent))).toBeVisible()

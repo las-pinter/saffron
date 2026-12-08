@@ -409,6 +409,8 @@
     "subtitleEmpty": "Choose or create a portfolio to start.",
     "range": "Chart range",
     "netWorth": "Net worth",
+    "netWorthBreakdown": "Holdings {{holdings}} · Cash {{cash}}",
+    "cashOverdrawn": "Cash is overdrawn. Record the deposits that funded these purchases.",
     "today": "{{change}} ({{percent}}) today",
     "todayValue": "{{change}} today",
     "todayName": "Today's change",

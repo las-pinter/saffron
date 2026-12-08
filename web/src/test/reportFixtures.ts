@@ -68,6 +68,7 @@ export const POSITIONS: Positions = {
   base_currency: 'EUR',
   as_of: '2026-11-25',
   total: '1100',
+  cash_value: '500',
   positions: [
     {
       account_id: 11,

@@ -32,6 +32,9 @@ describe('OverviewPage', () => {
     const worth = within(await screen.findByRole('region', { name: 'Net worth' }))
     expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument()
     expect(await worth.findByText(formatMoney(POSITIONS.total, 'EUR'))).toBeInTheDocument()
+    expect(
+      worth.getByText(`Holdings ${formatMoney('600', 'EUR')} · Cash ${formatMoney('500', 'EUR')}`),
+    ).toBeInTheDocument()
     // Today's change and its percent, the TWR, the XIRR, and the benchmark gap.
     expect(
       worth.getByText(literal(formatMoney(PERFORMANCE.day_change_value, 'EUR'))),
@@ -61,6 +64,22 @@ describe('OverviewPage', () => {
     expect(allocation.getByText(formatShare('54.5454'))).toBeInTheDocument()
     expect(allocation.getByText('/ 70%')).toBeInTheDocument()
     expect(allocation.getByText(/Regions: .*Europe 54\.55.*Global 45\.45/)).toBeInTheDocument()
+  })
+
+  it('warns when the cash behind the net worth is overdrawn', async () => {
+    const positions = { ...POSITIONS, total: '-50', cash_value: '-650' }
+    fakeApi({ ...report(), 'GET /portfolios/7/positions': { body: positions } })
+    renderApp('/')
+
+    const worth = within(await screen.findByRole('region', { name: 'Net worth' }))
+    expect(
+      await worth.findByText(
+        `Holdings ${formatMoney('600', 'EUR')} · Cash ${formatMoney('-650', 'EUR')}`,
+      ),
+    ).toBeInTheDocument()
+    expect(
+      worth.getByText('Cash is overdrawn. Record the deposits that funded these purchases.'),
+    ).toBeInTheDocument()
   })
 
   it('shows the value change beside the percent, and the legend', async () => {
