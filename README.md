@@ -76,9 +76,10 @@ curl -fO https://raw.githubusercontent.com/las-pinter/saffron/main/compose.yaml
 ```
 
 The compose file pulls `ghcr.io/las-pinter/saffron:latest` (pin a version such
-as `:1.3.0` for a release) and keeps your data in the `saffron-data` volume. If
-the GitHub package is private on your account, run `docker login ghcr.io`
-first.
+as `:1.3.0` for a release) and keeps your data in the `saffron-data` volume.
+`:dev` follows the dev branch and is published only after its gate passes; it
+is unreviewed code, so keep that deployment on loopback or a tailnet. If the
+GitHub package is private on your account, run `docker login ghcr.io` first.
 
 1. **Choose the address.** It is fixed at startup — the sign-in cookies, the
    cross-site request check, and the passkeys are bound to it — so set it before
