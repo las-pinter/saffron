@@ -426,8 +426,8 @@
     "info": {
       "netWorth": "Everything the portfolio holds at the latest close, in its own currency. Cash and savings count; a holding with no price counts as zero.",
       "today": "How much the net worth moved since the previous close, in money and in percent.",
-      "twr": "Time-weighted return over the selected range. It removes deposits and withdrawals, so it measures how the investments did, not the timing of cash.",
-      "xirr": "Money-weighted annual return over the selected range. It counts when money went in and out, so a well-timed deposit lifts it.",
+      "twr": "Time-weighted return over the selected range. It removes deposits, withdrawals, and units transferred in or out of the portfolio, so it measures how the investments did, not the timing of money.",
+      "xirr": "Money-weighted annual return over the selected range. It counts when money went in and out, including units transferred in or out, so a well-timed deposit lifts it.",
       "benchmark": "The gap in percentage points between the portfolio's TWR and the benchmark's return over the same range.",
       "chart": "The portfolio and the benchmark, each indexed to 100 on the first valued day of the range, so their paths compare directly. The dashed line is the benchmark.",
       "value": "The holding's value in the portfolio currency, using the latest price and exchange rate.",

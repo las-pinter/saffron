@@ -38,6 +38,14 @@ The range picker (YTD, 1M, 3M, 1Y, all) sets the window for TWR, XIRR, the
 benchmark gap, and the chart; today's change always compares the latest close
 with the previous one.
 
+A deposit, a withdrawal, and units moved in or out of the portfolio are
+external money, never investment return: TWR removes them from the period's
+growth and XIRR takes them as dated cash flows. An unpaired transfer in counts
+at the price its row states; an unpaired transfer out counts at the day's
+close, the value the portfolio stopped holding. A transfer out paired with a
+transfer in of the same instrument and quantity on the same day stays inside
+the book and is no flow at all.
+
 ## Prices and exchange rates
 
 Stocks and ETFs refresh during their exchange window, funds get their NAV in the

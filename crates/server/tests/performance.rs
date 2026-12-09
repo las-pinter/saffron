@@ -256,6 +256,57 @@ async fn a_deposit_is_not_a_gain() {
 }
 
 #[tokio::test]
+async fn a_transfer_in_is_not_a_gain() {
+    let f = fixture().await;
+    // 5 more shares arrive on the last day of the range at the day's close;
+    // the day's move is its flow, not a gain.
+    book_steps::record(
+        &f.app,
+        &f.cookie,
+        &f.portfolio,
+        json!({
+            "account_id": f.account, "instrument_id": f.stock, "kind": "transfer_in",
+            "date": "2026-02-10", "quantity": "5", "price": "60",
+        }),
+    )
+    .await;
+
+    let view = performance(&f, "?from=2026-02-09&to=2026-02-10").await;
+    assert_eq!(view["points"][1]["flow"], json!("300"));
+    assert_eq!(view["day_change_value"], json!("0"));
+    assert!(
+        near(&view["day_change_percent"], "0"),
+        "{:?}",
+        view["day_change_percent"]
+    );
+}
+
+#[tokio::test]
+async fn a_transfer_out_is_not_a_loss() {
+    let f = fixture().await;
+    // 5 shares leave on the last day of the range at the day's close.
+    book_steps::record(
+        &f.app,
+        &f.cookie,
+        &f.portfolio,
+        json!({
+            "account_id": f.account, "instrument_id": f.stock, "kind": "transfer_out",
+            "date": "2026-02-10", "quantity": "5",
+        }),
+    )
+    .await;
+
+    let view = performance(&f, "?from=2026-02-09&to=2026-02-10").await;
+    assert_eq!(view["points"][1]["flow"], json!("-300"));
+    assert_eq!(view["day_change_value"], json!("0"));
+    assert!(
+        near(&view["day_change_percent"], "0"),
+        "{:?}",
+        view["day_change_percent"]
+    );
+}
+
+#[tokio::test]
 async fn the_default_benchmark_is_compared_and_can_be_replaced() {
     let f = fixture().await;
     let default = instrument_with_isin(

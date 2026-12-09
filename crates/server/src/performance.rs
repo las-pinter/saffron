@@ -105,7 +105,8 @@ pub struct PointView {
     pub date: String,
     /// The portfolio's value at its close, as decimal text.
     pub value: String,
-    /// The net external flow, positive for a deposit, as decimal text.
+    /// The net external flow, positive for money arriving: a deposit or an
+    /// unpaired transfer in, as decimal text.
     pub flow: String,
 }
 

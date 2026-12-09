@@ -207,11 +207,11 @@ describe('OverviewPage', () => {
       ],
       [
         'About TWR, range',
-        'Time-weighted return over the selected range. It removes deposits and withdrawals, so it measures how the investments did, not the timing of cash.',
+        'Time-weighted return over the selected range. It removes deposits, withdrawals, and units transferred in or out of the portfolio, so it measures how the investments did, not the timing of money.',
       ],
       [
         'About XIRR, range',
-        'Money-weighted annual return over the selected range. It counts when money went in and out, so a well-timed deposit lifts it.',
+        'Money-weighted annual return over the selected range. It counts when money went in and out, including units transferred in or out, so a well-timed deposit lifts it.',
       ],
       [
         'About vs benchmark',

@@ -15,12 +15,12 @@
 //!   its acquisition day and takes its place among the receiving lots by that day.
 //! - A transfer out is paired with a transfer in of the same instrument on the
 //!   same day, one out to one in, in transaction order; an unpaired transfer in
-//!   starts a lot at its own price.
+//!   starts a lot at its own price, and an unpaired transfer out leaves the book.
 //! - A transfer stays in one currency: both accounts must hold the same currency.
 //! - Only an account that holds securities may carry an instrument.
 //! - Selling more than is held is an error, never a short position.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use jiff::civil::Date;
 use rust_decimal::Decimal;
@@ -327,7 +327,7 @@ pub struct Disposal {
 /// Transactions are processed by day; within a day, splits run first, then units
 /// leaving an account, then units arriving, then the rest in row order.
 pub fn read(accounts: &[Account], transactions: &[Transaction]) -> Result<Book, BookError> {
-    walk(accounts, transactions, None)
+    walk(accounts, transactions, None).map(|(book, _)| book)
 }
 
 /// Reads the book and, beside it, every sale with the lots it consumed, which
@@ -337,7 +337,7 @@ pub fn read_with_disposals(
     transactions: &[Transaction],
 ) -> Result<(Book, Vec<Disposal>), BookError> {
     let mut disposals = Vec::new();
-    let book = walk(accounts, transactions, Some(&mut disposals))?;
+    let (book, _) = walk(accounts, transactions, Some(&mut disposals))?;
     Ok((book, disposals))
 }
 
@@ -346,7 +346,7 @@ fn walk(
     accounts: &[Account],
     transactions: &[Transaction],
     mut disposals: Option<&mut Vec<Disposal>>,
-) -> Result<Book, BookError> {
+) -> Result<(Book, TransferPairs), BookError> {
     let mut states: BTreeMap<i64, AccountState> = accounts
         .iter()
         .map(|account| {
@@ -365,25 +365,64 @@ fn walk(
     let mut ordered: Vec<&Transaction> = transactions.iter().collect();
     ordered.sort_by_key(|transaction| (transaction.date, transaction.kind.rank(), transaction.id));
     let mut moving: BTreeMap<i64, Vec<Moving>> = BTreeMap::new();
+    let mut pairs = TransferPairs::default();
     for transaction in ordered {
         apply(
             &mut states,
             &mut moving,
             transaction,
             disposals.as_deref_mut(),
+            &mut pairs,
         )?;
     }
-    Ok(Book { accounts: states })
+    Ok((Book { accounts: states }, pairs))
 }
 
 /// Lots that left an account and wait for their transfer in.
 struct Moving {
+    /// The row that moved them out.
+    transaction: i64,
     /// The day they left.
     date: Date,
     /// The account they left.
     from: i64,
+    /// The units moved.
+    quantity: Decimal,
     /// The lots, in their original order.
     lots: VecDeque<Lot>,
+}
+
+/// The transfer rows a book read pairs, by row.
+///
+/// A `transfer_out` waits for a `transfer_in` of the same instrument and the
+/// same total quantity on the same day; the earliest waiting row pairs first,
+/// one out to one in. A row with no partner moves units across the book's edge.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TransferPairs {
+    paired: BTreeSet<i64>,
+}
+
+impl TransferPairs {
+    /// Whether the transfer row `id` found its partner.
+    #[must_use]
+    pub fn is_paired(&self, id: i64) -> bool {
+        self.paired.contains(&id)
+    }
+}
+
+/// Removes and returns the earliest waiting transfer of `instrument` that
+/// `transaction` pairs with: same day and the same total quantity.
+fn take_moving(
+    moving: &mut BTreeMap<i64, Vec<Moving>>,
+    instrument: i64,
+    day: Date,
+    quantity: Decimal,
+) -> Option<Moving> {
+    let entries = moving.get_mut(&instrument)?;
+    let index = entries
+        .iter()
+        .position(|entry| entry.date == day && entry.quantity == quantity)?;
+    Some(entries.remove(index))
 }
 
 /// Reads the book as it stood at the close of `date`.
@@ -392,12 +431,22 @@ pub fn read_until(
     transactions: &[Transaction],
     date: Date,
 ) -> Result<Book, BookError> {
+    read_until_with_transfers(accounts, transactions, date).map(|(book, _)| book)
+}
+
+/// Reads the book as it stood at the close of `date` and, beside it, the
+/// transfer rows the read paired.
+pub fn read_until_with_transfers(
+    accounts: &[Account],
+    transactions: &[Transaction],
+    date: Date,
+) -> Result<(Book, TransferPairs), BookError> {
     let upto: Vec<Transaction> = transactions
         .iter()
         .filter(|transaction| transaction.date <= date)
         .cloned()
         .collect();
-    read(accounts, &upto)
+    walk(accounts, &upto, None)
 }
 
 fn apply(
@@ -405,6 +454,7 @@ fn apply(
     moving: &mut BTreeMap<i64, Vec<Moving>>,
     transaction: &Transaction,
     disposals: Option<&mut Vec<Disposal>>,
+    pairs: &mut TransferPairs,
 ) -> Result<(), BookError> {
     let Some(account) = states.get(&transaction.account_id) else {
         return Err(BookError::UnknownAccount {
@@ -443,7 +493,7 @@ fn apply(
         Kind::Sell => sell(states, transaction, rate, disposals)?,
         Kind::Split => split(states, transaction)?,
         Kind::TransferOut => transfer_out(states, moving, transaction)?,
-        Kind::TransferIn => transfer_in(states, moving, transaction, rate)?,
+        Kind::TransferIn => transfer_in(states, moving, transaction, rate, pairs)?,
         Kind::Dividend | Kind::Fee | Kind::Deposit | Kind::Withdrawal | Kind::Interest => {}
     }
     let account = states
@@ -566,8 +616,10 @@ fn transfer_out(
         .expect("the account was found");
     let taken = take_from(account, instrument, quantity, transaction)?;
     moving.entry(instrument).or_default().push(Moving {
+        transaction: transaction.id,
         date: transaction.date,
         from: transaction.account_id,
+        quantity,
         lots: taken.into(),
     });
     Ok(())
@@ -578,51 +630,36 @@ fn transfer_in(
     moving: &mut BTreeMap<i64, Vec<Moving>>,
     transaction: &Transaction,
     rate: Decimal,
+    pairs: &mut TransferPairs,
 ) -> Result<(), BookError> {
     let quantity = required(transaction, transaction.quantity, "quantity")?;
     let instrument = instrument(transaction)?;
-    let lots = {
-        let moved = moving.entry(instrument).or_default();
-        let mut paired = None;
-        for (index, entry) in moved.iter().enumerate() {
-            if entry.date == transaction.date && total_of(entry, transaction)? == quantity {
-                paired = Some(index);
-                break;
-            }
+    let lots = if let Some(entry) = take_moving(moving, instrument, transaction.date, quantity) {
+        let source = states.get(&entry.from).expect("the account was found");
+        let receiver = states
+            .get(&transaction.account_id)
+            .expect("the account was found");
+        if source.currency != receiver.currency {
+            return Err(BookError::TransferCurrency {
+                transaction: transaction.id,
+            });
         }
-        if let Some(index) = paired {
-            let entry = moved.remove(index);
-            let source = states.get(&entry.from).expect("the account was found");
-            let receiver = states
-                .get(&transaction.account_id)
-                .expect("the account was found");
-            if source.currency != receiver.currency {
-                return Err(BookError::TransferCurrency {
-                    transaction: transaction.id,
-                });
-            }
-            entry.lots.into_iter().collect()
-        } else {
-            let price = required(transaction, transaction.price, "price")?;
-            vec![Lot {
-                acquired: transaction.date,
-                quantity,
-                unit_cost: mul(price, rate, transaction)?,
-            }]
-        }
+        pairs.paired.insert(entry.transaction);
+        pairs.paired.insert(transaction.id);
+        entry.lots.into_iter().collect()
+    } else {
+        let price = required(transaction, transaction.price, "price")?;
+        vec![Lot {
+            acquired: transaction.date,
+            quantity,
+            unit_cost: mul(price, rate, transaction)?,
+        }]
     };
     let holding = holding_mut(states, transaction)?;
     holding.lots.extend(lots);
     holding.lots.sort_by_key(|lot| lot.acquired);
     refresh(holding, transaction)?;
     Ok(())
-}
-
-/// The units a pending transfer carries.
-fn total_of(entry: &Moving, transaction: &Transaction) -> Result<Decimal, BookError> {
-    entry.lots.iter().try_fold(Decimal::ZERO, |total, lot| {
-        add(total, lot.quantity, transaction)
-    })
 }
 
 /// The holding `transaction` names, created empty when the account has none.

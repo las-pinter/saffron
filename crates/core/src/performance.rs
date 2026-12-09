@@ -9,6 +9,9 @@
 //! Conventions, settled with the owner:
 //! - An external flow (a deposit or a withdrawal) lands at the end of its day, so
 //!   the day's time-weighted return is `(V_end - flow) / V_start - 1`.
+//! - An unpaired transfer crosses the book's edge and counts as an external flow
+//!   too: a transfer in at its stated value, a transfer out at the value the
+//!   valuation removed.
 //! - XIRR uses actual days over 365 and the window's opening value as its first
 //!   flow, so it measures the requested range.
 //! - A day whose starting value is zero has no return and is skipped.
@@ -20,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 
-use crate::book::{self, Account, Book, BookError, Kind, Transaction};
+use crate::book::{self, Account, Book, BookError, Kind, Transaction, TransferPairs};
 
 /// The asset classes an instrument can carry.
 pub const ASSET_CLASSES: [&str; 7] = [
@@ -111,7 +114,8 @@ pub struct Point {
     pub date: Date,
     /// The portfolio's value at its close.
     pub value: Decimal,
-    /// The net external flow on that day, positive for a deposit.
+    /// The net external flow on that day, positive for money arriving: a
+    /// deposit or an unpaired transfer in.
     pub flow: Decimal,
 }
 
@@ -230,12 +234,16 @@ pub fn read(input: &Input<'_>) -> Result<Report, BookError> {
         });
     }
     let mut gaps = Gaps::default();
+    // The book at the range's close also holds the transfer pairings of every
+    // day in the range: pairing only ever looks at one day.
+    let (book, pairs) =
+        book::read_until_with_transfers(input.accounts, input.transactions, input.to)?;
     let mut points = Vec::new();
     let mut day = input.from;
     loop {
-        let book = book::read_until(input.accounts, input.transactions, day)?;
-        let value = value_of(&book, input, day, &mut gaps);
-        let flow = flow_of(input, day, &mut gaps);
+        let day_book = book::read_until(input.accounts, input.transactions, day)?;
+        let value = value_of(&day_book, input, day, &mut gaps);
+        let flow = flow_of(input, day, &pairs, &mut gaps);
         points.push(Point {
             date: day,
             value,
@@ -249,7 +257,6 @@ pub fn read(input: &Input<'_>) -> Result<Report, BookError> {
             reason: format!("the range cannot pass {day}"),
         })?;
     }
-    let book = book::read_until(input.accounts, input.transactions, input.to)?;
     let (benchmark, benchmark_percent) = benchmark_of(input);
     let total = points.last().map_or(Decimal::ZERO, |point| point.value);
     // The holdings row list names the gaps of its own valuation, not the range's:
@@ -258,7 +265,7 @@ pub fn read(input: &Input<'_>) -> Result<Report, BookError> {
     let holdings = holdings_of(&book, input, total, &mut end_gaps);
     Ok(Report {
         twr_percent: twr(&points),
-        xirr_percent: xirr(input, &points, &mut gaps),
+        xirr_percent: xirr(input, &points, &pairs, &mut gaps),
         points,
         benchmark_percent,
         benchmark,
@@ -438,38 +445,112 @@ fn holdings_of(
 }
 
 /// The net external flow of `day`, positive for money arriving.
-fn flow_of(input: &Input<'_>, day: Date, gaps: &mut Gaps) -> Decimal {
+///
+/// A deposit or withdrawal moves cash; a transfer row with no partner moves
+/// units across the book's edge and is valued by [`transfer_value`].
+fn flow_of(input: &Input<'_>, day: Date, pairs: &TransferPairs, gaps: &mut Gaps) -> Decimal {
     let mut flow = Decimal::ZERO;
     for transaction in input.transactions {
-        if transaction.date != day || !matches!(transaction.kind, Kind::Deposit | Kind::Withdrawal)
-        {
+        if transaction.date != day {
             continue;
         }
-        let Some(account) = account_of(input, transaction.account_id) else {
-            continue;
-        };
-        let Some(amount) = cash_moved(transaction, account, gaps) else {
-            continue;
-        };
-        let amount = if transaction.kind == Kind::Deposit {
-            amount
-        } else {
-            -amount
-        };
-        match to_base(
-            input.market,
-            amount,
-            &account.currency,
-            input.base_currency,
-            day,
-        ) {
-            Some(value) => flow += value,
-            None => {
-                gaps.currencies.insert(account.currency.clone());
+        let value = match transaction.kind {
+            Kind::Deposit | Kind::Withdrawal => cash_flow(input, transaction, gaps),
+            Kind::TransferIn | Kind::TransferOut if !pairs.is_paired(transaction.id) => {
+                transfer_value(input, transaction, day, gaps)
             }
+            _ => continue,
+        };
+        if let Some(value) = value {
+            flow += value;
         }
     }
     flow
+}
+
+/// The cash a deposit or withdrawal moves into or out of the portfolio, in the
+/// base currency: positive when it arrives.
+fn cash_flow(input: &Input<'_>, transaction: &Transaction, gaps: &mut Gaps) -> Option<Decimal> {
+    let account = account_of(input, transaction.account_id)?;
+    let amount = cash_moved(transaction, account, gaps)?;
+    let amount = if transaction.kind == Kind::Deposit {
+        amount
+    } else {
+        -amount
+    };
+    let Some(value) = to_base(
+        input.market,
+        amount,
+        &account.currency,
+        input.base_currency,
+        transaction.date,
+    ) else {
+        gaps.currencies.insert(account.currency.clone());
+        return None;
+    };
+    Some(value)
+}
+
+/// The external value of an unpaired transfer, in the base currency, positive
+/// when units arrive.
+///
+/// A transfer in is valued at the price its row states, through its `fx_rate`
+/// into the account's currency. A transfer out is valued at the day's close,
+/// the value the valuation stopped holding; the engine ignores a stated price
+/// for it too, so a move is never read as a return.
+fn transfer_value(
+    input: &Input<'_>,
+    transaction: &Transaction,
+    day: Date,
+    gaps: &mut Gaps,
+) -> Option<Decimal> {
+    let quantity = transaction.quantity?;
+    if transaction.kind == Kind::TransferOut {
+        let instrument = transaction.instrument_id?;
+        let Some(close) = close_on(input.market, instrument, day) else {
+            gaps.instruments.insert(instrument);
+            return None;
+        };
+        let Some(currency) = input.market.currencies.get(&instrument) else {
+            gaps.instruments.insert(instrument);
+            return None;
+        };
+        let Some(value) = to_base(
+            input.market,
+            quantity.checked_mul(close)?,
+            currency,
+            input.base_currency,
+            day,
+        ) else {
+            gaps.currencies.insert(currency.clone());
+            return None;
+        };
+        return Some(-value);
+    }
+    let price = transaction.price?;
+    let account = account_of(input, transaction.account_id)?;
+    let amount = quantity.checked_mul(price)?;
+    let amount = if transaction.currency == account.currency {
+        amount
+    } else {
+        let rate = transaction.fx_rate.filter(|rate| *rate > Decimal::ZERO);
+        let Some(rate) = rate else {
+            gaps.currencies.insert(transaction.currency.clone());
+            return None;
+        };
+        amount.checked_mul(rate)?
+    };
+    let Some(value) = to_base(
+        input.market,
+        amount,
+        &account.currency,
+        input.base_currency,
+        day,
+    ) else {
+        gaps.currencies.insert(account.currency.clone());
+        return None;
+    };
+    Some(value)
 }
 
 /// The account a transaction belongs to.
@@ -555,7 +636,12 @@ fn twr(points: &[Point]) -> Option<Decimal> {
 
 /// The money-weighted return in percent, solved by scanning for a sign change and
 /// bisecting.
-fn xirr(input: &Input<'_>, points: &[Point], gaps: &mut Gaps) -> Option<Decimal> {
+fn xirr(
+    input: &Input<'_>,
+    points: &[Point],
+    pairs: &TransferPairs,
+    gaps: &mut Gaps,
+) -> Option<Decimal> {
     let start = points.first()?.value;
     let end = points.last()?.value;
     let mut flows: Vec<(i64, f64)> = Vec::new();
@@ -566,28 +652,19 @@ fn xirr(input: &Input<'_>, points: &[Point], gaps: &mut Gaps) -> Option<Decimal>
         if transaction.date <= input.from || transaction.date > input.to {
             continue;
         }
-        if !matches!(transaction.kind, Kind::Deposit | Kind::Withdrawal) {
-            continue;
-        }
-        let Some(account) = account_of(input, transaction.account_id) else {
-            continue;
+        // XIRR takes the investor's side: money paid in is negative, money taken
+        // out positive. An arriving transfer is an investment and a leaving one a
+        // return of money, so each takes the deposit or withdrawal sign.
+        let value = match transaction.kind {
+            Kind::Deposit | Kind::Withdrawal => {
+                cash_flow(input, transaction, gaps).map(|value| -value)
+            }
+            Kind::TransferIn | Kind::TransferOut if !pairs.is_paired(transaction.id) => {
+                transfer_value(input, transaction, transaction.date, gaps).map(|value| -value)
+            }
+            _ => continue,
         };
-        let Some(amount) = cash_moved(transaction, account, gaps) else {
-            continue;
-        };
-        let amount = if transaction.kind == Kind::Deposit {
-            -amount
-        } else {
-            amount
-        };
-        let Some(value) = to_base(
-            input.market,
-            amount,
-            &account.currency,
-            input.base_currency,
-            transaction.date,
-        ) else {
-            gaps.currencies.insert(account.currency.clone());
+        let Some(value) = value else {
             continue;
         };
         let days = input
