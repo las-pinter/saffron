@@ -114,6 +114,7 @@ fn api(state: AppState) -> Router {
             "/instruments/{id}/classification",
             put(instruments::classify),
         )
+        .route("/instruments/{id}/stand-in", put(instruments::set_stand_in))
         .merge(discovery::universe_routes())
         .merge(discovery::scan_routes())
         .merge(refresh::routes())

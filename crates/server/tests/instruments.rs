@@ -58,6 +58,7 @@ async fn adding_the_op_fund_stores_it_in_euros() {
             "currency": "EUR",
             "asset_class": "equity",
             "region": "europe",
+            "stand_in": { "symbol": "^STOXX50E", "chosen": false },
             "created_at": "2026-11-25T12:00:00Z",
             "latest_price": null,
             "listings": [{

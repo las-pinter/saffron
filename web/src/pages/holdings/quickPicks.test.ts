@@ -11,6 +11,7 @@ function instrument(id: number, name: string): Instrument {
     currency: 'EUR',
     asset_class: 'equity',
     region: 'europe',
+    stand_in: { symbol: '^STOXX50E', chosen: false },
     created_at: '2026-11-20T09:00:00Z',
     listings: [],
     latest_price: null,
