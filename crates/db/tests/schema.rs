@@ -175,6 +175,8 @@ async fn migrations_create_every_table() {
             "news_analysis",
             "news_analysis_attempts",
             "news_instruments",
+            "outlook_horizons",
+            "outlooks",
             "passkeys",
             "portfolio_shares",
             "portfolio_targets",

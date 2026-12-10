@@ -20,6 +20,7 @@ bearer token alone.
 - [Finnish tax estimate](#finnish-tax-estimate)
 - [Data odds](#data-odds)
 - [AI calls and track record](#ai-calls-and-track-record)
+- [AI outlooks](#ai-outlooks)
 - [Daily digest and ask box](#daily-digest-and-ask-box)
 - [Discovery](#discovery)
 - [AI web search](#ai-web-search)
@@ -232,6 +233,35 @@ can still miss it. A horizon that has not passed or has no price nearby is left
 unscored. The record also gives the hit rate of every confidence band over the
 scored horizons.
 
+## AI outlooks
+
+An owner or editor can ask the model for one outlook on an instrument:
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/instruments/5/outlook \
+  -H 'Origin: http://localhost:8640' -b cookies.txt
+```
+
+The prompt carries the instrument's price, the portfolio benchmark, the data
+odds for one, three, and five years with the stand-in index each horizon used,
+and the instrument's recent news. The answer names up to eight risks, writes a
+bull, base, and bear scenario, and states its own probability, between 0 and 1,
+for three events at each horizon: the return is above zero, the instrument
+beats the benchmark, and it falls twenty percent or more from its starting
+price inside the horizon. An answer that does not parse is asked once more,
+then dropped and not stored.
+
+The outlook is stored with the prices at the time, so a passed horizon can be
+scored later, one per portfolio and instrument per local day. Privacy mode leaves the price and the
+currency out of the prompt. The job has its own reply budget and counts against
+the monthly cap, which refuses the request before the provider is called.
+
+An outlook is speculation, not a forecast: it is asked for on demand only, and
+it never gives a buy or sell verdict.
+
+`GET /api/portfolios/{id}/instruments/{instrument_id}/outlook` returns the
+newest stored outlook.
+
 ## Daily digest and ask box
 
 With `digest_on` enabled through the settings API (the example below) and an AI
@@ -333,10 +363,13 @@ Settings and may point the endpoint at a proxy; the key is sealed at rest and
 never read back.
 
 In the ask box, each user switches search on under Settings and every question
-opts in once more. The daily brief and the news reading run without a signed-in
-user, so an administrator switch, "Let the scheduled AI jobs search the web",
-decides whether they may search. A question spends at most three searches, a
-brief at most three, and a news item at most one.
+opts in once more. The daily brief, the news reading, and an instrument outlook
+run without a signed-in user's switch, so an administrator switch, "Let the AI
+jobs search the web", decides whether they may search. The brief and the news
+reading search through Exa; the outlook uses the provider's own search when the
+provider has one and falls back to Exa otherwise. A question spends at most
+three searches, a brief at most three, a news item at most one, and an outlook
+at most two Exa searches.
 
 The pages an answer used are listed with it as links. Every search is one `exa`
 row in the call log, costed at the stored price per search (default EUR 0.005,
@@ -405,7 +438,7 @@ AI prompts and leaves only weights.
 
 Each job has its own reply budget, in output tokens: the daily brief 2,000, an
 instrument call 1,200, a news reading 1,000, the ask box 2,000, the discovery
-review 2,000, and a formula suggestion 800. The matching field under
+review 2,000, a formula suggestion 800, and an instrument outlook 1,500. The matching field under
 Settings → AI assistant (or the `ai_reply_budget_*` settings) overrides it; an
 empty field uses the default, and a value outside 1 to 8,000 is refused as
 `invalid_reply_budget`. A reply

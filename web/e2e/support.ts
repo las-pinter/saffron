@@ -87,6 +87,7 @@ export function signedIn(overrides: Partial<UserView> = {}): Record<string, Stub
           reply_budget_ask: '',
           reply_budget_discovery: '',
           reply_budget_formula: '',
+          reply_budget_outlook: '',
           reply_budget_defaults: {
             digest: 2000,
             call: 1200,
@@ -94,6 +95,7 @@ export function signedIn(overrides: Partial<UserView> = {}): Record<string, Stub
             ask: 2000,
             discovery: 2000,
             formula: 800,
+            outlook: 1500,
           },
           reply_budget_max: 8000,
         },

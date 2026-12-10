@@ -17,6 +17,8 @@ pub const REPLY_BUDGET_ASK: &str = "ai.reply_budget.ask";
 pub const REPLY_BUDGET_DISCOVERY: &str = "ai.reply_budget.discovery";
 /// The reply budget of one formula suggestion, in tokens.
 pub const REPLY_BUDGET_FORMULA: &str = "ai.reply_budget.formula";
+/// The reply budget of one instrument outlook, in tokens.
+pub const REPLY_BUDGET_OUTLOOK: &str = "ai.reply_budget.outlook";
 
 /// The largest reply budget one job may be given, in tokens.
 pub const MAX_REPLY_TOKENS: u32 = 8_000;
@@ -36,6 +38,8 @@ pub enum Job {
     Discovery,
     /// One formula suggestion.
     Formula,
+    /// One instrument outlook.
+    Outlook,
 }
 
 impl Job {
@@ -48,6 +52,7 @@ impl Job {
             Self::Ask => REPLY_BUDGET_ASK,
             Self::Discovery => REPLY_BUDGET_DISCOVERY,
             Self::Formula => REPLY_BUDGET_FORMULA,
+            Self::Outlook => REPLY_BUDGET_OUTLOOK,
         }
     }
 
@@ -58,6 +63,7 @@ impl Job {
             Self::Call => 1_200,
             Self::News => 1_000,
             Self::Formula => 800,
+            Self::Outlook => 1_500,
             Self::Digest | Self::Ask | Self::Discovery => 2_000,
         }
     }

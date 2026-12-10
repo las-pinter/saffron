@@ -133,6 +133,7 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
                     "reply_budget_ask": "",
                     "reply_budget_discovery": "",
                     "reply_budget_formula": "",
+                    "reply_budget_outlook": "",
                     "reply_budget_defaults": {
                         "digest": 2000,
                         "call": 1200,
@@ -140,6 +141,7 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
                         "ask": 2000,
                         "discovery": 2000,
                         "formula": 800,
+                        "outlook": 1500,
                     },
                     "reply_budget_max": 8000,
                 },
@@ -328,12 +330,14 @@ async fn the_reply_budgets_are_stored_per_job_and_defaulted_when_empty() {
     assert_eq!(ai["reply_budget_ask"], json!(""));
     assert_eq!(ai["reply_budget_discovery"], json!(""));
     assert_eq!(ai["reply_budget_formula"], json!(""));
+    assert_eq!(ai["reply_budget_outlook"], json!(""));
     assert_eq!(ai["reply_budget_defaults"]["digest"], json!(2000));
     assert_eq!(ai["reply_budget_defaults"]["call"], json!(1200));
     assert_eq!(ai["reply_budget_defaults"]["news"], json!(1000));
     assert_eq!(ai["reply_budget_defaults"]["ask"], json!(2000));
     assert_eq!(ai["reply_budget_defaults"]["discovery"], json!(2000));
     assert_eq!(ai["reply_budget_defaults"]["formula"], json!(800));
+    assert_eq!(ai["reply_budget_defaults"]["outlook"], json!(1500));
 
     let saved = market
         .app

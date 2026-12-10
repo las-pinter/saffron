@@ -23,6 +23,7 @@ pub mod news;
 pub mod notify;
 pub mod odds;
 pub mod op;
+pub mod outlooks;
 pub mod performance;
 pub mod portfolios;
 pub mod positions;

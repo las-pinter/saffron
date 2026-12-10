@@ -16,6 +16,7 @@ pub mod login_throttle;
 pub mod mcp;
 pub mod news;
 pub mod news_analysis;
+pub mod outlooks;
 pub mod passkeys;
 pub mod portfolios;
 pub mod prices;

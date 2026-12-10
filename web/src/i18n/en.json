@@ -247,9 +247,10 @@
       "searchPrice": "Price per search (EUR)",
       "searchPriceHint": "Counts against the monthly budget. Empty uses the default of {{default}}; the most is {{max}}.",
       "searchPriceInvalid": "The search price is an amount in EUR from 0 to {{max}}.",
-      "scheduledSearch": "Let the scheduled AI jobs search the web",
-      "scheduledSearchHint": "The daily brief and the news reading. The ask box has its own switch. Queries go to Exa; page text returns as untrusted data.",
-      "endpointRefused": "The stored AI endpoint cannot be used: it needs https unless it is local, and it must not carry a user name or password. Correct it below."
+      "scheduledSearch": "Let the AI jobs search the web",
+      "scheduledSearchHint": "The daily brief, the news reading, and an instrument outlook. The ask box has its own switch. The brief and the news reading search through Exa; the outlook uses the provider's own search when it has one.",
+      "endpointRefused": "The stored AI endpoint cannot be used: it needs https unless it is local, and it must not carry a user name or password. Correct it below.",
+      "budgetOutlook": "Outlook budget"
     }
   },
   "portfolio": {

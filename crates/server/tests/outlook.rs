@@ -1,0 +1,588 @@
+//! AI outlooks over HTTP, against a mock provider: the nine probabilities are
+//! stored, an unreadable answer is retried once and dropped, privacy keeps
+//! amounts out of the prompt, the day slot holds, and the budget and cap are
+//! enforced.
+
+mod common;
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use axum::{
+    Router,
+    extract::State,
+    http::{Method, StatusCode, header},
+    response::IntoResponse,
+    routing::post,
+};
+use common::{
+    TestApp, instrument_steps::Market, instrument_steps::market, market_steps::add_prices,
+};
+use saffron_core::instrument::InstrumentKind;
+use saffron_db::{
+    instruments::{self, NewInstrument, NewListing},
+    outlooks,
+};
+use serde_json::{Value, json};
+
+/// The request bodies the mock provider received.
+type Seen = Arc<Mutex<Vec<String>>>;
+/// The answers the mock provider sends, in order; the last one repeats.
+type Replies = Arc<Mutex<Vec<String>>>;
+
+async fn chat(State((seen, replies)): State<(Seen, Replies)>, body: String) -> impl IntoResponse {
+    seen.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(body);
+    let content = {
+        let mut replies = replies.lock().unwrap_or_else(PoisonError::into_inner);
+        if replies.len() > 1 {
+            replies.remove(0)
+        } else {
+            replies.first().cloned().unwrap_or_default()
+        }
+    };
+    let body = json!({
+        "model": "gpt-4.1",
+        "choices": [{ "message": { "role": "assistant", "content": content } }],
+        "usage": { "prompt_tokens": 100, "completion_tokens": 50 },
+    })
+    .to_string();
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        body,
+    )
+}
+
+async fn serve(app: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind the mock");
+    let address = listener.local_addr().expect("address");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://{address}")
+}
+
+struct Fixture {
+    app: TestApp,
+    cookie: String,
+    portfolio: i64,
+    nokia: i64,
+    world: i64,
+    seen: Seen,
+    /// The market stand-in stops when dropped, so the app needs it kept alive.
+    #[allow(dead_code)]
+    market: Market,
+}
+
+/// A valid outlook answer with nine probabilities.
+fn outlook_answer() -> String {
+    json!({
+        "risks": ["Rates stay high", "The euro strengthens"],
+        "scenarios": {
+            "bull": "Orders keep growing.",
+            "base": "The price holds its range.",
+            "bear": "Margins fall with demand.",
+        },
+        "probabilities": [
+            {"years": 1, "positive": 0.62, "beats_benchmark": 0.55, "falls_20": 0.18},
+            {"years": 3, "positive": 0.66, "beats_benchmark": 0.5, "falls_20": 0.3},
+            {"years": 5, "positive": 0.7, "beats_benchmark": 0.52, "falls_20": 0.4},
+        ],
+    })
+    .to_string()
+}
+
+async fn fixture_with(replies: &[String], settings: Value) -> Fixture {
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let replies: Replies = Arc::new(Mutex::new(replies.to_vec()));
+    let mock = Router::new()
+        .route("/chat/completions", post(chat))
+        .with_state((Arc::clone(&seen), Arc::clone(&replies)));
+    let base = serve(mock).await;
+    let market = market().await;
+    let app = market.app.clone();
+    let cookie = market.admin.clone();
+    let mut body = json!({
+        "ai_provider": "openai",
+        "ai_openai_base": base,
+        "ai_openai_model": "gpt-4.1",
+    });
+    for (key, value) in settings.as_object().into_iter().flatten() {
+        body[key] = value.clone();
+    }
+    let configured = app
+        .call(Method::PATCH, "/api/settings")
+        .cookie(&cookie)
+        .json(body)
+        .send()
+        .await;
+    assert_eq!(configured.status, StatusCode::OK, "{:?}", configured.json());
+    let portfolio = common::portfolio_steps::portfolio(&app, &cookie, "Home")
+        .await
+        .as_i64()
+        .expect("portfolio id");
+    let nokia = instrument(&app, "Nokia", "NOKIA.HE", None).await;
+    let world = instrument(&app, "World", "WORLD.DE", Some("IE00B4L5Y983")).await;
+    let benchmark = app
+        .call(
+            Method::PUT,
+            &format!("/api/portfolios/{portfolio}/benchmark"),
+        )
+        .cookie(&cookie)
+        .json(json!({ "instrument_id": world }))
+        .send()
+        .await;
+    assert_eq!(benchmark.status, StatusCode::OK, "{:?}", benchmark.json());
+    add_prices(
+        &app,
+        nokia,
+        "EUR",
+        &[("2025-11-25", "50"), ("2026-11-25", "60")],
+    )
+    .await;
+    add_prices(
+        &app,
+        world,
+        "EUR",
+        &[("2025-11-25", "98"), ("2026-11-25", "100")],
+    )
+    .await;
+    Fixture {
+        app,
+        cookie,
+        portfolio,
+        nokia,
+        world,
+        seen,
+        market,
+    }
+}
+
+async fn instrument(app: &TestApp, name: &str, symbol: &str, isin: Option<&str>) -> i64 {
+    instruments::create(
+        &app.state.pool,
+        NewInstrument {
+            kind: InstrumentKind::Stock,
+            name,
+            isin,
+            currency: "EUR",
+        },
+        NewListing {
+            provider: "yahoo",
+            symbol,
+            exchange: None,
+            currency: "EUR",
+            timezone: None,
+        },
+        "2026-11-20T09:00:00Z".parse().expect("time"),
+    )
+    .await
+    .expect("the instrument")
+}
+
+async fn ask(fixture: &Fixture) -> Value {
+    fixture
+        .app
+        .call(
+            Method::POST,
+            &format!(
+                "/api/portfolios/{}/instruments/{}/outlook",
+                fixture.portfolio, fixture.nokia
+            ),
+        )
+        .cookie(&fixture.cookie)
+        .send()
+        .await
+        .json()
+}
+
+#[tokio::test]
+async fn an_outlook_stores_nine_probabilities() {
+    let fixture = fixture_with(&[outlook_answer()], json!({})).await;
+
+    let outlook = ask(&fixture).await;
+
+    assert_eq!(outlook["risks"].as_array().expect("risks").len(), 2);
+    assert_eq!(outlook["bull"], json!("Orders keep growing."));
+    let horizons = outlook["horizons"].as_array().expect("horizons");
+    assert_eq!(horizons.len(), 3, "{outlook}");
+    for (horizon, years) in horizons.iter().zip([1, 3, 5]) {
+        assert_eq!(horizon["years"], json!(years));
+        for key in ["positive", "beats_benchmark", "falls_20"] {
+            let value = horizon[key].as_f64().expect("a probability");
+            assert!((0.0..=1.0).contains(&value), "{key} = {value}");
+        }
+    }
+    assert_eq!(outlook["stand_in_symbol"], json!(null));
+    let stored = outlooks::latest(&fixture.app.state.pool, fixture.portfolio, fixture.nokia)
+        .await
+        .expect("the read")
+        .expect("a stored outlook");
+    assert_eq!(stored.price, "60");
+    assert_eq!(stored.price_date, "2026-11-25");
+    assert_eq!(stored.benchmark_price, "100");
+    assert_eq!(stored.benchmark_price_date, "2026-11-25");
+    assert_eq!(stored.horizons[2].years, 5);
+    assert_eq!(stored.horizons[0].periods, 1, "the odds snapshot is kept");
+    assert_eq!(stored.horizons[0].source, "instrument");
+    assert_eq!(stored.horizons[0].stand_in_symbol, None);
+
+    let shown = fixture
+        .app
+        .get(&format!(
+            "/api/portfolios/{}/instruments/{}/outlook",
+            fixture.portfolio, fixture.nokia
+        ))
+        .cookie(&fixture.cookie)
+        .send()
+        .await;
+    assert_eq!(shown.status, StatusCode::OK);
+    assert_eq!(shown.json()["id"], outlook["id"]);
+}
+
+#[tokio::test]
+async fn an_instrument_without_an_outlook_answers_not_found() {
+    let fixture = fixture_with(&[outlook_answer()], json!({})).await;
+
+    let shown = fixture
+        .app
+        .get(&format!(
+            "/api/portfolios/{}/instruments/{}/outlook",
+            fixture.portfolio, fixture.nokia
+        ))
+        .cookie(&fixture.cookie)
+        .send()
+        .await;
+
+    assert_eq!(shown.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn an_outlook_on_the_benchmark_is_refused() {
+    let fixture = fixture_with(&[outlook_answer()], json!({})).await;
+    let refused = fixture
+        .app
+        .call(
+            Method::POST,
+            &format!(
+                "/api/portfolios/{}/instruments/{}/outlook",
+                fixture.portfolio, fixture.world
+            ),
+        )
+        .cookie(&fixture.cookie)
+        .send()
+        .await;
+
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    assert_eq!(refused.json()["error"], json!("outlook_benchmark"));
+    assert!(
+        fixture
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty(),
+        "the refusal spends nothing"
+    );
+}
+
+#[tokio::test]
+async fn an_unreadable_answer_is_asked_twice_then_dropped() {
+    let fixture = fixture_with(
+        &["not json".to_owned(), "still not json".to_owned()],
+        json!({}),
+    )
+    .await;
+
+    let refused = fixture
+        .app
+        .call(
+            Method::POST,
+            &format!(
+                "/api/portfolios/{}/instruments/{}/outlook",
+                fixture.portfolio, fixture.nokia
+            ),
+        )
+        .cookie(&fixture.cookie)
+        .send()
+        .await;
+
+    assert_eq!(refused.status, StatusCode::BAD_GATEWAY);
+    assert_eq!(refused.json()["error"], json!("outlook_unreadable"));
+    assert_eq!(
+        fixture
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len(),
+        2,
+        "the answer is asked for twice"
+    );
+    assert!(
+        outlooks::latest(&fixture.app.state.pool, fixture.portfolio, fixture.nokia)
+            .await
+            .expect("the read")
+            .is_none(),
+        "an unreadable answer is not stored"
+    );
+    let dropped: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ai_calls WHERE error_code = 'outlook_unreadable'")
+            .fetch_one(&fixture.app.state.pool)
+            .await
+            .expect("count");
+    assert_eq!(dropped, 1, "the dropped answer is logged under its purpose");
+}
+
+#[tokio::test]
+async fn the_switch_off_offers_no_search() {
+    let fixture = fixture_with(&[outlook_answer()], json!({})).await;
+
+    ask(&fixture).await;
+
+    let seen = fixture
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .join("\n");
+    assert!(!seen.contains("\"tools\""), "{seen}");
+}
+
+#[tokio::test]
+async fn an_exa_key_offers_the_search_tool() {
+    let fixture = fixture_with(
+        &[outlook_answer()],
+        json!({ "ai_scheduled_search": true, "ai_exa_key": "exa-key" }),
+    )
+    .await;
+
+    ask(&fixture).await;
+
+    let seen = fixture
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .join("\n");
+    assert!(seen.contains("\"tools\""), "{seen}");
+    assert!(seen.contains("web_search"), "{seen}");
+}
+
+#[tokio::test]
+async fn an_unreadable_first_answer_is_asked_again() {
+    let fixture = fixture_with(&["not json".to_owned(), outlook_answer()], json!({})).await;
+
+    let outlook = ask(&fixture).await;
+
+    assert_eq!(
+        outlook["horizons"].as_array().expect("horizons").len(),
+        3,
+        "{outlook}"
+    );
+    assert_eq!(
+        fixture
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn privacy_keeps_amounts_out_of_the_prompt() {
+    let fixture = fixture_with(&[outlook_answer()], json!({})).await;
+    let saved = fixture
+        .app
+        .call(Method::PATCH, "/api/ai/privacy")
+        .cookie(&fixture.cookie)
+        .json(json!({ "enabled": true }))
+        .send()
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+
+    ask(&fixture).await;
+
+    let seen = fixture
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .join("\n");
+    assert!(!seen.contains("\"Price: 60.00 EUR"), "{seen}");
+    assert!(!seen.contains("60.00 EUR"), "{seen}");
+    // The percentages are public market facts and stay.
+    assert!(seen.contains("ended above their start"), "{seen}");
+}
+
+#[tokio::test]
+async fn a_short_history_uses_the_stand_in() {
+    let fixture = fixture_with(&[outlook_answer()], json!({})).await;
+    let chosen = fixture
+        .app
+        .call(
+            Method::PUT,
+            &format!("/api/instruments/{}/stand-in", fixture.nokia),
+        )
+        .cookie(&fixture.cookie)
+        .json(json!({ "symbol": "DEEP.HE" }))
+        .send()
+        .await;
+    assert_eq!(chosen.status, StatusCode::OK, "{:?}", chosen.json());
+
+    ask(&fixture).await;
+
+    let stored = outlooks::latest(&fixture.app.state.pool, fixture.portfolio, fixture.nokia)
+        .await
+        .expect("the read")
+        .expect("a stored outlook");
+    let five = &stored.horizons[2];
+    assert_eq!(five.years, 5);
+    assert_eq!(five.source, "stand_in");
+    assert_eq!(five.stand_in_symbol.as_deref(), Some("DEEP.HE"));
+    assert!(five.periods > 0);
+    let seen = fixture
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .join("\n");
+    assert!(
+        seen.contains("These figures are based on DEEP.HE, not this instrument."),
+        "{seen}"
+    );
+}
+
+#[tokio::test]
+async fn a_viewer_reads_the_outlook_but_cannot_ask() {
+    let fixture = fixture_with(&[outlook_answer()], json!({})).await;
+    ask(&fixture).await;
+    fixture.app.create_user(&fixture.cookie, "member").await;
+    let shared = fixture
+        .app
+        .call(
+            Method::POST,
+            &format!("/api/portfolios/{}/shares", fixture.portfolio),
+        )
+        .cookie(&fixture.cookie)
+        .json(json!({ "username": "member", "role": "viewer" }))
+        .send()
+        .await;
+    assert_eq!(shared.status, StatusCode::NO_CONTENT, "{:?}", shared.json());
+    let member = fixture
+        .app
+        .login("member", common::USER_PASSWORD)
+        .await
+        .session_cookie()
+        .expect("a session");
+
+    let write = fixture
+        .app
+        .call(
+            Method::POST,
+            &format!(
+                "/api/portfolios/{}/instruments/{}/outlook",
+                fixture.portfolio, fixture.nokia
+            ),
+        )
+        .cookie(&member)
+        .send()
+        .await;
+    let read = fixture
+        .app
+        .get(&format!(
+            "/api/portfolios/{}/instruments/{}/outlook",
+            fixture.portfolio, fixture.nokia
+        ))
+        .cookie(&member)
+        .send()
+        .await;
+
+    assert_eq!(write.status, StatusCode::FORBIDDEN);
+    assert_eq!(read.status, StatusCode::OK);
+    assert_eq!(
+        fixture
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len(),
+        1,
+        "the refused request spends nothing"
+    );
+}
+
+#[tokio::test]
+async fn a_second_outlook_on_the_same_day_is_refused_before_spending() {
+    let fixture = fixture_with(&[outlook_answer()], json!({})).await;
+    ask(&fixture).await;
+
+    let refused = fixture
+        .app
+        .call(
+            Method::POST,
+            &format!(
+                "/api/portfolios/{}/instruments/{}/outlook",
+                fixture.portfolio, fixture.nokia
+            ),
+        )
+        .cookie(&fixture.cookie)
+        .send()
+        .await;
+
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    assert_eq!(refused.json()["error"], json!("outlook_exists"));
+    assert_eq!(
+        fixture
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len(),
+        1,
+        "the second press spends nothing"
+    );
+}
+
+#[tokio::test]
+async fn the_outlook_uses_its_own_reply_budget() {
+    let fixture = fixture_with(
+        &[outlook_answer()],
+        json!({ "ai_reply_budget_outlook": "900" }),
+    )
+    .await;
+
+    ask(&fixture).await;
+
+    let seen = fixture
+        .seen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .join("\n");
+    assert!(seen.contains("\"max_tokens\":900"), "{seen}");
+}
+
+#[tokio::test]
+async fn a_spent_cap_refuses_the_outlook_before_the_provider() {
+    let fixture = fixture_with(&[outlook_answer()], json!({ "ai_cap_eur": "0" })).await;
+
+    let refused = fixture
+        .app
+        .call(
+            Method::POST,
+            &format!(
+                "/api/portfolios/{}/instruments/{}/outlook",
+                fixture.portfolio, fixture.nokia
+            ),
+        )
+        .cookie(&fixture.cookie)
+        .send()
+        .await;
+
+    assert_eq!(refused.status, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(refused.json()["error"], json!("ai_cap_reached"));
+    assert!(
+        fixture
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty(),
+        "no request reaches the provider"
+    );
+}

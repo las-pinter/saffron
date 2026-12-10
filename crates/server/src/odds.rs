@@ -51,6 +51,18 @@ pub enum OddsSource {
     None,
 }
 
+impl OddsSource {
+    /// The name the stored snapshot uses; the view serializes the variant.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Instrument => "instrument",
+            Self::StandIn => "stand_in",
+            Self::None => "none",
+        }
+    }
+}
+
 /// One horizon's data odds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HorizonView {
@@ -97,32 +109,55 @@ pub async fn show(
     access: PortfolioAccess,
     PathParam(params): PathParam<OddsParams>,
 ) -> ApiResult<Json<OddsView>> {
-    let portfolio = &access.0.portfolio;
     let instrument = instruments::get(&state.pool, params.instrument_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    let today = state
-        .clock
-        .now()
-        .to_zoned_datetime(state.timezone.clone())
-        .date();
+    let today = today(&state);
+    Ok(Json(
+        figures(&state, &access.0.portfolio, &instrument, today)
+            .await?
+            .view,
+    ))
+}
+
+/// The odds plus the facts a caller needs beside them: the priced benchmark
+/// they were measured against, and the stand-in a horizon rested on.
+pub(crate) struct Figures {
+    /// What the odds endpoint serves.
+    pub view: OddsView,
+    /// The benchmark's id and latest close, when one is priced.
+    pub benchmark: Option<(i64, Price)>,
+    /// The symbol of the stand-in a horizon used, when one did.
+    pub stand_in: Option<String>,
+    /// The chosen figures per horizon with where each came from, as the prompt
+    /// builder needs them.
+    pub facts: Vec<(Odds, OddsSource)>,
+}
+
+/// The odds for `instrument` in `portfolio` on `today`.
+pub(crate) async fn figures(
+    state: &AppState,
+    portfolio: &Portfolio,
+    instrument: &instruments::Instrument,
+    today: Date,
+) -> ApiResult<Figures> {
     let Ok(from) = today.checked_sub(Span::new().years(crate::refresh::HISTORY_YEARS)) else {
         return Err(ApiError::internal("the odds window is out of range"));
     };
-    let converted = Converted::between(&state, from, today, &portfolio.base_currency).await?;
+    let converted = Converted::between(state, from, today, &portfolio.base_currency).await?;
 
-    let points = prices::history(&state.pool, params.instrument_id, from).await?;
+    let points = prices::history(&state.pool, instrument.id, from).await?;
     let own = converted.series(&points);
     let (benchmark, benchmark_closes) =
-        benchmark_series(&state, portfolio, &converted, from).await?;
+        benchmark_series(state, portfolio, &converted, from).await?;
     let own_odds = odds::horizons(&own, benchmark_closes.as_deref());
 
-    let stand_in = crate::instruments::stand_in_of(&instrument);
+    let stand_in = crate::instruments::stand_in_of(instrument);
     let mut stand_in_odds = None;
     if own_odds.iter().any(|horizon| !horizon.has_history())
         && let Some(stand_in) = &stand_in
     {
-        match stand_in_history(&state, &stand_in.symbol, from, today).await {
+        match stand_in_history(state, &stand_in.symbol, from, today).await {
             Ok(history) => {
                 let closes = converted.fetched(&history);
                 stand_in_odds = Some(odds::horizons(&closes, benchmark_closes.as_deref()));
@@ -133,24 +168,42 @@ pub async fn show(
         }
     }
 
-    let horizons = own_odds
-        .iter()
-        .enumerate()
-        .map(|(index, own)| {
-            let (figures, source) = match stand_in_odds.as_ref().map(|all| &all[index]) {
-                Some(stand_in) if !own.has_history() && stand_in.has_history() => {
-                    (stand_in, OddsSource::StandIn)
-                }
-                _ if own.has_history() => (own, OddsSource::Instrument),
-                _ => (own, OddsSource::None),
-            };
-            horizon_view(figures, source, stand_in.as_ref())
-        })
-        .collect();
-    Ok(Json(OddsView {
-        benchmark,
-        horizons,
-    }))
+    let mut used = None;
+    let mut horizons = Vec::with_capacity(own_odds.len());
+    let mut chosen = Vec::with_capacity(own_odds.len());
+    for (index, own) in own_odds.iter().enumerate() {
+        let stand_in_figures = stand_in_odds.as_ref().map(|all| &all[index]);
+        let (figures, source) = match stand_in_figures {
+            Some(figures) if !own.has_history() && figures.has_history() => {
+                (figures, OddsSource::StandIn)
+            }
+            _ if own.has_history() => (own, OddsSource::Instrument),
+            _ => (own, OddsSource::None),
+        };
+        if source == OddsSource::StandIn {
+            used = stand_in.as_ref().map(|stand_in| stand_in.symbol.clone());
+        }
+        chosen.push((figures.clone(), source));
+        horizons.push(horizon_view(figures, source, stand_in.as_ref()));
+    }
+    Ok(Figures {
+        view: OddsView {
+            benchmark: benchmark.as_ref().map(|(_, name, _)| name.clone()),
+            horizons,
+        },
+        benchmark: benchmark.map(|(id, _, price)| (id, price)),
+        stand_in: used,
+        facts: chosen,
+    })
+}
+
+/// The day's civil date in the installation's zone.
+pub(crate) fn today(state: &AppState) -> Date {
+    state
+        .clock
+        .now()
+        .to_zoned_datetime(state.timezone.clone())
+        .date()
 }
 
 /// The stand-in's history for the local day, fetched once and reused by later
@@ -186,21 +239,22 @@ fn cached_history(state: &AppState, symbol: &str, today: Date) -> Option<Arc<His
         .map(|(_, history)| Arc::clone(history))
 }
 
-/// The portfolio's benchmark name and converted closes, when one is priced.
+/// The portfolio's benchmark id, name, latest close, and converted closes,
+/// when one is priced.
 async fn benchmark_series(
     state: &AppState,
     portfolio: &Portfolio,
     converted: &Converted,
     from: Date,
-) -> ApiResult<(Option<String>, Option<Vec<Close>>)> {
-    let Some((id, _)) = priced_benchmark(state, portfolio).await? else {
+) -> ApiResult<(Option<(i64, String, Price)>, Option<Vec<Close>>)> {
+    let Some((id, price)) = priced_benchmark(state, portfolio).await? else {
         return Ok((None, None));
     };
     let name = instruments::get(&state.pool, id)
         .await?
-        .map(|instrument| instrument.name);
+        .map_or_else(|| id.to_string(), |instrument| instrument.name);
     let points = prices::history(&state.pool, id, from).await?;
-    Ok((name, Some(converted.series(&points))))
+    Ok((Some((id, name, price)), Some(converted.series(&points))))
 }
 
 /// One horizon's figures, with the source that produced them.
