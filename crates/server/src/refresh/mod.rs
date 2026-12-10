@@ -1,6 +1,6 @@
 //! The scheduled price refresh: batched Yahoo quotes during exchange hours, the
 //! FT fund fallback when Yahoo has no price, OP's public NAVs for OP-listed
-//! funds, and a one-year history for new instruments.
+//! funds, and a twenty-year history backfill for every Yahoo listing.
 
 mod routes;
 
@@ -26,8 +26,14 @@ use crate::{
 
 /// Most symbols one quote request carries.
 pub const QUOTE_BATCH: usize = 20;
-/// How far back a new instrument's history goes.
-pub const HISTORY_DAYS: i64 = 365;
+/// How far back a listing's history is backfilled, in calendar years.
+pub const HISTORY_YEARS: i64 = 20;
+/// How much history one fetch asks for, so a long backfill resumes after a
+/// restart and no single request is unbounded.
+pub const HISTORY_CHUNK_YEARS: i64 = 10;
+/// How many listings one tick extends. An upgrade clears every listing's
+/// history mark, so this bounds the first ticks' provider load.
+pub const HISTORY_BATCH: usize = 20;
 /// How long a failed time zone lookup waits before another try.
 pub const TIMEZONE_RETRY: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
 /// How long a failed history fetch waits before another try.
@@ -505,38 +511,40 @@ fn price_from_quote(listing: &PriceListing, quote: &Quote, now: Timestamp) -> Pr
     }
 }
 
-/// Fetches a year of history for every instrument that has no price at all.
+/// Extends every listing's history toward [`HISTORY_YEARS`], up to
+/// [`HISTORY_BATCH`] listings per tick, in chunks from the oldest provider
+/// close already stored.
+///
+/// Progress lives in the price table, so a restart resumes where the last run
+/// stopped. A window that reaches the target depth marks the listing done; a
+/// window wholly before the provider's first close comes back empty and does
+/// the same. A window start that is not a trading day is no evidence of
+/// inception, because the provider only returns rows inside the window.
 async fn backfill(state: &AppState, now: Timestamp) -> ApiResult<usize> {
     let listings = instruments::price_listings(&state.pool, yahoo::PROVIDER).await?;
-    let unhistoried: Vec<&PriceListing> = listings
+    if listings
         .iter()
-        .filter(|listing| listing.history_done.is_none())
-        .collect();
-    if unhistoried.is_empty() {
+        .all(|listing| listing.history_done.is_some())
+    {
         return Ok(0);
     }
     let today = now.to_zoned_datetime(state.timezone.clone()).date();
-    let Ok(from) = today.checked_sub(jiff::Span::new().days(HISTORY_DAYS)) else {
-        return Ok(0);
-    };
-    let mut stored = 0;
-    for listing in unhistoried {
+    let earliest = prices::earliest_by_instrument(&state.pool, yahoo::PROVIDER).await?;
+    let mut work = Vec::new();
+    for listing in &listings {
         if listing
             .history_attempt
             .is_some_and(|at| now.duration_since(at) < HISTORY_RETRY)
         {
             continue;
         }
-        instruments::record_history_attempt(&state.pool, yahoo::PROVIDER, &listing.symbol, now)
-            .await?;
-        match state
-            .market
-            .yahoo
-            .history(&listing.symbol, from, today)
-            .await
-        {
-            Ok(history) => {
-                stored += store_history(state, listing.instrument_id, &history, now).await?;
+        let Some(window) = history_window(
+            earliest.get(&listing.instrument_id).copied(),
+            listing.history_done.is_some(),
+            today,
+        ) else {
+            // The frontier reached the target, or there was nothing to extend.
+            if listing.history_done.is_none() {
                 instruments::record_history_done(
                     &state.pool,
                     yahoo::PROVIDER,
@@ -544,6 +552,28 @@ async fn backfill(state: &AppState, now: Timestamp) -> ApiResult<usize> {
                     now,
                 )
                 .await?;
+            }
+            continue;
+        };
+        work.push((listing, window));
+        if work.len() == HISTORY_BATCH {
+            break;
+        }
+    }
+    let mut stored = 0;
+    for (listing, (from, to)) in work {
+        match state.market.yahoo.history(&listing.symbol, from, to).await {
+            Ok(history) => {
+                stored += store_history(state, listing.instrument_id, &history, now).await?;
+                if reaches_target(from, today) {
+                    instruments::record_history_done(
+                        &state.pool,
+                        yahoo::PROVIDER,
+                        &listing.symbol,
+                        now,
+                    )
+                    .await?;
+                }
             }
             Err(MarketError::NotFound) => {
                 // The provider has no history for it; asking again will not help.
@@ -555,10 +585,64 @@ async fn backfill(state: &AppState, now: Timestamp) -> ApiResult<usize> {
                 )
                 .await?;
             }
-            Err(error) => tracing::warn!(%error, symbol = %listing.symbol, "Yahoo history failed"),
+            Err(error) => {
+                instruments::record_history_attempt(
+                    &state.pool,
+                    yahoo::PROVIDER,
+                    &listing.symbol,
+                    now,
+                )
+                .await?;
+                tracing::warn!(%error, symbol = %listing.symbol, "Yahoo history failed");
+            }
         }
     }
     Ok(stored)
+}
+
+/// The next history window for a listing, or `None` when its backfill is done.
+///
+/// A stored provider close is the frontier: the next window ends the day
+/// before it, and never starts before the target, so a non-trading boundary
+/// cannot pull a whole extra chunk. A window that reaches the target depth
+/// ends the walk.
+fn history_window(earliest: Option<Date>, done: bool, today: Date) -> Option<(Date, Date)> {
+    if done {
+        return None;
+    }
+    let Ok(target) = today.checked_sub(jiff::Span::new().years(HISTORY_YEARS)) else {
+        return None;
+    };
+    match earliest {
+        None => {
+            let Ok(from) = today.checked_sub(jiff::Span::new().years(HISTORY_CHUNK_YEARS)) else {
+                return None;
+            };
+            Some((from, today))
+        }
+        Some(earliest) if earliest <= target => None,
+        Some(earliest) => {
+            let to = earliest.yesterday().ok()?;
+            // The frontier has crossed the target; nothing older is wanted.
+            if to <= target {
+                return None;
+            }
+            let from = to
+                .checked_sub(jiff::Span::new().years(HISTORY_CHUNK_YEARS))
+                .ok()?
+                .max(target);
+            Some((from, to))
+        }
+    }
+}
+
+/// Whether a window reaches the backfill's depth: one starting at or before
+/// the target date leaves nothing older to ask for.
+fn reaches_target(from: Date, today: Date) -> bool {
+    let Ok(target) = today.checked_sub(jiff::Span::new().years(HISTORY_YEARS)) else {
+        return true;
+    };
+    from <= target
 }
 
 async fn store_history(
@@ -595,4 +679,72 @@ fn start_of(date: Date) -> Timestamp {
     TimeZone::UTC
         .to_timestamp(date.to_datetime(jiff::civil::Time::midnight()))
         .unwrap_or(Timestamp::UNIX_EPOCH)
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+
+    use super::{history_window, reaches_target};
+
+    #[test]
+    fn a_new_listing_starts_with_the_newest_chunk() {
+        let today = date(2026, 12, 3);
+
+        assert_eq!(
+            history_window(None, false, today),
+            Some((date(2016, 12, 3), today))
+        );
+    }
+
+    #[test]
+    fn a_window_that_reaches_the_target_ends_the_walk() {
+        let today = date(2026, 12, 3);
+
+        assert!(reaches_target(date(2006, 12, 3), today));
+        assert!(reaches_target(date(1996, 1, 1), today));
+        assert!(
+            !reaches_target(date(2016, 12, 3), today),
+            "a window starting after the target still has older data to ask for"
+        );
+    }
+
+    #[test]
+    fn a_weekend_window_start_still_asks_for_an_older_chunk() {
+        // 2026-12-03 is a Thursday; ten years back is Saturday 2016-12-03,
+        // which has no close to return.
+        let today = date(2026, 12, 3);
+        let earliest = Some(date(2016, 12, 5));
+
+        assert_eq!(
+            history_window(earliest, false, today),
+            Some((date(2006, 12, 4), date(2016, 12, 4))),
+            "the stored close is the frontier, and the older window continues"
+        );
+        assert!(!reaches_target(date(2006, 12, 4), today));
+    }
+
+    #[test]
+    fn a_final_window_is_clamped_to_the_target() {
+        let today = date(2026, 12, 3);
+
+        assert_eq!(
+            history_window(Some(date(2006, 12, 5)), false, today),
+            Some((date(2006, 12, 3), date(2006, 12, 4))),
+            "a ten-year chunk may not start before the target"
+        );
+        assert_eq!(
+            history_window(Some(date(2006, 12, 4)), false, today),
+            None,
+            "a frontier one day past the target ends the walk"
+        );
+    }
+
+    #[test]
+    fn a_finished_listing_is_not_asked_again() {
+        let today = date(2026, 12, 3);
+
+        assert_eq!(history_window(Some(date(2016, 12, 5)), true, today), None);
+        assert_eq!(history_window(None, true, today), None);
+    }
 }

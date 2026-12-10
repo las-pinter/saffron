@@ -55,8 +55,13 @@ carries (the "Use OP fund data" switch, on by default). An instrument no
 provider lists can be added by hand in the instrument picker, with a name,
 kind, currency, and an optional ISIN; it has no provider listing, and its page
 takes a price by hand for a chosen day. A price entered by hand is never
-replaced by a provider for that day. An administrator can ask for every listing
-now instead of waiting for its slot; the scheduled tick keeps its own windows:
+replaced by a provider for that day. A Yahoo-listed instrument's daily closes
+are backfilled up to twenty years in ten-year chunks: the first ticks after an
+upgrade extend existing instruments too, and each tick asks for the next older
+chunk from the oldest provider close already stored, so a restart resumes where
+it stopped. A fund carried only by FT or OP keeps its shorter history. An
+administrator can ask for every listing now instead of waiting for its slot; the
+scheduled tick keeps its own windows:
 
 ```sh
 curl -X POST http://localhost:8640/api/prices/refresh \

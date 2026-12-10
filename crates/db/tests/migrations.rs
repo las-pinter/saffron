@@ -268,6 +268,50 @@ async fn the_single_rule_migration_keeps_the_rule_that_was_alerting() {
 }
 
 #[tokio::test]
+async fn the_history_depth_migration_clears_the_one_year_mark() {
+    let pool = upgrade_pool().await;
+    apply_through(&pool, THROUGH_0018).await;
+    sqlx::raw_sql(include_str!("../migrations/0019_formulas.sql"))
+        .execute(&pool)
+        .await
+        .expect("the formula migration");
+    // A listing the one-year backfill marked done, with its close stored.
+    sqlx::raw_sql(
+        "INSERT INTO instruments (id, kind, name, currency, created_at)
+         VALUES (1, 'stock', 'A stock', 'EUR', '2026-01-01T00:00:00Z');
+         INSERT INTO instrument_listings
+             (instrument_id, provider, symbol, currency, history_done_at)
+         VALUES (1, 'yahoo', 'OLD.HE', 'EUR', '2026-01-02T00:00:00Z');
+         INSERT INTO prices
+             (instrument_id, date, close, currency, source, as_of, checked_at)
+         VALUES (1, '2026-01-02', '1.5', 'EUR', 'yahoo',
+                 '2026-01-02T00:00:00Z', '2026-01-02T00:00:00Z');",
+    )
+    .execute(&pool)
+    .await
+    .expect("a one-year install");
+
+    sqlx::raw_sql(include_str!("../migrations/0020_history_depth.sql"))
+        .execute(&pool)
+        .await
+        .expect("the depth migration");
+
+    let mark: Option<String> = sqlx::query_scalar(
+        "SELECT history_done_at FROM instrument_listings WHERE provider = 'yahoo' AND symbol = 'OLD.HE'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("the mark");
+    assert_eq!(mark, None, "the old mark is cleared for the longer walk");
+
+    let close: String = sqlx::query_scalar("SELECT close FROM prices WHERE instrument_id = 1")
+        .fetch_one(&pool)
+        .await
+        .expect("the stored close");
+    assert_eq!(close, "1.5", "existing closes survive the upgrade");
+}
+
+#[tokio::test]
 async fn the_formula_migration_keeps_the_stored_rules_and_alerts() {
     let pool = upgrade_pool().await;
     apply_through(&pool, THROUGH_0018).await;

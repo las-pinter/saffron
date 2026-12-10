@@ -9,7 +9,7 @@
 use std::{
     net::SocketAddr,
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering},
     },
     time::Duration,
@@ -89,6 +89,13 @@ const FT_HISTORIES: &[(&str, &str)] = &[
 const FT_HISTORY_EMPTY: &str = include_str!("../fixtures/ft/history_empty.json");
 
 const CHART_NOT_FOUND: &str = include_str!("../fixtures/yahoo/chart_not_found.json");
+/// A symbol whose chart answers any requested window with daily closes, for
+/// tests of the history backfill.
+const DEEP: &str = "DEEP.HE";
+/// The deep stand-in's first day, 1985-01-01.
+const DEEP_FIRST: i64 = 473_385_600;
+/// The deep stand-in's last day, 2030-01-01.
+const DEEP_LAST: i64 = 1_893_456_000;
 const NO_RESULTS: &str = r#"{"count":0,"quotes":[],"news":[]}"#;
 /// OP's public fund list, recorded on 2026-12-06, cut to the fields Saffron
 /// reads.
@@ -110,6 +117,8 @@ struct Shared {
     forced_yahoo_status: AtomicU16,
     two_currency_ft: AtomicBool,
     challenge_page: AtomicBool,
+    /// The chart windows asked for the deep-history symbol.
+    deep_windows: Mutex<Vec<(i64, i64)>>,
 }
 
 impl MockMarket {
@@ -222,6 +231,17 @@ impl MockMarket {
     pub fn requests(&self) -> usize {
         self.shared.requests.load(Ordering::SeqCst)
     }
+
+    /// The chart windows asked for the deep-history symbol, as `(period1,
+    /// period2)` in Unix seconds, in request order.
+    #[must_use]
+    pub fn deep_windows(&self) -> Vec<(i64, i64)> {
+        self.shared
+            .deep_windows
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
 }
 
 impl Drop for MockMarket {
@@ -251,22 +271,97 @@ async fn search(
     json(StatusCode::OK, body)
 }
 
+#[derive(Debug, Deserialize)]
+struct ChartQuery {
+    period1: Option<i64>,
+    period2: Option<i64>,
+}
+
 async fn chart(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
     Path(symbol): Path<String>,
+    Query(query): Query<ChartQuery>,
 ) -> Response {
     if let Some(refusal) = refusal_yahoo(&shared, &headers) {
         return refusal;
+    }
+    if symbol.eq_ignore_ascii_case(DEEP) {
+        let from = query.period1.unwrap_or(DEEP_FIRST);
+        let to = query.period2.unwrap_or(DEEP_LAST);
+        shared
+            .deep_windows
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((from, to));
+        return json_owned(StatusCode::OK, deep_chart(&symbol, from, to));
     }
     // Yahoo matches symbols without regard to case.
     match CHARTS
         .iter()
         .find(|(known, _)| known.eq_ignore_ascii_case(&symbol))
     {
-        Some((_, body)) => json(StatusCode::OK, body),
-        None => json(StatusCode::NOT_FOUND, CHART_NOT_FOUND),
+        Some((_, body)) if window_has_close(body, &query) => json(StatusCode::OK, body),
+        _ => json(StatusCode::NOT_FOUND, CHART_NOT_FOUND),
     }
+}
+
+/// Whether a fixture's series has a close inside the requested window, with
+/// `period1` inclusive and `period2` exclusive as Yahoo treats them.
+fn window_has_close(body: &str, query: &ChartQuery) -> bool {
+    let Some(from) = query.period1 else {
+        return true;
+    };
+    let to = query.period2.unwrap_or(i64::MAX);
+    let Ok(chart) = serde_json::from_str::<serde_json::Value>(body) else {
+        return true;
+    };
+    let timestamps = chart["chart"]["result"][0]["timestamp"].as_array();
+    let Some(timestamps) = timestamps else {
+        return true;
+    };
+    timestamps
+        .iter()
+        .any(|at| at.as_i64().is_some_and(|at| at >= from && at < to))
+}
+
+/// A Yahoo chart answer holding one daily close of 10 at every weekday midnight
+/// in the requested window, cut to the deep stand-in's own span. Weekends have
+/// no close, as a real market does, so a window starting on one shows a first
+/// close later than its start.
+fn deep_chart(symbol: &str, from: i64, to: i64) -> String {
+    let mut timestamps = Vec::new();
+    let mut day = from.max(DEEP_FIRST);
+    let last = to.min(DEEP_LAST);
+    // Yahoo treats `period2` as exclusive.
+    while day < last {
+        if !is_weekend(day) {
+            timestamps.push(day);
+        }
+        day += 86_400;
+    }
+    let closes = vec![10.0; timestamps.len()];
+    serde_json::json!({
+        "chart": {
+            "result": [{
+                "meta": {
+                    "symbol": symbol,
+                    "currency": "EUR",
+                    "exchangeTimezoneName": "Europe/Helsinki"
+                },
+                "timestamp": timestamps,
+                "indicators": {"quote": [{"close": closes}]}
+            }]
+        }
+    })
+    .to_string()
+}
+
+/// Whether a midnight Unix timestamp falls on a Saturday or Sunday.
+fn is_weekend(timestamp: i64) -> bool {
+    // 1970-01-01 was a Thursday; with Sunday as 0, Thursday is 4.
+    let weekday = (timestamp.div_euclid(86_400) + 4).rem_euclid(7);
+    weekday == 0 || weekday == 6
 }
 
 #[derive(Debug, Deserialize)]

@@ -4,13 +4,18 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::instrument_steps::{Market, add, market, member_cookie};
+use common::{
+    TestApp,
+    instrument_steps::{Market, add, market, member_cookie},
+};
 use jiff::{SignedDuration, civil::date};
+use rust_decimal::Decimal;
 use saffron_core::instrument::InstrumentKind;
 use saffron_db::{
     instruments::{self, NewInstrument, NewListing},
     prices::{self, Price},
 };
+use saffron_market::mock::MockMarket;
 use saffron_server::refresh;
 use serde_json::json;
 
@@ -176,7 +181,7 @@ async fn a_failed_history_is_fetched_once_the_provider_returns() {
     )
     .await
     .expect("history");
-    assert_eq!(fetched.len(), 1, "the year of history is not lost");
+    assert_eq!(fetched.len(), 1, "the fetched history is not lost");
 }
 
 #[tokio::test]
@@ -188,6 +193,11 @@ async fn a_failed_quote_waits_out_the_refresh_interval() {
     refresh::tick(&market.app.state)
         .await
         .expect("history first");
+    // The next tick probes the window before inception, which comes back
+    // empty, and marks the listing's history done.
+    refresh::tick(&market.app.state)
+        .await
+        .expect("history marked done");
     market.app.advance(SignedDuration::from_mins(20));
     market
         .yahoo
@@ -250,7 +260,7 @@ async fn a_fund_with_no_price_is_asked_for_once_an_evening() {
 }
 
 #[tokio::test]
-async fn a_new_instrument_gets_a_year_of_history() {
+async fn a_new_instrument_gets_history() {
     let mut market = market().await;
     let id = add(&market, json!({ "symbol": "NOKIA.HE" })).await.json()["id"].clone();
     // Saturday: no exchange is open, so only the history backfill can fill this in.
@@ -300,6 +310,222 @@ async fn a_new_instrument_gets_history_and_a_quote_on_a_trading_day() {
         "history is fetched even though the same tick also stores a quote"
     );
     assert!(latest(&market, id.as_i64().expect("id")).await["close"].is_string());
+}
+
+/// A stock stored with one Yahoo listing, for the deep-history stand-in.
+async fn seed_stock(app: &TestApp, symbol: &str) -> i64 {
+    let new = NewInstrument {
+        kind: InstrumentKind::Stock,
+        name: "A deep stock",
+        isin: None,
+        currency: "EUR",
+    };
+    let listing = NewListing {
+        provider: "yahoo",
+        symbol,
+        exchange: None,
+        currency: "EUR",
+        timezone: Some("Europe/Helsinki"),
+    };
+    let now = "2026-11-25T12:00:00Z".parse().expect("timestamp");
+    instruments::create(&app.state.pool, new, listing, now)
+        .await
+        .expect("the seeded stock")
+}
+
+#[tokio::test]
+async fn a_new_listing_backfills_twenty_years_in_chunks() {
+    let market = market().await;
+    let id = seed_stock(&market.app, "DEEP.HE").await;
+
+    refresh::tick(&market.app.state).await.expect("first chunk");
+    let first = prices::history(&market.app.state.pool, id, date(1985, 1, 1))
+        .await
+        .expect("first history");
+    assert_eq!(
+        first.first().map(|price| price.date),
+        Some(date(2016, 11, 25)),
+        "the first chunk reaches ten years back"
+    );
+
+    refresh::tick(&market.app.state)
+        .await
+        .expect("second chunk");
+    let all = prices::history(&market.app.state.pool, id, date(1985, 1, 1))
+        .await
+        .expect("all history");
+    // The target, 2006-11-25, is a Saturday, so the closest close is Monday's.
+    let target = date(2006, 11, 25);
+    assert!(
+        all.first()
+            .is_some_and(|price| price.date >= target && price.date <= date(2006, 11, 29)),
+        "twenty years of closes, none older than the target, got {:?}",
+        all.first().map(|price| price.date)
+    );
+    let done: Option<String> = sqlx::query_scalar(
+        "SELECT history_done_at FROM instrument_listings WHERE provider = 'yahoo' AND symbol = 'DEEP.HE'",
+    )
+    .fetch_one(&market.app.state.pool)
+    .await
+    .expect("history mark");
+    assert!(done.is_some(), "the backfill is marked complete");
+    assert_eq!(market.yahoo.deep_windows().len(), 2, "one window per chunk");
+}
+
+#[tokio::test]
+async fn a_backfill_resumes_from_the_oldest_stored_close() {
+    let market = market().await;
+    seed_stock(&market.app, "DEEP.HE").await;
+    refresh::tick(&market.app.state).await.expect("first chunk");
+    // A restarted process reads the same pool, so its first tick is this one.
+    refresh::tick(&market.app.state)
+        .await
+        .expect("resumed chunk");
+
+    let windows = market.yahoo.deep_windows();
+    assert_eq!(windows.len(), 2, "one request per chunk, none repeated");
+    assert_eq!(
+        windows[1].1, windows[0].0,
+        "the older chunk ends exactly where the newer one starts: {windows:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_weekend_window_start_does_not_end_the_backfill() {
+    let market = market().await;
+    let id = seed_stock(&market.app, "DEEP.HE").await;
+    // Eight days on is 2026-12-03; ten years back is Saturday 2016-12-03,
+    // which has no close, so the first close comes after the window's start.
+    market.app.advance(SignedDuration::from_hours(8 * 24));
+
+    refresh::tick(&market.app.state).await.expect("first chunk");
+    let done: Option<String> = sqlx::query_scalar(
+        "SELECT history_done_at FROM instrument_listings WHERE provider = 'yahoo' AND symbol = 'DEEP.HE'",
+    )
+    .fetch_one(&market.app.state.pool)
+    .await
+    .expect("history mark");
+    assert!(
+        done.is_none(),
+        "a weekend start is not evidence the provider has nothing older"
+    );
+
+    refresh::tick(&market.app.state).await.expect("older chunk");
+    let stored = prices::history(&market.app.state.pool, id, date(1985, 1, 1))
+        .await
+        .expect("history");
+    assert!(
+        stored
+            .first()
+            .is_some_and(|price| price.date < date(2016, 12, 5)),
+        "the older chunk was fetched, got {:?}",
+        stored.first().map(|price| price.date)
+    );
+
+    // The frontier sits one day past the target, so the walk ends without a
+    // third ten-year chunk.
+    refresh::tick(&market.app.state).await.expect("finish");
+    let stored = prices::history(&market.app.state.pool, id, date(1985, 1, 1))
+        .await
+        .expect("history");
+    assert!(
+        stored
+            .first()
+            .is_some_and(|price| price.date >= date(2006, 12, 3)),
+        "no close older than twenty years, got {:?}",
+        stored.first().map(|price| price.date)
+    );
+    let done: Option<String> = sqlx::query_scalar(
+        "SELECT history_done_at FROM instrument_listings WHERE provider = 'yahoo' AND symbol = 'DEEP.HE'",
+    )
+    .fetch_one(&market.app.state.pool)
+    .await
+    .expect("history mark");
+    assert!(done.is_some(), "the walk ends at the target");
+}
+
+#[tokio::test]
+async fn a_manual_price_is_not_the_backfill_frontier() {
+    let market = market().await;
+    let id = seed_stock(&market.app, "DEEP.HE").await;
+    refresh::tick(&market.app.state).await.expect("first chunk");
+    // An old hand-entered close must not stop the provider's walk.
+    let manual = Price {
+        instrument_id: id,
+        date: date(2010, 1, 4),
+        close: "1".parse().expect("decimal"),
+        currency: "EUR".to_owned(),
+        source: "manual".to_owned(),
+        as_of: "2026-11-25T12:00:00Z".parse().expect("timestamp"),
+        checked_at: "2026-11-25T12:00:00Z".parse().expect("timestamp"),
+    };
+    prices::record(&market.app.state.pool, &manual)
+        .await
+        .expect("the manual price");
+
+    refresh::tick(&market.app.state).await.expect("older chunk");
+
+    let windows = market.yahoo.deep_windows();
+    assert_eq!(windows.len(), 2);
+    assert_eq!(
+        windows[1].1, windows[0].0,
+        "the provider's oldest close is the frontier, not the manual 2010 row"
+    );
+}
+
+#[tokio::test]
+async fn a_restarted_process_resumes_the_backfill() {
+    let yahoo = MockMarket::start().await;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join(saffron_db::DATABASE_FILE);
+    let first = TestApp::with_database_and_yahoo(&path, &yahoo.url()).await;
+    seed_stock(&first, "DEEP.HE").await;
+    refresh::tick(&first.state).await.expect("first chunk");
+
+    // A new process opens the same file; its first tick continues the walk.
+    let second = TestApp::with_database_and_yahoo(&path, &yahoo.url()).await;
+    refresh::tick(&second.state).await.expect("resumed chunk");
+
+    let windows = yahoo.deep_windows();
+    assert_eq!(windows.len(), 2, "one request per chunk");
+    assert_eq!(
+        windows[1].1, windows[0].0,
+        "the restarted run continues from the stored close: {windows:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_hand_entered_price_survives_the_backfill() {
+    let market = market().await;
+    let id = seed_stock(&market.app, "DEEP.HE").await;
+    let entered = market
+        .app
+        .call(
+            Method::PUT,
+            &format!("/api/instruments/{id}/prices/2020-01-02"),
+        )
+        .cookie(&market.admin)
+        .json(json!({ "close": "7.00" }))
+        .send()
+        .await;
+    assert_eq!(entered.status, StatusCode::OK, "{:?}", entered.json());
+
+    refresh::tick(&market.app.state).await.expect("first chunk");
+
+    let stored = prices::between(
+        &market.app.state.pool,
+        &[id],
+        date(2020, 1, 2),
+        date(2020, 1, 2),
+    )
+    .await
+    .expect("the day's price");
+    assert_eq!(stored.len(), 1);
+    assert_eq!(
+        (stored[0].close, stored[0].source.as_str()),
+        (Decimal::from(7), "manual"),
+        "the provider's 10 did not replace the hand-entered 7"
+    );
 }
 
 #[tokio::test]
