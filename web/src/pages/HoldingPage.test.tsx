@@ -38,6 +38,82 @@ describe('HoldingPage', () => {
     expect(stats.getByText(/▲ .*100\.00/)).toBeInTheDocument()
   })
 
+  it('shows the data odds and the index filling a short horizon', async () => {
+    fakeApi(report())
+    renderApp('/holdings/3')
+
+    const odds = within(await screen.findByRole('region', { name: 'Data odds' }))
+    const fiveYears = within(await odds.findByRole('region', { name: '5 years' }))
+    expect(fiveYears.getByText('Ended positive')).toBeInTheDocument()
+    expect(fiveYears.getByText('Periods')).toBeInTheDocument()
+    expect(fiveYears.getByText(/Based on \^STOXX50E, not this instrument\./)).toBeInTheDocument()
+    expect(odds.getByText(/Past periods, not a forecast\./)).toBeInTheDocument()
+    expect(odds.getByText('Benchmark: iShares Core MSCI World')).toBeInTheDocument()
+  })
+
+  it('saves a stand-in from the holding page', async () => {
+    let instrument: Instrument = { ...NOKIA }
+    const calls = fakeApi({
+      ...report(),
+      'PUT /instruments/3/stand-in': (call) => {
+        const body = call.body as { symbol: string | null }
+        instrument = {
+          ...instrument,
+          stand_in:
+            body.symbol === null
+              ? { symbol: '^STOXX50E', chosen: false }
+              : { symbol: body.symbol, chosen: true },
+        }
+        return { body: instrument }
+      },
+    })
+    renderApp('/holdings/3')
+
+    const odds = within(await screen.findByRole('region', { name: 'Data odds' }))
+    const input = odds.getByLabelText('Stand-in index')
+    expect(input).toHaveValue('^STOXX50E')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'EEM')
+    await userEvent.click(odds.getByRole('button', { name: 'Set stand-in' }))
+
+    await waitFor(() => {
+      const saved = calls.find(
+        (call) => call.method === 'PUT' && call.path === '/instruments/3/stand-in',
+      )
+      expect(saved?.body).toEqual({ symbol: 'EEM' })
+    })
+  })
+
+  it('returns the stand-in to the default from the holding page', async () => {
+    let instrument: Instrument = { ...NOKIA, stand_in: { symbol: 'EEM', chosen: true } }
+    const calls = fakeApi({
+      ...report(),
+      'PUT /instruments/3/stand-in': (call) => {
+        const body = call.body as { symbol: string | null }
+        instrument = {
+          ...instrument,
+          stand_in:
+            body.symbol === null
+              ? { symbol: '^STOXX50E', chosen: false }
+              : { symbol: body.symbol, chosen: true },
+        }
+        return { body: instrument }
+      },
+    })
+    renderApp('/holdings/3')
+
+    const odds = within(await screen.findByRole('region', { name: 'Data odds' }))
+    await userEvent.click(odds.getByRole('button', { name: 'Use default' }))
+
+    await waitFor(() => {
+      const saved = calls.find(
+        (call) => call.method === 'PUT' && call.path === '/instruments/3/stand-in',
+      )
+      expect(saved?.body).toEqual({ symbol: null })
+    })
+    expect(await odds.findByText('Current: ^STOXX50E (default)')).toBeInTheDocument()
+  })
+
   it('draws the price with the buys marked', async () => {
     fakeApi(report())
     renderApp('/holdings/3')

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { formatMoney, formatQuantity } from '../src/lib/book'
 import { formatDate, formatPercent, formatPoints, formatShare } from '../src/lib/format'
-import { expectNoSeriousViolations, signedIn, stubApi } from './support'
+import { NO_ODDS, expectNoSeriousViolations, signedIn, stubApi } from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -204,6 +204,7 @@ function overviewStubs() {
     '/portfolios/9/formulas': { body: [] },
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: PRICES },
+    'GET /portfolios/9/instruments/3/odds': { body: NO_ODDS },
   }
 }
 

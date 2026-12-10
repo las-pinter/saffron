@@ -153,30 +153,53 @@ pub async fn view(state: &AppState, instrument: Instrument) -> ApiResult<Instrum
     })
 }
 
+/// The instrument's asset class: the stored one, else its kind's default.
+#[must_use]
+pub fn asset_class_of(instrument: &Instrument) -> String {
+    instrument
+        .asset_class
+        .clone()
+        .unwrap_or_else(|| performance::default_asset_class(instrument.kind).to_owned())
+}
+
+/// The instrument's primary listing symbol, when it has a listing.
+#[must_use]
+pub fn primary_symbol(instrument: &Instrument) -> Option<&str> {
+    instrument
+        .listings
+        .iter()
+        .find(|listing| listing.is_primary)
+        .or_else(|| instrument.listings.first())
+        .map(|listing| listing.symbol.as_str())
+}
+
+/// The instrument's region: the stored one, else its primary symbol's seed.
+#[must_use]
+pub fn region_of(instrument: &Instrument) -> String {
+    instrument
+        .region
+        .clone()
+        .unwrap_or_else(|| performance::default_region(primary_symbol(instrument)).to_owned())
+}
+
+/// The stand-in that applies: the chosen symbol, else the default for the
+/// instrument's asset class and region.
+#[must_use]
+pub fn stand_in_of(instrument: &Instrument) -> Option<StandInView> {
+    let symbol = instrument.stand_in.as_deref().or_else(|| {
+        saffron_core::stand_in::default_for(&asset_class_of(instrument), &region_of(instrument))
+    })?;
+    Some(StandInView {
+        symbol: symbol.to_owned(),
+        chosen: instrument.stand_in.is_some(),
+    })
+}
+
 impl From<Instrument> for InstrumentView {
     fn from(instrument: Instrument) -> Self {
-        let symbol = instrument
-            .listings
-            .iter()
-            .find(|listing| listing.is_primary)
-            .or_else(|| instrument.listings.first())
-            .map(|listing| listing.symbol.as_str());
-        let asset_class = instrument
-            .asset_class
-            .clone()
-            .unwrap_or_else(|| performance::default_asset_class(instrument.kind).to_owned());
-        let region = instrument
-            .region
-            .clone()
-            .unwrap_or_else(|| performance::default_region(symbol).to_owned());
-        let stand_in = instrument
-            .stand_in
-            .as_deref()
-            .or_else(|| saffron_core::stand_in::default_for(&asset_class, &region));
-        let stand_in = stand_in.map(|symbol| StandInView {
-            symbol: symbol.to_owned(),
-            chosen: instrument.stand_in.is_some(),
-        });
+        let asset_class = asset_class_of(&instrument);
+        let region = region_of(&instrument);
+        let stand_in = stand_in_of(&instrument);
         Self {
             latest_price: None,
             id: instrument.id,

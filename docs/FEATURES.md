@@ -18,6 +18,7 @@ bearer token alone.
 - [News sources](#news-sources)
 - [News impact](#news-impact)
 - [Finnish tax estimate](#finnish-tax-estimate)
+- [Data odds](#data-odds)
 - [AI calls and track record](#ai-calls-and-track-record)
 - [Daily digest and ask box](#daily-digest-and-ask-box)
 - [Discovery](#discovery)
@@ -180,6 +181,29 @@ with 409 `fx_missing`.
 
 The estimate applies the 2026 rules and says so in its notices when it answers
 for another year.
+
+## Data odds
+
+An instrument's page shows how its price behaved in the past, over periods of
+the same length as a one, three, and five year horizon: how many periods the
+stored history holds, the share that ended above where they started, the share
+that beat the portfolio's benchmark — the chosen one, or the default one when
+no choice is priced — the share that fell 20% or more below
+their starting price at some point inside the period, and the best, median, and
+worst return. Every stored close starts a period; a period ends at the first
+close on or after its calendar anniversary. The figures are price return in the
+portfolio's base currency, so dividends are not included. A horizon with no
+complete period reads "not enough history for this horizon yet".
+
+When the instrument's own history is shorter than a horizon, a broad index
+stands in, chosen by the instrument's asset class and region, and that horizon
+says which index it used: "based on \<index\>, not this instrument". An owner
+or editor can type another Yahoo ticker for the instrument, or put the default
+back; the choice is per instrument. A horizon the instrument's own history
+covers never uses the stand-in.
+
+These are past periods, not a forecast: the period count is shown beside every
+figure.
 
 ## AI calls and track record
 

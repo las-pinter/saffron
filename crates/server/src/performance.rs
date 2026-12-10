@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::{Json, extract::State};
 use jiff::civil::Date;
 use saffron_core::{instrument::InstrumentKind, performance};
-use saffron_db::{accounts, decimal, fx, instruments, prices, targets, transactions};
+use saffron_db::{
+    accounts, decimal, fx, instruments, portfolios::Portfolio, prices, targets, transactions,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -20,6 +22,28 @@ use crate::{
 /// The benchmark used when a portfolio names none: the iShares Core MSCI World
 /// UCITS ETF, which an owner can add through the ordinary instrument lookup.
 pub const DEFAULT_BENCHMARK_ISIN: &str = "IE00B4L5Y983";
+
+/// The portfolio's benchmark and its latest price: the chosen one when it is
+/// priced; when it is not, or none is chosen, the default when the installation
+/// knows it and it is priced.
+pub(crate) async fn priced_benchmark(
+    state: &AppState,
+    portfolio: &Portfolio,
+) -> ApiResult<Option<(i64, prices::Price)>> {
+    let default = instruments::id_by_isin(&state.pool, DEFAULT_BENCHMARK_ISIN).await?;
+    let mut candidates: Vec<i64> = portfolio.benchmark_instrument_id.into_iter().collect();
+    if let Some(default) = default
+        && !candidates.contains(&default)
+    {
+        candidates.push(default);
+    }
+    for id in candidates {
+        if let Some(price) = prices::latest(&state.pool, id).await? {
+            return Ok(Some((id, price)));
+        }
+    }
+    Ok(None)
+}
 
 /// The longest range the value series covers, in days: about twenty years. A
 /// longer request is refused, and the default range starts no earlier than this.

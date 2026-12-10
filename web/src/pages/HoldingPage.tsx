@@ -13,6 +13,7 @@ import { INSTRUMENT_KINDS } from '@/lib/alerts'
 import { usePortfolio } from '@/portfolio/context'
 import { FormulasSection } from '@/pages/formulas/FormulasSection'
 import { AiSection } from './holding/AiSection'
+import { DataOddsSection } from './holding/DataOddsSection'
 import { HoldingTransactions } from './holding/HoldingTransactions'
 import { ManualPriceForm } from './holding/ManualPriceForm'
 import { NewsSection } from './holding/NewsSection'
@@ -237,6 +238,13 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
               })
             )}
           </Card>
+          <DataOddsSection
+            key={instrumentId}
+            portfolioId={portfolio.id}
+            instrumentId={instrumentId}
+            standIn={instrument.stand_in}
+            canWrite={canWrite}
+          />
           <AiSection
             key={instrumentId}
             portfolioId={portfolio.id}

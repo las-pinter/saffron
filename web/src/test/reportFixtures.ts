@@ -1,9 +1,53 @@
 /** A performance report and its positions, for the overview and holding tests. */
 
 import type { Performance, Positions } from '@/lib/performance'
+import type { OddsView } from '@/lib/odds'
 import { ACCOUNT, BUY, DIVIDEND, NOKIA, PORTFOLIO, STATE } from '@/test/bookFixtures'
 import type { Routes } from '@/test/fakeApi'
 import { LAS, signedIn } from '@/test/fixtures'
+
+/** The holding page's data odds: the 5-year horizon rests on the stand-in. */
+export const ODDS: OddsView = {
+  benchmark: 'iShares Core MSCI World',
+  horizons: [
+    {
+      years: 1,
+      periods: 251,
+      positive_percent: '57.2',
+      beat: { percent: '51.2', periods: 251 },
+      fell_percent: '12.4',
+      best_percent: '41.1',
+      median_percent: '8.2',
+      worst_percent: '-28.9',
+      source: 'instrument',
+      stand_in: null,
+    },
+    {
+      years: 3,
+      periods: 122,
+      positive_percent: '61.4',
+      beat: { percent: '52.1', periods: 122 },
+      fell_percent: '18.7',
+      best_percent: '72.3',
+      median_percent: '19.5',
+      worst_percent: '-31.2',
+      source: 'instrument',
+      stand_in: null,
+    },
+    {
+      years: 5,
+      periods: 372,
+      positive_percent: '64.1',
+      beat: { percent: '53', periods: 372 },
+      fell_percent: '21.3',
+      best_percent: '95.1',
+      median_percent: '24.8',
+      worst_percent: '-38.4',
+      source: 'stand_in',
+      stand_in: { symbol: '^STOXX50E', chosen: false },
+    },
+  ],
+}
 
 export const PERFORMANCE: Performance = {
   from: '2026-01-01',
@@ -126,5 +170,6 @@ export function report(): Routes {
     'GET /portfolios/7/transactions': { body: [BUY, DIVIDEND, FEE] },
     'GET /instruments/3': { body: NOKIA },
     'GET /instruments/3/prices': { body: PRICES },
+    'GET /portfolios/7/instruments/3/odds': { body: ODDS },
   }
 }

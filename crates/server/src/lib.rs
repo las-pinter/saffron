@@ -21,6 +21,7 @@ pub mod instruments;
 pub mod mcp;
 pub mod news;
 pub mod notify;
+pub mod odds;
 pub mod op;
 pub mod performance;
 pub mod portfolios;

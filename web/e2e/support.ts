@@ -135,3 +135,21 @@ export async function expectNoHorizontalScroll(page: Page) {
   )
   expect(overflow, 'pixels of horizontal overflow').toBeLessThanOrEqual(0)
 }
+
+/** Data odds with no measured history in any horizon, for pages that only
+ * show the section. */
+export const NO_ODDS = {
+  benchmark: null,
+  horizons: [1, 3, 5].map((years) => ({
+    years,
+    periods: 0,
+    positive_percent: '0',
+    beat: null,
+    fell_percent: '0',
+    best_percent: null,
+    median_percent: null,
+    worst_percent: null,
+    source: 'none',
+    stand_in: null,
+  })),
+}

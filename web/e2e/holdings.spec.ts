@@ -41,6 +41,7 @@ const NOKIA = {
     checked_at: '2026-11-27T16:31:00Z',
     stale: false,
   },
+  stand_in: { symbol: '^STOXX50E', chosen: false },
 }
 
 const BUY = {
@@ -95,6 +96,48 @@ const POSITIONS = {
   ],
   unpriced_instruments: [],
   unpriced_currencies: [],
+}
+
+const ODDS = {
+  benchmark: 'iShares Core MSCI World',
+  horizons: [
+    {
+      years: 1,
+      periods: 251,
+      positive_percent: '57.2',
+      beat: { percent: '51.2', periods: 251 },
+      fell_percent: '12.4',
+      best_percent: '41.1',
+      median_percent: '8.2',
+      worst_percent: '-28.9',
+      source: 'instrument',
+      stand_in: null,
+    },
+    {
+      years: 3,
+      periods: 122,
+      positive_percent: '61.4',
+      beat: { percent: '52.1', periods: 122 },
+      fell_percent: '18.7',
+      best_percent: '72.3',
+      median_percent: '19.5',
+      worst_percent: '-31.2',
+      source: 'instrument',
+      stand_in: null,
+    },
+    {
+      years: 5,
+      periods: 372,
+      positive_percent: '64.1',
+      beat: { percent: '53', periods: 372 },
+      fell_percent: '21.3',
+      best_percent: '95.1',
+      median_percent: '24.8',
+      worst_percent: '-38.4',
+      source: 'stand_in',
+      stand_in: { symbol: '^STOXX50E', chosen: false },
+    },
+  ],
 }
 
 test('a buy is recorded and its holding shows the right value', async ({ page }) => {
@@ -170,6 +213,7 @@ test('a buy is added from the holding page with the instrument filled in', async
     '/portfolios/9/news': { body: [] },
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: [] },
+    'GET /portfolios/9/instruments/3/odds': { body: ODDS },
   })
   await page.goto('/holdings/3')
 
@@ -184,5 +228,34 @@ test('a buy is added from the holding page with the instrument filled in', async
 
   await expect(page.getByText('Transaction recorded.')).toBeVisible()
   await expect(transactions.getByRole('cell', { name: '2', exact: true })).toBeVisible()
+  await expectNoSeriousViolations(page)
+})
+
+test('the holding page shows data odds and the stand-in label', async ({ page }) => {
+  await stubApi(page, {
+    ...signedIn(),
+    '/portfolios': { body: [PORTFOLIO] },
+    '/portfolios/9/accounts': { body: [ACCOUNT] },
+    '/portfolios/9/transactions': { body: [BUY] },
+    '/portfolios/9/holdings': { body: [FILLED] },
+    '/portfolios/9/positions': { body: POSITIONS },
+    '/portfolios/9/alerts/rules': { body: [] },
+    '/portfolios/9/alerts': { body: [] },
+    '/portfolios/9/alerts/unread': { body: { count: 0 } },
+    '/portfolios/9/calls': { body: { calls: [], calibration: [] } },
+    '/portfolios/9/news': { body: [] },
+    '/instruments/3': { body: NOKIA },
+    '/instruments/3/prices': { body: [] },
+    'GET /portfolios/9/instruments/3/odds': { body: ODDS },
+  })
+  await page.goto('/holdings/3')
+
+  const odds = page.getByRole('region', { name: 'Data odds' })
+  const fiveYears = odds.getByRole('region', { name: '5 years' })
+  await expect(fiveYears.getByText('Periods', { exact: true })).toBeVisible()
+  await expect(fiveYears.getByText('Based on ^STOXX50E, not this instrument.')).toBeVisible()
+  await expect(odds.getByText(/Past periods, not a forecast\./)).toBeVisible()
+  await expect(odds.getByText('Benchmark: iShares Core MSCI World')).toBeVisible()
+  await expect(odds.getByLabel('Stand-in index')).toHaveValue('^STOXX50E')
   await expectNoSeriousViolations(page)
 })

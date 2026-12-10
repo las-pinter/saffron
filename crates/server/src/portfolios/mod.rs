@@ -66,6 +66,7 @@ pub fn one_portfolio(state: AppState) -> Router<AppState> {
             axum::routing::delete(book::transactions::delete).patch(book::transactions::update),
         )
         .route("/holdings", get(book::holdings::show))
+        .route("/instruments/{instrument_id}/odds", get(crate::odds::show))
         .route("/performance", get(performance::show))
         .route("/tax", get(crate::tax::show))
         .route("/positions", get(crate::positions::show))

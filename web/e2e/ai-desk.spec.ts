@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectNoSeriousViolations, signedIn, stubApi } from './support'
+import { NO_ODDS, expectNoSeriousViolations, signedIn, stubApi } from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -239,9 +239,11 @@ test('the holding page shows the AI card and asks for a call', async ({ page }) 
     },
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: [] },
+    'GET /portfolios/9/instruments/3/odds': { body: NO_ODDS },
   })
 
   await page.goto('/holdings/3')
+  await expect(page.getByText('Not enough history for this horizon yet.').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Buy' })).toBeVisible()
   await page.getByRole('button', { name: 'Ask AI for a call' }).click()
 
