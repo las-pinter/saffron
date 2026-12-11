@@ -3,7 +3,7 @@
 
 mod facts;
 mod reading;
-mod score;
+pub(crate) mod score;
 mod view;
 
 use axum::{

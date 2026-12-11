@@ -259,8 +259,16 @@ the monthly cap, which refuses the request before the provider is called.
 An outlook is speculation, not a forecast: it is asked for on demand only, and
 it never gives a buy or sell verdict.
 
+A horizon is scored once it has passed: the instrument's and the benchmark's
+actual returns over the horizon decide whether the return was above zero,
+whether the instrument beat the benchmark, and whether it fell twenty percent
+or more from its starting price inside the horizon. Each of the model's three
+probabilities is scored with the Brier score, shown beside the score of the
+data odds it was given for the same events; a lower number is better. A horizon
+that has not passed, or that has no close near its end, reads "unscored".
+
 `GET /api/portfolios/{id}/instruments/{instrument_id}/outlook` returns the
-newest stored outlook.
+newest stored outlook with each passed horizon's score.
 
 ## Daily digest and ask box
 

@@ -15,7 +15,10 @@ use axum::{
     routing::post,
 };
 use common::{
-    TestApp, instrument_steps::Market, instrument_steps::market, market_steps::add_prices,
+    TestApp,
+    instrument_steps::Market,
+    instrument_steps::market,
+    market_steps::{add_fx, add_prices},
 };
 use saffron_core::instrument::InstrumentKind;
 use saffron_db::{
@@ -584,5 +587,256 @@ async fn a_spent_cap_refuses_the_outlook_before_the_provider() {
             .unwrap_or_else(PoisonError::into_inner)
             .is_empty(),
         "no request reaches the provider"
+    );
+}
+
+/// A stored horizon with hand-set data odds and probabilities.
+fn stored_horizon(
+    years: i64,
+    periods: usize,
+    positive_percent: &str,
+    beat: Option<(&str, usize)>,
+    fell_percent: &str,
+    probabilities: (f64, f64, f64),
+) -> saffron_db::outlooks::Horizon {
+    saffron_db::outlooks::Horizon {
+        years,
+        periods,
+        positive_percent: positive_percent.to_owned(),
+        beat_percent: beat.map(|(percent, _)| percent.to_owned()),
+        beat_periods: beat.map(|(_, periods)| periods),
+        fell_percent: fell_percent.to_owned(),
+        best_percent: None,
+        median_percent: None,
+        worst_percent: None,
+        source: "instrument".to_owned(),
+        stand_in_symbol: None,
+        positive: probabilities.0,
+        beats_benchmark: probabilities.1,
+        falls_20: probabilities.2,
+    }
+}
+
+#[tokio::test]
+async fn a_passed_horizon_shows_both_brier_scores() {
+    let fixture = fixture_with(&[outlook_answer()], json!({})).await;
+    // The instrument returns 20% and dips 20% inside; the benchmark returns 10%.
+    add_prices(
+        &fixture.app,
+        fixture.nokia,
+        "EUR",
+        &[
+            ("2025-01-02", "100"),
+            ("2025-06-02", "80"),
+            ("2026-01-02", "120"),
+        ],
+    )
+    .await;
+    add_prices(
+        &fixture.app,
+        fixture.world,
+        "EUR",
+        &[("2025-01-02", "100"), ("2026-01-02", "110")],
+    )
+    .await;
+    store_outlook(
+        &fixture,
+        vec![
+            stored_horizon(1, 2, "60", Some(("50", 2)), "30", (0.9, 0.4, 0.2)),
+            stored_horizon(3, 0, "0", None, "0", (0.6, 0.5, 0.3)),
+            stored_horizon(5, 0, "0", None, "0", (0.7, 0.5, 0.4)),
+        ],
+    )
+    .await;
+
+    let shown = fixture
+        .app
+        .get(&format!(
+            "/api/portfolios/{}/instruments/{}/outlook",
+            fixture.portfolio, fixture.nokia
+        ))
+        .cookie(&fixture.cookie)
+        .send()
+        .await
+        .json();
+
+    let one = &shown["horizons"][0];
+    assert_eq!(one["score"]["as_of"], json!("2026-01-02"));
+    assert_eq!(one["score"]["instrument_percent"], json!("20"));
+    assert_eq!(one["score"]["benchmark_percent"], json!("10"));
+    // 0.9, 0.4, and 0.2 against 1, 1, and 1.
+    assert_eq!(
+        one["score"]["ai"],
+        json!({ "positive": 0.01, "beats_benchmark": 0.36, "falls_20": 0.64 })
+    );
+    // The stored data odds, 60%, 50%, and 30%, against the same outcomes.
+    assert_eq!(
+        one["score"]["data"],
+        json!({ "positive": 0.16, "beats_benchmark": 0.25, "falls_20": 0.49 })
+    );
+    assert_eq!(shown["horizons"][1]["score"], json!(null));
+    assert_eq!(shown["horizons"][2]["score"], json!(null));
+}
+
+/// Stores an outlook anchored on 2025-01-02 with the given horizons, both
+/// prices in `currency`.
+async fn store_outlook_in(
+    fixture: &Fixture,
+    currency: &str,
+    horizons: Vec<saffron_db::outlooks::Horizon>,
+) {
+    let new = outlooks::NewOutlook {
+        portfolio_id: fixture.portfolio,
+        instrument_id: fixture.nokia,
+        user_id: None,
+        risks: vec!["Rates stay high".to_owned()],
+        bull: "Orders grow.".to_owned(),
+        base: "Flat.".to_owned(),
+        bear: "Margins fall.".to_owned(),
+        price: "100".to_owned(),
+        price_date: "2025-01-02".to_owned(),
+        currency: currency.to_owned(),
+        benchmark_instrument_id: fixture.world,
+        benchmark_price: "100".to_owned(),
+        benchmark_price_date: "2025-01-02".to_owned(),
+        benchmark_currency: currency.to_owned(),
+        stand_in_symbol: None,
+        asked_at: "2025-01-02T10:00:00Z".to_owned(),
+        asked_on: "2025-01-02".to_owned(),
+        model: "gpt-4.1".to_owned(),
+        horizons,
+    };
+    outlooks::insert(&fixture.app.state.pool, &new)
+        .await
+        .expect("the stored outlook")
+        .expect("a free day slot");
+}
+
+async fn store_outlook(fixture: &Fixture, horizons: Vec<saffron_db::outlooks::Horizon>) {
+    store_outlook_in(fixture, "EUR", horizons).await;
+}
+
+async fn shown(fixture: &Fixture) -> Value {
+    fixture
+        .app
+        .get(&format!(
+            "/api/portfolios/{}/instruments/{}/outlook",
+            fixture.portfolio, fixture.nokia
+        ))
+        .cookie(&fixture.cookie)
+        .send()
+        .await
+        .json()
+}
+
+#[tokio::test]
+async fn a_horizon_without_a_close_near_its_end_is_unscored() {
+    let fixture = fixture_with(&[outlook_answer()], json!({})).await;
+    // The fixture's closes are November, more than a week from the anniversary.
+    store_outlook(
+        &fixture,
+        vec![stored_horizon(
+            1,
+            2,
+            "60",
+            Some(("50", 2)),
+            "30",
+            (0.9, 0.4, 0.2),
+        )],
+    )
+    .await;
+
+    let view = shown(&fixture).await;
+
+    assert_eq!(view["horizons"][0]["score"], json!(null), "{view}");
+}
+
+#[tokio::test]
+async fn data_scores_are_null_when_the_snapshot_measured_no_periods() {
+    let fixture = fixture_with(&[outlook_answer()], json!({})).await;
+    add_prices(
+        &fixture.app,
+        fixture.nokia,
+        "EUR",
+        &[
+            ("2025-01-02", "100"),
+            ("2025-06-02", "80"),
+            ("2026-01-02", "120"),
+        ],
+    )
+    .await;
+    add_prices(
+        &fixture.app,
+        fixture.world,
+        "EUR",
+        &[("2025-01-02", "100"), ("2026-01-02", "110")],
+    )
+    .await;
+    store_outlook(
+        &fixture,
+        vec![stored_horizon(1, 0, "0", None, "0", (0.9, 0.4, 0.2))],
+    )
+    .await;
+
+    let view = shown(&fixture).await;
+
+    let score = &view["horizons"][0]["score"];
+    assert_eq!(score["instrument_percent"], json!("20"), "{view}");
+    assert_eq!(score["data"], json!(null), "{view}");
+    assert_eq!(
+        score["ai"],
+        json!({ "positive": 0.01, "beats_benchmark": 0.36, "falls_20": 0.64 })
+    );
+}
+
+#[tokio::test]
+async fn a_foreign_currency_score_converts_on_each_price_day() {
+    let fixture = fixture_with(&[outlook_answer()], json!({})).await;
+    // USD per euro. 100 USD is 90.91 EUR at the start; 120 USD is 96 EUR at the
+    // end, so the instrument returns 5.6%; 110 USD is 88 EUR, so the benchmark
+    // returns -3.2%. The dip to 80 USD is 66.67 EUR, below the 72.73 floor.
+    add_fx(
+        &fixture.app,
+        "USD",
+        &[
+            ("2025-01-02", "1.10"),
+            ("2025-06-02", "1.20"),
+            ("2026-01-02", "1.25"),
+        ],
+    )
+    .await;
+    add_prices(
+        &fixture.app,
+        fixture.nokia,
+        "USD",
+        &[
+            ("2025-01-02", "100"),
+            ("2025-06-02", "80"),
+            ("2026-01-02", "120"),
+        ],
+    )
+    .await;
+    add_prices(
+        &fixture.app,
+        fixture.world,
+        "USD",
+        &[("2025-01-02", "100"), ("2026-01-02", "110")],
+    )
+    .await;
+    store_outlook_in(
+        &fixture,
+        "USD",
+        vec![stored_horizon(1, 0, "0", None, "0", (0.9, 0.4, 0.2))],
+    )
+    .await;
+
+    let view = shown(&fixture).await;
+
+    let score = &view["horizons"][0]["score"];
+    assert_eq!(score["instrument_percent"], json!("5.6"), "{view}");
+    assert_eq!(score["benchmark_percent"], json!("-3.2"), "{view}");
+    assert_eq!(
+        score["ai"],
+        json!({ "positive": 0.01, "beats_benchmark": 0.36, "falls_20": 0.64 })
     );
 }

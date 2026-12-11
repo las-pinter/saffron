@@ -6,15 +6,12 @@ use std::sync::Arc;
 
 use axum::{Json, extract::State};
 use jiff::{Span, civil::Date};
-use rust_decimal::Decimal;
 use saffron_core::{
     odds::{self, Odds},
     performance::Close,
 };
 use saffron_db::{
-    decimal,
-    fx::{self, Day},
-    instruments,
+    decimal, instruments,
     portfolios::Portfolio,
     prices::{self, Price},
 };
@@ -23,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::{ApiError, ApiResult},
+    fx_window::FxWindow,
     instruments::StandInView,
     performance::priced_benchmark,
     portfolios::guard::PortfolioAccess,
@@ -144,12 +142,11 @@ pub(crate) async fn figures(
     let Ok(from) = today.checked_sub(Span::new().years(crate::refresh::HISTORY_YEARS)) else {
         return Err(ApiError::internal("the odds window is out of range"));
     };
-    let converted = Converted::between(state, from, today, &portfolio.base_currency).await?;
+    let window = FxWindow::between(state, from, today, &portfolio.base_currency).await?;
 
     let points = prices::history(&state.pool, instrument.id, from).await?;
-    let own = converted.series(&points);
-    let (benchmark, benchmark_closes) =
-        benchmark_series(state, portfolio, &converted, from).await?;
+    let own = window.closes(&points);
+    let (benchmark, benchmark_closes) = benchmark_series(state, portfolio, &window, from).await?;
     let own_odds = odds::horizons(&own, benchmark_closes.as_deref());
 
     let stand_in = crate::instruments::stand_in_of(instrument);
@@ -159,7 +156,7 @@ pub(crate) async fn figures(
     {
         match stand_in_history(state, &stand_in.symbol, from, today).await {
             Ok(history) => {
-                let closes = converted.fetched(&history);
+                let closes = fetched(&window, &history);
                 stand_in_odds = Some(odds::horizons(&closes, benchmark_closes.as_deref()));
             }
             Err(error) => {
@@ -244,7 +241,7 @@ fn cached_history(state: &AppState, symbol: &str, today: Date) -> Option<Arc<His
 async fn benchmark_series(
     state: &AppState,
     portfolio: &Portfolio,
-    converted: &Converted,
+    window: &FxWindow,
     from: Date,
 ) -> ApiResult<(Option<(i64, String, Price)>, Option<Vec<Close>>)> {
     let Some((id, price)) = priced_benchmark(state, portfolio).await? else {
@@ -254,7 +251,7 @@ async fn benchmark_series(
         .await?
         .map_or_else(|| id.to_string(), |instrument| instrument.name);
     let points = prices::history(&state.pool, id, from).await?;
-    Ok((Some((id, name, price)), Some(converted.series(&points))))
+    Ok((Some((id, name, price)), Some(window.closes(&points))))
 }
 
 /// One horizon's figures, with the source that produced them.
@@ -278,52 +275,17 @@ fn horizon_view(figures: &Odds, source: OddsSource, stand_in: Option<&StandInVie
     }
 }
 
-/// Stored prices converted to the portfolio's base currency. A point whose
-/// rate is missing is dropped, as the calls' scoring does, so a wrong return is
-/// never computed.
-struct Converted {
-    base: String,
-    days: Vec<(Date, Day)>,
-}
-
-impl Converted {
-    async fn between(state: &AppState, from: Date, to: Date, base: &str) -> ApiResult<Self> {
-        Ok(Self {
-            base: base.to_owned(),
-            days: fx::between_with_prior(&state.pool, from, to).await?,
+/// A fetched history converted to the base currency, including the one
+/// currency the provider reported for the whole series.
+fn fetched(window: &FxWindow, history: &History) -> Vec<Close> {
+    history
+        .closes
+        .iter()
+        .filter_map(|close| {
+            Some(Close {
+                date: close.date,
+                value: window.value(close.date, close.close, &history.currency)?,
+            })
         })
-    }
-
-    fn series(&self, points: &[Price]) -> Vec<Close> {
-        points
-            .iter()
-            .filter_map(|point| {
-                Some(Close {
-                    date: point.date,
-                    value: self.value(point.date, point.close, &point.currency)?,
-                })
-            })
-            .collect()
-    }
-
-    fn fetched(&self, history: &History) -> Vec<Close> {
-        history
-            .closes
-            .iter()
-            .filter_map(|close| {
-                Some(Close {
-                    date: close.date,
-                    value: self.value(close.date, close.close, &history.currency)?,
-                })
-            })
-            .collect()
-    }
-
-    fn value(&self, date: Date, amount: Decimal, currency: &str) -> Option<Decimal> {
-        if currency == self.base {
-            return Some(amount);
-        }
-        let day = fx::day_at(&self.days, date)?;
-        fx::convert_with(day, amount, currency, &self.base)
-    }
+        .collect()
 }

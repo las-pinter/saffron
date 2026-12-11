@@ -7,6 +7,9 @@
 //! gives a buy or sell verdict.
 
 mod reading;
+mod score;
+
+use score::{HorizonScoreView, scored};
 
 use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
 use saffron_ai::{
@@ -58,7 +61,7 @@ struct OutlookParams {
 }
 
 /// One horizon's event probabilities, as stored and served.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProbabilityView {
     /// The horizon, in years.
     pub years: i64,
@@ -68,6 +71,8 @@ pub struct ProbabilityView {
     pub beats_benchmark: f64,
     /// The chance it falls twenty percent or more from its start.
     pub falls_20: f64,
+    /// The horizon's score once it has passed, or `None` while unscored.
+    pub score: Option<HorizonScoreView>,
 }
 
 /// One stored outlook, as the page reads it.
@@ -108,7 +113,7 @@ pub struct OutlookView {
 }
 
 impl OutlookView {
-    fn of(outlook: Outlook) -> Self {
+    fn of(outlook: Outlook, scores: Vec<Option<HorizonScoreView>>) -> Self {
         Self {
             id: outlook.id,
             instrument_id: outlook.instrument_id,
@@ -128,11 +133,13 @@ impl OutlookView {
             horizons: outlook
                 .horizons
                 .into_iter()
-                .map(|horizon| ProbabilityView {
+                .zip(scores)
+                .map(|(horizon, score)| ProbabilityView {
                     years: horizon.years,
                     positive: horizon.positive,
                     beats_benchmark: horizon.beats_benchmark,
                     falls_20: horizon.falls_20,
+                    score,
                 })
                 .collect(),
         }
@@ -225,6 +232,9 @@ async fn ask(
             "this instrument already has an outlook today",
         ));
     };
+    // A fresh outlook's horizons cannot have passed, so the write answers
+    // unscored and the read does the work.
+    let scores = vec![None; outlook.horizons.len()];
     let detail = serde_json::json!({
         "instrument": outlook.instrument_name,
         "horizons": outlook.horizons.len(),
@@ -240,7 +250,7 @@ async fn ask(
         },
     )
     .await;
-    Ok((StatusCode::CREATED, Json(OutlookView::of(outlook))))
+    Ok((StatusCode::CREATED, Json(OutlookView::of(outlook, scores))))
 }
 
 /// `GET /api/portfolios/{portfolio_id}/instruments/{instrument_id}/outlook`:
@@ -250,12 +260,14 @@ async fn latest(
     access: PortfolioAccess,
     PathParam(params): PathParam<OutlookParams>,
 ) -> ApiResult<Json<OutlookView>> {
-    outlooks::latest(&state.pool, access.0.portfolio.id, params.instrument_id)
-        .await?
-        .map_or_else(
-            || Err(ApiError::not_found()),
-            |outlook| Ok(Json(OutlookView::of(outlook))),
-        )
+    let portfolio = &access.0.portfolio;
+    let Some(outlook) = outlooks::latest(&state.pool, portfolio.id, params.instrument_id).await?
+    else {
+        return Err(ApiError::not_found());
+    };
+    let today = odds::today(&state);
+    let scores = scored(&state, portfolio, &outlook, today).await?;
+    Ok(Json(OutlookView::of(outlook, scores)))
 }
 
 /// The prompt one outlook asks with.
