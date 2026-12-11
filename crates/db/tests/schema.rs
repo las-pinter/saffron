@@ -165,6 +165,7 @@ async fn migrations_create_every_table() {
             "discovery_notes",
             "formulas",
             "fx_rates",
+            "instrument_breakdown",
             "instrument_listings",
             "instruments",
             "login_failures",

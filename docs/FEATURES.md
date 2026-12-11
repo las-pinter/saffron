@@ -19,6 +19,7 @@ bearer token alone.
 - [News impact](#news-impact)
 - [Finnish tax estimate](#finnish-tax-estimate)
 - [Data odds](#data-odds)
+- [Fund breakdowns](#fund-breakdowns)
 - [AI calls and track record](#ai-calls-and-track-record)
 - [AI outlooks](#ai-outlooks)
 - [Daily digest and ask box](#daily-digest-and-ask-box)
@@ -205,6 +206,47 @@ covers never uses the stand-in.
 
 These are past periods, not a forecast: the period count is shown beside every
 figure.
+
+## Fund breakdowns
+
+A fund or ETF carries a breakdown of where its money sits: its weight in each
+region, each sector, and each currency, and its largest holdings. The breakdown
+belongs to the instrument, so every portfolio holding the fund reads the same
+one, and any signed-in user may enter it by hand; the write is audited.
+
+```sh
+curl -X PUT http://localhost:8640/api/instruments/5/breakdown \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{
+    "regions": [{"key": "north_america", "weight": "70"}, {"key": "europe", "weight": "30"}],
+    "sectors": [{"key": "technology", "weight": "100"}],
+    "currencies": [{"key": "USD", "weight": "70"}, {"key": "EUR", "weight": "30"}],
+    "holdings": [{"key": "Apple Inc.", "weight": "6.35"}]
+  }'
+```
+
+A region must be one of the regions an instrument can carry (europe,
+north_america, asia, emerging, global, other); a currency is a three-letter
+uppercase code; a sector and a holding name are free text, up to 64 characters.
+The region, sector, and currency weights each must sum to 100% within half a
+point, and a body that fails is refused whole, so no partial entry lands. A
+holding list is a partial list and has no sum rule; more than 20 are refused,
+and any other dimension refuses more than 100 weights.
+
+Each dimension in the body replaces what was stored for it, whatever its
+source; a dimension the body leaves out keeps its weights, and an empty list
+clears that dimension.
+
+```sh
+curl http://localhost:8640/api/instruments/5/breakdown -b cookies.txt
+```
+
+The answer carries the four lists, each with its own source (`hand` for a hand
+entry) and the day that source states, and `not_broken_down`. A fund with no breakdown at all reads `not_broken_down: true`
+beside its asset class and region; a dimension with no weights is itself not
+broken down, so a fund entered in some dimensions keeps the class and region
+fallback for the rest. A body with an unknown field is refused whole,
+so a misspelled dimension cannot read as "leave it alone".
 
 ## AI calls and track record
 

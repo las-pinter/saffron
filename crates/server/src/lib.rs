@@ -6,6 +6,7 @@ pub mod ask;
 pub mod auth;
 pub mod backup;
 pub mod book;
+pub mod breakdown;
 pub mod calls;
 pub mod clock;
 pub mod digest;
@@ -118,6 +119,10 @@ fn api(state: AppState) -> Router {
             put(instruments::classify),
         )
         .route("/instruments/{id}/stand-in", put(instruments::set_stand_in))
+        .route(
+            "/instruments/{id}/breakdown",
+            get(breakdown::show).put(breakdown::enter),
+        )
         .merge(discovery::universe_routes())
         .merge(discovery::scan_routes())
         .merge(refresh::routes())
