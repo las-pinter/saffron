@@ -2,6 +2,7 @@
 
 import type { Performance, Positions } from '@/lib/performance'
 import type { OddsView } from '@/lib/odds'
+import type { Outlook } from '@/lib/outlook'
 import { ACCOUNT, BUY, DIVIDEND, NOKIA, PORTFOLIO, STATE } from '@/test/bookFixtures'
 import type { Routes } from '@/test/fakeApi'
 import { LAS, signedIn } from '@/test/fixtures'
@@ -157,6 +158,54 @@ const FEE = {
   note: null,
 }
 
+/** The holding page's outlook: one passed year, the later horizons unscored. */
+export const OUTLOOK: Outlook = {
+  id: 41,
+  instrument_id: 3,
+  instrument_name: 'Nokia',
+  risks: ['Rates stay high', 'The euro strengthens'],
+  bull: 'Orders keep growing and the margin holds.',
+  base: 'The price stays in its recent range.',
+  bear: 'Demand falls and margins compress.',
+  price: '60',
+  price_date: '2025-11-25',
+  currency: 'EUR',
+  benchmark_name: 'iShares Core MSCI World',
+  stand_in_symbol: null,
+  asked_at: '2025-11-25T10:00:00Z',
+  asked_on: '2025-11-25',
+  model: 'gpt-4.1',
+  horizons: [
+    {
+      years: 1,
+      positive: 0.62,
+      beats_benchmark: 0.55,
+      falls_20: 0.18,
+      score: {
+        as_of: '2026-11-25',
+        instrument_percent: '20',
+        benchmark_percent: '10',
+        ai: { positive: 0.01, beats_benchmark: 0.36, falls_20: 0.64 },
+        data: { positive: 0.16, beats_benchmark: 0.25, falls_20: 0.49 },
+      },
+    },
+    {
+      years: 3,
+      positive: 0.66,
+      beats_benchmark: 0.5,
+      falls_20: 0.3,
+      score: null,
+    },
+    {
+      years: 5,
+      positive: 0.7,
+      beats_benchmark: 0.52,
+      falls_20: 0.4,
+      score: null,
+    },
+  ],
+}
+
 /** The signed-in report: one portfolio, one holding, its price history. */
 export function report(): Routes {
   return {
@@ -171,5 +220,6 @@ export function report(): Routes {
     'GET /instruments/3': { body: NOKIA },
     'GET /instruments/3/prices': { body: PRICES },
     'GET /portfolios/7/instruments/3/odds': { body: ODDS },
+    'GET /portfolios/7/instruments/3/outlook': { body: OUTLOOK },
   }
 }

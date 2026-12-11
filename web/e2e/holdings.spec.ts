@@ -98,6 +98,41 @@ const POSITIONS = {
   unpriced_currencies: [],
 }
 
+const OUTLOOK = {
+  id: 41,
+  instrument_id: 3,
+  instrument_name: 'Nokia',
+  risks: ['Rates stay high', 'The euro strengthens'],
+  bull: 'Orders keep growing and the margin holds.',
+  base: 'The price stays in its recent range.',
+  bear: 'Demand falls and margins compress.',
+  price: '60',
+  price_date: '2025-11-25',
+  currency: 'EUR',
+  benchmark_name: 'iShares Core MSCI World',
+  stand_in_symbol: null,
+  asked_at: '2025-11-25T10:00:00Z',
+  asked_on: '2025-11-25',
+  model: 'gpt-4.1',
+  horizons: [
+    {
+      years: 1,
+      positive: 0.62,
+      beats_benchmark: 0.55,
+      falls_20: 0.18,
+      score: {
+        as_of: '2026-11-25',
+        instrument_percent: '20',
+        benchmark_percent: '10',
+        ai: { positive: 0.01, beats_benchmark: 0.36, falls_20: 0.64 },
+        data: { positive: 0.16, beats_benchmark: 0.25, falls_20: 0.49 },
+      },
+    },
+    { years: 3, positive: 0.66, beats_benchmark: 0.5, falls_20: 0.3, score: null },
+    { years: 5, positive: 0.7, beats_benchmark: 0.52, falls_20: 0.4, score: null },
+  ],
+}
+
 const ODDS = {
   benchmark: 'iShares Core MSCI World',
   horizons: [
@@ -257,5 +292,39 @@ test('the holding page shows data odds and the stand-in label', async ({ page })
   await expect(odds.getByText(/Past periods, not a forecast\./)).toBeVisible()
   await expect(odds.getByText('Benchmark: iShares Core MSCI World')).toBeVisible()
   await expect(odds.getByLabel('Stand-in index')).toHaveValue('^STOXX50E')
+  await expectNoSeriousViolations(page)
+})
+
+test('the holding page shows the outlook with its scored chances', async ({ page }) => {
+  await stubApi(page, {
+    ...signedIn(),
+    '/portfolios': { body: [PORTFOLIO] },
+    '/portfolios/9/accounts': { body: [ACCOUNT] },
+    '/portfolios/9/transactions': { body: [BUY] },
+    '/portfolios/9/holdings': { body: [FILLED] },
+    '/portfolios/9/positions': { body: POSITIONS },
+    '/portfolios/9/alerts/rules': { body: [] },
+    '/portfolios/9/alerts': { body: [] },
+    '/portfolios/9/alerts/unread': { body: { count: 0 } },
+    '/portfolios/9/calls': { body: { calls: [], calibration: [] } },
+    '/portfolios/9/news': { body: [] },
+    '/instruments/3': { body: NOKIA },
+    '/instruments/3/prices': { body: [] },
+    'GET /portfolios/9/instruments/3/odds': { body: ODDS },
+    'GET /portfolios/9/instruments/3/outlook': { body: OUTLOOK },
+  })
+  await page.goto('/holdings/3')
+
+  const outlook = page.getByRole('region', { name: 'Outlook' })
+  await expect(outlook.getByText('Speculation, not a forecast.')).toBeVisible()
+  await expect(outlook.getByText('Orders keep growing and the margin holds.')).toBeVisible()
+  await expect(outlook.getByText('Rates stay high')).toBeVisible()
+  await expect(
+    outlook.getByText('Model Brier: 0.010 above zero, 0.360 beats, 0.640 falls.'),
+  ).toBeVisible()
+  await expect(
+    outlook.getByText('Unscored: this horizon has not passed, or no close near its end was found.'),
+  ).toHaveCount(2)
+  await expect(outlook.getByRole('button', { name: 'Ask again' })).toBeVisible()
   await expectNoSeriousViolations(page)
 })

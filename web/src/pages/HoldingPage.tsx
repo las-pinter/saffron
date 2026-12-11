@@ -17,6 +17,7 @@ import { DataOddsSection } from './holding/DataOddsSection'
 import { HoldingTransactions } from './holding/HoldingTransactions'
 import { ManualPriceForm } from './holding/ManualPriceForm'
 import { NewsSection } from './holding/NewsSection'
+import { OutlookSection } from './holding/OutlookSection'
 import { PriceChart } from './holding/PriceChart'
 import { useHolding } from './holding/useHolding'
 
@@ -243,6 +244,12 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
             portfolioId={portfolio.id}
             instrumentId={instrumentId}
             standIn={instrument.stand_in}
+            canWrite={canWrite}
+          />
+          <OutlookSection
+            key={instrumentId}
+            portfolioId={portfolio.id}
+            instrumentId={instrumentId}
             canWrite={canWrite}
           />
           <AiSection

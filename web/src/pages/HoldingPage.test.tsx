@@ -8,7 +8,7 @@ import { rangeQuery } from '@/lib/performance'
 import { ACCOUNT, BUY, DIVIDEND, NOKIA, PORTFOLIO, STATE, amount } from '@/test/bookFixtures'
 import { fakeApi } from '@/test/fakeApi'
 import { renderApp } from '@/test/renderApp'
-import { POSITIONS, report } from '@/test/reportFixtures'
+import { OUTLOOK, POSITIONS, report } from '@/test/reportFixtures'
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -112,6 +112,135 @@ describe('HoldingPage', () => {
       expect(saved?.body).toEqual({ symbol: null })
     })
     expect(await odds.findByText('Current: ^STOXX50E (default)')).toBeInTheDocument()
+  })
+
+  it('shows the outlook with its scenarios, risks, and scored chances', async () => {
+    fakeApi(report())
+    renderApp('/holdings/3')
+
+    const outlook = within(await screen.findByRole('region', { name: 'Outlook' }))
+    expect(await outlook.findByText('Speculation, not a forecast.')).toBeInTheDocument()
+    expect(outlook.getByText('Orders keep growing and the margin holds.')).toBeInTheDocument()
+    expect(outlook.getByText('The price stays in its recent range.')).toBeInTheDocument()
+    expect(outlook.getByText('Demand falls and margins compress.')).toBeInTheDocument()
+    expect(outlook.getByText('Rates stay high')).toBeInTheDocument()
+    expect(outlook.getByText('62%')).toBeInTheDocument()
+    expect(
+      outlook.getByText(/Model Brier: 0\.010 above zero, 0\.360 beats, 0\.640 falls\./),
+    ).toBeInTheDocument()
+    expect(
+      outlook.getByText(/Data odds Brier: 0\.160 above zero, 0\.250 beats, 0\.490 falls\./),
+    ).toBeInTheDocument()
+    expect(
+      outlook.getAllByText(
+        'Unscored: this horizon has not passed, or no close near its end was found.',
+      ),
+    ).toHaveLength(2)
+    expect(outlook.getByText(/not a buy or sell call/)).toBeInTheDocument()
+    expect(outlook.getByText(/^Asked .* · gpt-4\.1/)).toBeInTheDocument()
+  })
+
+  it('puts the outlook card after the data odds', async () => {
+    fakeApi(report())
+    renderApp('/holdings/3')
+
+    const odds = await screen.findByRole('region', { name: 'Data odds' })
+    const outlook = await screen.findByRole('region', { name: 'Outlook' })
+    expect(odds.compareDocumentPosition(outlook) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('hides the ask button from a viewer', async () => {
+    fakeApi({ ...report(), 'GET /portfolios': { body: [{ ...PORTFOLIO, role: 'viewer' }] } })
+    renderApp('/holdings/3')
+
+    const outlook = within(await screen.findByRole('region', { name: 'Outlook' }))
+    expect(await outlook.findByText('Speculation, not a forecast.')).toBeInTheDocument()
+    expect(outlook.queryByRole('button', { name: 'Ask again' })).toBeNull()
+  })
+
+  it('asks for a fresh outlook from the holding page', async () => {
+    const fresh = { ...OUTLOOK, bull: 'A new bull case from the model.' }
+    fakeApi({
+      ...report(),
+      'POST /portfolios/7/instruments/3/outlook': { body: fresh },
+    })
+    renderApp('/holdings/3')
+
+    const outlook = within(await screen.findByRole('region', { name: 'Outlook' }))
+    await userEvent.click(await outlook.findByRole('button', { name: 'Ask again' }))
+
+    expect(await outlook.findByText('A new bull case from the model.')).toBeInTheDocument()
+  })
+
+  it('shows a failed outlook read as an error, not as no outlook', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/instruments/3/outlook': {
+        status: 500,
+        body: { error: 'internal', message: 'the outlook could not be read' },
+      },
+    })
+    renderApp('/holdings/3')
+
+    const outlook = within(await screen.findByRole('region', { name: 'Outlook' }))
+    expect(await outlook.findByText('the outlook could not be read')).toBeInTheDocument()
+    expect(outlook.queryByText('No outlook yet for this instrument.')).toBeNull()
+    expect(outlook.queryByRole('button', { name: 'Ask for an outlook' })).toBeNull()
+  })
+
+  it('says when a passed horizon has no data odds to score', async () => {
+    const scored = OUTLOOK.horizons[0]!
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/instruments/3/outlook': {
+        body: {
+          ...OUTLOOK,
+          horizons: [
+            {
+              ...scored,
+              score: { ...scored.score!, data: null },
+            },
+            ...OUTLOOK.horizons.slice(1),
+          ],
+        },
+      },
+    })
+    renderApp('/holdings/3')
+
+    const outlook = within(await screen.findByRole('region', { name: 'Outlook' }))
+    expect(await outlook.findByText('No data odds to score for this horizon.')).toBeInTheDocument()
+  })
+
+  it('offers an owner the ask button when none is stored', async () => {
+    const fresh = { ...OUTLOOK, bull: 'A first bull case from the model.' }
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/instruments/3/outlook': { status: 404, body: { error: 'not_found' } },
+      'POST /portfolios/7/instruments/3/outlook': { body: fresh },
+    })
+    renderApp('/holdings/3')
+
+    const outlook = within(await screen.findByRole('region', { name: 'Outlook' }))
+    await userEvent.click(await outlook.findByRole('button', { name: 'Ask for an outlook' }))
+
+    expect(await outlook.findByText('A first bull case from the model.')).toBeInTheDocument()
+  })
+
+  it('uses up the day after one ask and says so', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/instruments/3/outlook': {
+        body: { ...OUTLOOK, asked_on: todayIso() },
+      },
+    })
+    renderApp('/holdings/3')
+
+    const outlook = within(await screen.findByRole('region', { name: 'Outlook' }))
+    const again = await outlook.findByRole('button', { name: 'Ask again' })
+    expect(again).toBeDisabled()
+    expect(
+      outlook.getByText('One outlook per instrument and day. Ask again tomorrow.'),
+    ).toBeInTheDocument()
   })
 
   it('draws the price with the buys marked', async () => {

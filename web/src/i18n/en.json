@@ -565,6 +565,38 @@
         "nasdaq": "Nasdaq Helsinki",
         "google": "Google News"
       }
+    },
+    "outlook": {
+      "title": "Outlook",
+      "description": "The model's risks, scenarios, and its own chances for the coming years, from the data odds and the news.",
+      "empty": "No outlook yet for this instrument.",
+      "ask": "Ask for an outlook",
+      "askAgain": "Ask again",
+      "asking": "Asking…",
+      "noneYet": "No outlook has been asked for this instrument.",
+      "asked": "Asked {{date}} · {{model}}",
+      "priceDay": "Price {{price}} on {{date}}",
+      "speculation": "Speculation, not a forecast.",
+      "notAForecast": "The odds come from past periods and the model's own estimate. Neither is a forecast, and this is not a buy or sell call.",
+      "scenario": {
+        "bull": "Bull",
+        "base": "Base",
+        "bear": "Bear"
+      },
+      "risks": "Risks",
+      "chances": "Chances",
+      "horizon_one": "{{count}} year",
+      "horizon_other": "{{count}} years",
+      "positive": "Ends above zero",
+      "beats": "Beats the benchmark",
+      "falls": "Falls 20%+ inside",
+      "unscored": "Unscored: this horizon has not passed, or no close near its end was found.",
+      "result": "Return {{instrument}} against {{benchmark}} by {{date}}.",
+      "aiScore": "Model Brier: {{positive}} above zero, {{beats}} beats, {{falls}} falls.",
+      "dataScore": "Data odds Brier: {{positive}} above zero, {{beats}} beats, {{falls}} falls.",
+      "standIn": "A horizon the instrument's own history cannot reach rests on {{symbol}}, not this instrument.",
+      "todayLimit": "One outlook per instrument and day. Ask again tomorrow.",
+      "noDataScore": "No data odds to score for this horizon."
     }
   },
   "assetClass": {

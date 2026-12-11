@@ -270,6 +270,16 @@ that has not passed, or that has no close near its end, reads "unscored".
 `GET /api/portfolios/{id}/instruments/{instrument_id}/outlook` returns the
 newest stored outlook with each passed horizon's score.
 
+The instrument page shows that outlook in a card beside the data odds: the day
+it was asked, the model, the risks, the three scenarios, and each horizon's
+three chances, with the model's Brier score and the data odds' score for a
+passed horizon, "no data odds to score for this horizon" when the snapshot had
+none, and "unscored" as above. The card calls itself speculation and not a
+forecast. An owner or editor gets "Ask for an outlook", and the button reads
+"Ask again" and is disabled once the day's one ask is used; a viewer sees the
+stored outlook and no button. A failed read shows its error and never the empty
+state.
+
 ## Daily digest and ask box
 
 With `digest_on` enabled through the settings API (the example below) and an AI
