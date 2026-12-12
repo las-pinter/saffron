@@ -632,6 +632,39 @@
       "unknown": "Unknown"
     }
   },
+  "risk": {
+    "title": "Risk",
+    "description": "How concentrated, lopsided, and jumpy the portfolio is. Each figure is measured against its own amber and red lines.",
+    "lines": "Amber from {{amber}}, red from {{red}}.",
+    "custom": "These are this portfolio's own lines.",
+    "default": "These are the default lines.",
+    "noValue": "There is nothing to measure yet.",
+    "empty": "No figures to show yet.",
+    "level": {
+      "green": "Green",
+      "amber": "Amber",
+      "red": "Red",
+      "unknown": "No reading"
+    },
+    "figure": {
+      "largest_holding": "Largest holding",
+      "largest_region": "Largest region",
+      "largest_sector": "Largest sector",
+      "outside_base_currency": "Outside the base currency",
+      "equity_above_target": "Equity above target",
+      "volatility": "One-year volatility",
+      "drawdown": "Fall from a peak, five years"
+    },
+    "about": {
+      "largest_holding": "The largest share one instrument holds, summed over every account that holds it.",
+      "largest_region": "The largest named region's share. Global, where cash and a world-wide fund sit, is left out.",
+      "largest_sector": "The largest sector's share, from funds whose breakdown names sectors and from stocks with a sector entered. A holding with no sector weights is left out.",
+      "outside_base_currency": "The weight in currencies other than the portfolio's own; an unknown currency counts as outside.",
+      "equity_above_target": "How far the equity share sits above its target. With no target set, or no equity held, there is nothing to measure.",
+      "volatility": "The last year's volatility of the portfolio's value, annualised from the daily series with deposits and withdrawals taken out.",
+      "drawdown": "The largest fall from a peak in the last five years, deposits and withdrawals taken out."
+    }
+  },
   "alerts": {
     "title": "Alerts",
     "bell": "Alerts, {{count}} unread",

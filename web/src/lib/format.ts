@@ -21,12 +21,26 @@ export function formatPercent(text: string | null | undefined, digits = 2): stri
 
 /** A decimal text as a difference in percentage points, signed unless zero. */
 export function formatPoints(text: string | null | undefined, digits = 2): string {
+  return points(text, digits, 'exceptZero')
+}
+
+/** A decimal text as a gap in percentage points, without a sign. */
+export function formatPointGap(text: string | null | undefined, digits = 2): string {
+  return points(text, digits, 'auto')
+}
+
+/** `text` in percentage points, with `signDisplay`. */
+function points(
+  text: string | null | undefined,
+  digits: number,
+  signDisplay: 'exceptZero' | 'auto',
+): string {
   if (text === null || text === undefined || text === '') return '—'
   const value = Number(text)
   if (!Number.isFinite(value)) return text
   const number = new Intl.NumberFormat(undefined, {
     maximumFractionDigits: digits,
-    signDisplay: 'exceptZero',
+    signDisplay,
   }).format(value)
   return `${number} pp`
 }

@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { EMPTY_EXPOSURE, NO_ODDS, expectNoSeriousViolations, signedIn, stubApi } from './support'
+import {
+  EMPTY_EXPOSURE,
+  NO_RISK,
+  NO_ODDS,
+  expectNoSeriousViolations,
+  signedIn,
+  stubApi,
+} from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -208,6 +215,7 @@ test('the holding page shows the AI card and asks for a call', async ({ page }) 
     '/portfolios/9/transactions': { body: [BUY] },
     '/portfolios/9/positions': { body: POSITIONS },
     '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
+    '/portfolios/9/risk': { body: NO_RISK },
     'GET /portfolios/9/calls': () => ({ body: { calls, calibration: [] } }),
     'POST /portfolios/9/instruments/3/call': () => {
       const fresh = { ...CALL, id: 2, direction: 'sell', confidence: 'medium', scores: [] }

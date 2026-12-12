@@ -314,7 +314,9 @@ portfolio's own. A figure with nothing to measure reads `value: null` and green:
 an empty portfolio is not a warning.
 
 The sector figure leaves out weights that no breakdown explains, so a fund
-nobody has broken down cannot turn a sector red on its own. The region figure
+nobody has broken down cannot turn a sector red on its own, which means it only
+covers instruments that carry sector weights: a fund's fetched or hand-entered
+breakdown, or a stock's hand entry. The region figure
 counts such a fund in the region its instrument is classified as and reads the
 largest named region; `global`, where cash and a world-wide fund sit, is left
 out, since neither is concentration on one area. The currency figure counts an
@@ -341,6 +343,12 @@ is refused whole. A figure is amber at or above its amber line and red at or
 above its red line, so a value exactly on a line takes that colour. The lines
 belong to the portfolio, not to the installation, and a figure with no stored
 line keeps its default.
+
+The overview shows the figures in a Risk card. Each row gives the figure's
+value, a colour word beside it, so the colour is never the only signal, and an
+info note with what the figure measures and the lines in force, saying whether
+they are this portfolio's own or the defaults. A figure with nothing to measure
+shows a dash and reads green.
 
 ## AI calls and track record
 

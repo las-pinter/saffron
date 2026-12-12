@@ -5,6 +5,7 @@ import {
   formatDrawdown,
   formatInstantDay,
   formatPercent,
+  formatPointGap,
   formatScore,
   formatTime,
   parseDate,
@@ -74,6 +75,17 @@ describe('formatDrawdown', () => {
     expect(formatDrawdown(null)).toBe('—')
     expect(formatDrawdown('')).toBe('—')
     expect(formatDrawdown('n/a')).toBe('n/a')
+  })
+})
+
+describe('formatPointGap', () => {
+  it('writes a gap without a sign', () => {
+    expect(formatPointGap('5')).toBe('5 pp')
+    expect(formatPointGap('12.5')).toBe('12.5 pp')
+  })
+
+  it('keeps a negative gap visible', () => {
+    expect(formatPointGap('-1.3')).toBe('-1.3 pp')
   })
 })
 

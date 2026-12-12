@@ -3,6 +3,7 @@
 import type { Performance, Positions } from '@/lib/performance'
 import type { Exposure } from '@/lib/exposure'
 import type { OddsView } from '@/lib/odds'
+import type { Risk } from '@/lib/risk'
 import type { Outlook } from '@/lib/outlook'
 import { ACCOUNT, BUY, DIVIDEND, NOKIA, PORTFOLIO, STATE } from '@/test/bookFixtures'
 import type { Routes } from '@/test/fakeApi'
@@ -28,6 +29,77 @@ export const EXPOSURE: Exposure = {
   companies: [{ name: 'Apple Inc.', percent: '6.5' }],
   not_broken_down: [{ instrument_id: 3, name: 'Nokia', percent: '40' }],
   unpriced_currencies: [],
+}
+
+/** The overview's risk figures: one of each colour, one line of its own. */
+export const RISK: Risk = {
+  base_currency: 'EUR',
+  as_of: '2026-11-25',
+  figures: [
+    {
+      key: 'largest_holding',
+      value: '50',
+      unit: 'percent',
+      level: 'red',
+      amber: '20',
+      red: '30',
+      custom: false,
+    },
+    {
+      key: 'largest_region',
+      value: '60',
+      unit: 'percent',
+      level: 'green',
+      amber: '70',
+      red: '85',
+      custom: false,
+    },
+    {
+      key: 'largest_sector',
+      value: '40',
+      unit: 'percent',
+      level: 'amber',
+      amber: '30',
+      red: '45',
+      custom: false,
+    },
+    {
+      key: 'outside_base_currency',
+      value: '60',
+      unit: 'percent',
+      level: 'amber',
+      amber: '60',
+      red: '80',
+      custom: false,
+    },
+    {
+      key: 'equity_above_target',
+      value: '3',
+      unit: 'percentage_points',
+      level: 'green',
+      amber: '5',
+      red: '10',
+      custom: false,
+    },
+    {
+      key: 'volatility',
+      value: '21.5',
+      unit: 'percent',
+      level: 'amber',
+      amber: '18',
+      red: '25',
+      custom: false,
+    },
+    {
+      key: 'drawdown',
+      value: '12',
+      unit: 'percent',
+      level: 'amber',
+      amber: '10',
+      red: '20',
+      custom: true,
+    },
+  ],
 }
 
 /** The holding page's data odds: the 5-year horizon rests on the stand-in. */
@@ -243,6 +315,7 @@ export function report(): Routes {
     'GET /instruments/3': { body: NOKIA },
     'GET /instruments/3/prices': { body: PRICES },
     'GET /portfolios/7/exposure': { body: EXPOSURE },
+    'GET /portfolios/7/risk': { body: RISK },
     'GET /portfolios/7/instruments/3/odds': { body: ODDS },
     'GET /portfolios/7/instruments/3/outlook': { body: OUTLOOK },
   }

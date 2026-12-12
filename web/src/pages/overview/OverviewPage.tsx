@@ -15,6 +15,7 @@ import { AttentionList } from '@/alerts/AttentionList'
 import { usePortfolio } from '@/portfolio/context'
 import { FormulasSection } from '@/pages/formulas/FormulasSection'
 import { ExposureSection } from './ExposureSection'
+import { RiskSection } from './RiskSection'
 import { Holdings } from './Holdings'
 import { NetWorth } from './NetWorth'
 import { RangePicker } from '@/components/RangePicker'
@@ -207,6 +208,10 @@ function OverviewView({ portfolio }: ViewProps) {
           <FormulasSection portfolio={portfolio} scope="portfolio" />
           <Allocation performance={overview.performance} />
           <ExposureSection
+            key={`${portfolio.id.toString()}-${overview.version.toString()}`}
+            portfolioId={portfolio.id}
+          />
+          <RiskSection
             key={`${portfolio.id.toString()}-${overview.version.toString()}`}
             portfolioId={portfolio.id}
           />

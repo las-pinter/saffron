@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import {
   EMPTY_EXPOSURE,
+  NO_RISK,
   expectNoHorizontalScroll,
   expectNoSeriousViolations,
   signedIn,
@@ -160,6 +161,7 @@ test('the populated AI desk does not scroll sideways at 390 px', async ({ page }
       },
     },
     '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
+    '/portfolios/9/risk': { body: NO_RISK },
     '/ai/status': {
       body: {
         configured: true,

@@ -1,7 +1,13 @@
 import { expect, test } from '@playwright/test'
 import { formatMoney, formatQuantity } from '../src/lib/book'
-import { formatDate, formatPercent, formatPoints, formatShare } from '../src/lib/format'
-import { NO_ODDS, expectNoSeriousViolations, signedIn, stubApi } from './support'
+import {
+  formatDate,
+  formatPercent,
+  formatPointGap,
+  formatPoints,
+  formatShare,
+} from '../src/lib/format'
+import { NO_ODDS, RISK, expectNoSeriousViolations, signedIn, stubApi } from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -228,6 +234,7 @@ function overviewStubs() {
     '/instruments/3/prices': { body: PRICES },
     'GET /portfolios/9/instruments/3/odds': { body: NO_ODDS },
     '/portfolios/9/exposure': { body: EXPOSURE },
+    '/portfolios/9/risk': { body: RISK },
   }
 }
 
@@ -281,6 +288,20 @@ test('every overview figure equals the API value', async ({ page }) => {
   await expect(exposure.getByText('By region')).toBeVisible()
   await expect(exposure.getByText('Apple Inc.')).toBeVisible()
   await expect(exposure.getByText(/Not broken down: Nokia/)).toBeVisible()
+
+  // Each risk figure shows its value and a colour word, and notes its lines.
+  const risk = page.getByRole('region', { name: 'Risk' })
+  await expect(risk.getByText('Largest holding')).toBeVisible()
+  await expect(risk.getByText(formatShare('50'))).toBeVisible()
+  await expect(risk.getByText('Red', { exact: true })).toBeVisible()
+  await expect(risk.getByText(formatPointGap('3'))).toBeVisible()
+  await risk.getByRole('button', { name: 'About Fall from a peak, five years' }).click()
+  await expect(risk.getByRole('note')).toContainText("These are this portfolio's own lines.")
+  await page.keyboard.press('Escape')
+  // A percentage-point figure's lines read as magnitudes, not as changes.
+  await risk.getByRole('button', { name: 'About Equity above target' }).click()
+  await expect(risk.getByRole('note')).toContainText('Amber from 5 pp, red from 10 pp.')
+  await page.keyboard.press('Escape')
 
   const allocation = page.getByRole('region', { name: 'Allocation vs target' })
   await expect(allocation.getByText('Equities')).toBeVisible()

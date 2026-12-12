@@ -151,6 +151,84 @@ export const EMPTY_EXPOSURE = {
   unpriced_currencies: [],
 }
 
+/** The overview's risk figures: one of each colour, one line of its own. */
+export const RISK = {
+  base_currency: 'EUR',
+  as_of: '2026-11-25',
+  figures: [
+    {
+      key: 'largest_holding',
+      value: '50',
+      unit: 'percent',
+      level: 'red',
+      amber: '20',
+      red: '30',
+      custom: false,
+    },
+    {
+      key: 'largest_region',
+      value: '60',
+      unit: 'percent',
+      level: 'green',
+      amber: '70',
+      red: '85',
+      custom: false,
+    },
+    {
+      key: 'largest_sector',
+      value: '40',
+      unit: 'percent',
+      level: 'amber',
+      amber: '30',
+      red: '45',
+      custom: false,
+    },
+    {
+      key: 'outside_base_currency',
+      value: '60',
+      unit: 'percent',
+      level: 'amber',
+      amber: '60',
+      red: '80',
+      custom: false,
+    },
+    {
+      key: 'equity_above_target',
+      value: '3',
+      unit: 'percentage_points',
+      level: 'green',
+      amber: '5',
+      red: '10',
+      custom: false,
+    },
+    {
+      key: 'volatility',
+      value: '21.5',
+      unit: 'percent',
+      level: 'amber',
+      amber: '18',
+      red: '25',
+      custom: false,
+    },
+    {
+      key: 'drawdown',
+      value: '12',
+      unit: 'percent',
+      level: 'amber',
+      amber: '10',
+      red: '20',
+      custom: true,
+    },
+  ],
+}
+
+/** No risk figures at all, for specs that visit the overview but do not read them. */
+export const NO_RISK = {
+  base_currency: 'EUR',
+  as_of: '2026-11-25',
+  figures: [],
+}
+
 /** Data odds with no measured history in any horizon, for pages that only show
  * the section. */
 export const NO_ODDS = {

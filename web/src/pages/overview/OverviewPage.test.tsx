@@ -2,13 +2,13 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatMoney } from '@/lib/book'
-import { formatDate, formatPercent, formatPoints, formatShare } from '@/lib/format'
+import { formatDate, formatPercent, formatPointGap, formatPoints, formatShare } from '@/lib/format'
 import { rangeQuery, type Positions } from '@/lib/performance'
 import { ACCOUNT, NOKIA, PORTFOLIO } from '@/test/bookFixtures'
 import { fakeApi } from '@/test/fakeApi'
 import { LAS, BOB, signedIn } from '@/test/fixtures'
 import { renderApp } from '@/test/renderApp'
-import { PERFORMANCE, POSITIONS, report } from '@/test/reportFixtures'
+import { PERFORMANCE, POSITIONS, RISK, report } from '@/test/reportFixtures'
 
 /** `text` as a regular expression that matches it literally. */
 function literal(text: string): RegExp {
@@ -91,6 +91,115 @@ describe('OverviewPage', () => {
     const exposure = within(await screen.findByRole('region', { name: 'Exposure' }))
     expect(await exposure.findByText('the map could not be built')).toBeInTheDocument()
     expect(exposure.queryByText('No holdings to map yet.')).toBeNull()
+  })
+
+  it('shows the risk figures with their colours and notes', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    const risk = within(await screen.findByRole('region', { name: 'Risk' }))
+    expect(await risk.findByText('Largest holding')).toBeInTheDocument()
+    expect(risk.getByText(formatShare('50'))).toBeInTheDocument()
+    // Every figure carries a colour word, so the colour is never the only signal.
+    expect(risk.getByText('Red')).toBeInTheDocument()
+    expect(risk.getAllByText('Amber')).toHaveLength(4)
+    expect(risk.getAllByText('Green')).toHaveLength(2)
+    // A percentage-point figure says so.
+    expect(risk.getByText(formatPointGap('3'))).toBeInTheDocument()
+    // Each figure has its own note, and an own line says so.
+    const custom = risk.getByRole('button', { name: 'About Fall from a peak, five years' })
+    await userEvent.click(custom)
+    const note = within(risk.getByRole('note'))
+    expect(note.getByText(/largest fall from a peak/)).toBeInTheDocument()
+    expect(note.getByText('Amber from 10%, red from 20%.')).toBeInTheDocument()
+    expect(note.getByText("These are this portfolio's own lines.")).toBeInTheDocument()
+  })
+
+  it('explains every figure and the lines it uses', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    const risk = within(await screen.findByRole('region', { name: 'Risk' }))
+    await risk.findByText('Largest holding')
+    // Every note says what its figure measures; the name alone would mean a
+    // missing translation, since the note falls back to the name.
+    const notes: [string, string][] = [
+      ['Largest holding', 'The largest share one instrument holds'],
+      ['Largest region', "The largest named region's share"],
+      ['Largest sector', "The largest sector's share"],
+      ['Outside the base currency', 'The weight in currencies other than the portfolio'],
+      ['Equity above target', 'How far the equity share sits above its target'],
+      ['One-year volatility', "The last year's volatility of the portfolio's value"],
+      ['Fall from a peak, five years', 'The largest fall from a peak in the last five years'],
+    ]
+    for (const [figure, about] of notes) {
+      await userEvent.click(risk.getByRole('button', { name: `About ${figure}` }))
+      const note = within(risk.getByRole('note'))
+      expect(note.getByText(about, { exact: false })).toBeInTheDocument()
+      expect(note.getByText(/^Amber from .*, red from .*\.$/)).toBeInTheDocument()
+    }
+    // A percentage-point figure's lines are magnitudes, not changes.
+    await userEvent.click(risk.getByRole('button', { name: 'About Equity above target' }))
+    const note = within(risk.getByRole('note'))
+    expect(note.getByText('Amber from 5 pp, red from 10 pp.')).toBeInTheDocument()
+    expect(note.getByText('These are the default lines.')).toBeInTheDocument()
+  })
+
+  it('shows a value at the precision the colour is decided at', async () => {
+    const figures = RISK.figures.map((figure) =>
+      figure.key === 'largest_holding' ? { ...figure, value: '19.996', level: 'green' } : figure,
+    )
+    fakeApi({ ...report(), 'GET /portfolios/7/risk': { body: { ...RISK, figures } } })
+    renderApp('/')
+
+    const risk = within(await screen.findByRole('region', { name: 'Risk' }))
+    const row = (await risk.findByText('Largest holding')).closest('li')
+    // Below the 20% amber line, so green; the row shows the figure that was
+    // judged rather than rounding it up onto the line.
+    expect(within(row as HTMLElement).getByText('19.996%')).toBeInTheDocument()
+    expect(within(row as HTMLElement).getByText('Green')).toBeInTheDocument()
+  })
+
+  it('shows a dash for a figure with nothing to measure', async () => {
+    const figures = RISK.figures.map((figure) =>
+      figure.key === 'largest_sector' ? { ...figure, value: null, level: 'green' } : figure,
+    )
+    fakeApi({ ...report(), 'GET /portfolios/7/risk': { body: { ...RISK, figures } } })
+    renderApp('/')
+
+    const risk = within(await screen.findByRole('region', { name: 'Risk' }))
+    const row = (await risk.findByText('Largest sector')).closest('li')
+    expect(within(row as HTMLElement).getByText('—')).toBeInTheDocument()
+    // The colour word still reads, and the note says why there is no value.
+    expect(within(row as HTMLElement).getByText('Green')).toBeInTheDocument()
+    await userEvent.click(risk.getByRole('button', { name: 'About Largest sector' }))
+    expect(
+      within(risk.getByRole('note')).getByText('There is nothing to measure yet.'),
+    ).toBeInTheDocument()
+  })
+
+  it('places the risk card after the exposure map', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    const exposure = await screen.findByRole('region', { name: 'Exposure' })
+    const risk = await screen.findByRole('region', { name: 'Risk' })
+    expect(exposure.compareDocumentPosition(risk)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('shows a failed risk read as an error', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/risk': {
+        status: 500,
+        body: { error: 'internal', message: 'the figures could not be read' },
+      },
+    })
+    renderApp('/')
+
+    const risk = within(await screen.findByRole('region', { name: 'Risk' }))
+    expect(await risk.findByText('the figures could not be read')).toBeInTheDocument()
+    expect(risk.queryByText('No figures to show yet.')).toBeNull()
   })
 
   it('warns when the cash behind the net worth is overdrawn', async () => {

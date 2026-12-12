@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { EMPTY_EXPOSURE, NO_ODDS, expectNoSeriousViolations, signedIn, stubApi } from './support'
+import {
+  EMPTY_EXPOSURE,
+  NO_RISK,
+  NO_ODDS,
+  expectNoSeriousViolations,
+  signedIn,
+  stubApi,
+} from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -145,6 +152,7 @@ test('a rule created on the holding page fires into the inbox', async ({ page })
     '/portfolios/9/transactions': { body: [BUY] },
     '/portfolios/9/positions': { body: POSITIONS },
     '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
+    '/portfolios/9/risk': { body: NO_RISK },
     'GET /portfolios/9/alerts/rules': () => ({ body: rules }),
     'POST /portfolios/9/alerts/rules': () => {
       rules = [RULE]
