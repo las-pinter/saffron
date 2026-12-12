@@ -25,6 +25,7 @@ use crate::{
     error::{ApiError, ApiResult},
     exports, imports, performance,
     request::JsonBody,
+    risk,
     state::AppState,
     targets,
     users::record_audit,
@@ -71,6 +72,8 @@ pub fn one_portfolio(state: AppState) -> Router<AppState> {
         .route("/tax", get(crate::tax::show))
         .route("/positions", get(crate::positions::show))
         .route("/exposure", get(crate::exposure::show))
+        .route("/risk", get(risk::show))
+        .route("/risk/thresholds/{figure}", put(risk::set_threshold))
         .route("/targets", get(targets::show).put(targets::replace))
         .merge(crate::ask::routes())
         .merge(crate::calls::routes())

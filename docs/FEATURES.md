@@ -21,6 +21,7 @@ bearer token alone.
 - [Data odds](#data-odds)
 - [Fund breakdowns](#fund-breakdowns)
 - [Exposure map](#exposure-map)
+- [Risk figures](#risk-figures)
 - [AI calls and track record](#ai-calls-and-track-record)
 - [AI outlooks](#ai-outlooks)
 - [Daily digest and ask box](#daily-digest-and-ask-box)
@@ -287,6 +288,59 @@ falls back to the region it is classified as.
 The map follows the same rules as the breakdowns it is built from: a hand entry
 is kept over a fetched one, a fetched weight is replaced not accrued, and a fund
 with no weights at all stays not broken down.
+
+## Risk figures
+
+A portfolio carries seven risk figures, each coloured green, amber, or red
+against an amber and a red line:
+
+| Figure | Default amber / red |
+|--------|---------------------|
+| `largest_holding` — the largest share one instrument holds, summed over the accounts holding it | 20% / 30% |
+| `largest_region` — the largest region's share | 70% / 85% |
+| `largest_sector` — the largest sector's share | 30% / 45% |
+| `outside_base_currency` — the weight in currencies other than the portfolio's | 60% / 80% |
+| `equity_above_target` — how far equity sits above its target, in percentage points | 5 / 10 |
+| `volatility` — the one-year annualised volatility of the portfolio's value | 18% / 25% |
+| `drawdown` — the largest fall from a peak in five years | 25% / 40% |
+
+```sh
+curl http://localhost:8640/api/portfolios/1/risk -b cookies.txt
+```
+
+Every figure carries its value, its unit (`percent` or `percentage_points`), its
+colour, the amber and red lines in force, and whether those lines are the
+portfolio's own. A figure with nothing to measure reads `value: null` and green:
+an empty portfolio is not a warning.
+
+The sector figure leaves out weights that no breakdown explains, so a fund
+nobody has broken down cannot turn a sector red on its own. The region figure
+counts such a fund in the region its instrument is classified as and reads the
+largest named region; `global`, where cash and a world-wide fund sit, is left
+out, since neither is concentration on one area. The currency figure counts an
+unknown currency as outside the base currency, since it is not the base one.
+Volatility and drawdown read the daily value series with the day's external flow
+taken out, so a deposit is never read as a return; the series carries a close
+forward over weekends and holidays, so volatility is annualised over the year's
+calendar days. The figures are measured on the part of the book the map can
+value: a holding with no price and a cash balance with no rate are left out of
+both, and the exposure map names the currencies it could not convert.
+
+An owner or editor sets one figure's lines at a time; the write is audited, and
+the answer is the whole set of figures with the new colour.
+
+```sh
+curl -X PUT http://localhost:8640/api/portfolios/1/risk/thresholds/largest_holding \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"amber": "25", "red": "35"}'
+```
+
+Both lines are decimal text, neither negative, and the red line must sit above
+the amber one; a body that fails, or names a field that is not one of the two,
+is refused whole. A figure is amber at or above its amber line and red at or
+above its red line, so a value exactly on a line takes that colour. The lines
+belong to the portfolio, not to the installation, and a figure with no stored
+line keeps its default.
 
 ## AI calls and track record
 

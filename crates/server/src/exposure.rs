@@ -23,6 +23,8 @@ use crate::{
 
 /// The key a dimension uses when the holding has no weights for it.
 pub const UNKNOWN: &str = "unknown";
+/// The region cash, and a holding spread over the whole world, sits in.
+pub const GLOBAL: &str = "global";
 /// How many companies the look-through lists.
 pub const TOP_COMPANIES: usize = 15;
 /// A percent keeps four decimals.
@@ -157,7 +159,7 @@ impl Map {
         }
         let percent = (cash / total * Decimal::ONE_HUNDRED).round_dp(PLACES);
         add_to(&mut self.asset_classes, "cash".to_owned(), percent);
-        add_to(&mut self.regions, "global".to_owned(), percent);
+        add_to(&mut self.regions, GLOBAL.to_owned(), percent);
         add_to(&mut self.sectors, UNKNOWN.to_owned(), percent);
         add_to(&mut self.currencies, currency.to_owned(), percent);
     }

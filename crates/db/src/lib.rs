@@ -21,6 +21,7 @@ pub mod outlooks;
 pub mod passkeys;
 pub mod portfolios;
 pub mod prices;
+pub mod risk;
 pub mod sessions;
 pub mod settings;
 pub mod targets;

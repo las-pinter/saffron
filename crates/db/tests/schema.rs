@@ -180,6 +180,7 @@ async fn migrations_create_every_table() {
             "outlook_horizons",
             "outlooks",
             "passkeys",
+            "portfolio_risk_thresholds",
             "portfolio_shares",
             "portfolio_targets",
             "portfolios",
