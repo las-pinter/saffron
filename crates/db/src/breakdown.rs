@@ -1,6 +1,9 @@
 //! A fund's breakdown: one row per dimension and key, with the source and the
 //! day the figures are from.
 
+use std::collections::HashSet;
+
+use jiff::Timestamp;
 use rust_decimal::Decimal;
 use sqlx::SqlitePool;
 
@@ -176,4 +179,109 @@ pub async fn replace(
         .await?;
     }
     transaction.commit().await
+}
+
+/// Stores weights that a fetch read, never over a hand entry: a dimension that
+/// has hand rows keeps them whole, and every fetched dimension is replaced
+/// whole. Returns how many rows were stored.
+pub async fn store_fetched(
+    pool: &SqlitePool,
+    instrument: i64,
+    weights: &[Weight],
+) -> Result<usize, sqlx::Error> {
+    let mut transaction = pool.begin().await?;
+    let hand: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT dimension FROM instrument_breakdown \
+         WHERE instrument_id = ? AND source = 'hand'",
+    )
+    .bind(instrument)
+    .fetch_all(&mut *transaction)
+    .await?;
+    let hand: HashSet<String> = hand.into_iter().collect();
+    let kept: Vec<&Weight> = weights
+        .iter()
+        .filter(|weight| !hand.contains(weight.dimension.as_str()))
+        .collect();
+    // Every dimension the fetch answers is replaced whole, so a table that
+    // disappears from the page does not leave its old rows behind.
+    let dimensions: HashSet<&str> = FETCHED_DIMENSIONS
+        .iter()
+        .map(|dimension| dimension.as_str())
+        .collect();
+    for dimension in &dimensions {
+        sqlx::query(
+            "DELETE FROM instrument_breakdown \
+             WHERE instrument_id = ? AND dimension = ? AND source = 'ft'",
+        )
+        .bind(instrument)
+        .bind(dimension)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    for weight in &kept {
+        sqlx::query(
+            "INSERT OR REPLACE INTO instrument_breakdown \
+               (instrument_id, dimension, key, weight, source, as_of) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(instrument)
+        .bind(weight.dimension.as_str())
+        .bind(&weight.key)
+        .bind(decimal::to_text(weight.weight))
+        .bind(weight.source.as_str())
+        .bind(weight.as_of.as_deref())
+        .execute(&mut *transaction)
+        .await?;
+    }
+    transaction.commit().await?;
+    Ok(kept.len())
+}
+
+/// The dimensions a fetch answers, each replaced whole on every fetch.
+const FETCHED_DIMENSIONS: [Dimension; 3] =
+    [Dimension::Region, Dimension::Sector, Dimension::Holding];
+
+/// The funds and ETFs with an ISIN that no fetch has tried since `before`, which
+/// a breakdown fetch can ask FT for now.
+pub async fn due(pool: &SqlitePool, before: Timestamp) -> Result<Vec<(i64, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT i.id, i.isin FROM instruments i \
+         LEFT JOIN breakdown_attempts a ON a.instrument_id = i.id \
+         WHERE i.isin IS NOT NULL AND i.kind IN ('fund', 'etf') \
+           AND (a.attempted_at IS NULL OR a.attempted_at < ?) \
+         ORDER BY i.id",
+    )
+    .bind(crate::time::to_text(before))
+    .fetch_all(pool)
+    .await
+}
+
+/// When a fetch last tried `instrument`.
+pub async fn last_attempt(
+    pool: &SqlitePool,
+    instrument: i64,
+) -> Result<Option<Timestamp>, sqlx::Error> {
+    let row: Option<String> =
+        sqlx::query_scalar("SELECT attempted_at FROM breakdown_attempts WHERE instrument_id = ?")
+            .bind(instrument)
+            .fetch_optional(pool)
+            .await?;
+    Ok(row.and_then(|at| crate::time::from_text(&at).ok()))
+}
+
+/// Records a fetch attempt on `instrument`.
+pub async fn record_attempt(
+    pool: &SqlitePool,
+    instrument: i64,
+    at: Timestamp,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO breakdown_attempts (instrument_id, attempted_at) VALUES (?, ?) \
+         ON CONFLICT (instrument_id) DO UPDATE SET attempted_at = excluded.attempted_at",
+    )
+    .bind(instrument)
+    .bind(crate::time::to_text(at))
+    .execute(pool)
+    .await?;
+    Ok(())
 }

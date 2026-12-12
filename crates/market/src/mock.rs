@@ -68,10 +68,37 @@ const CHARTS: &[(&str, &str)] = &[
     ),
 ];
 
-const FT_SEARCHES: &[(&str, &str)] = &[(
-    "FI4000315700",
-    include_str!("../fixtures/ft/search_FI4000315700.json"),
+const FT_SEARCHES: &[(&str, &str)] = &[
+    (
+        "FI4000315700",
+        include_str!("../fixtures/ft/search_FI4000315700.json"),
+    ),
+    (
+        "IE00B4L5Y983",
+        include_str!("../fixtures/ft/search_IE00B4L5Y983_etf.json"),
+    ),
+];
+/// The funds holdings pages, by the symbol each is served for.
+const FT_FUND_HOLDINGS: &[(&str, &str)] = &[
+    (
+        "FI4000315700:EUR",
+        include_str!("../fixtures/ft/holdings_fund.html"),
+    ),
+    // The first security FT's fuzzy search answers for an unknown ISIN. Its
+    // holdings page is real, and only the summary page's ISIN says it is not
+    // the fund that was asked for.
+    ("ASY:LSE", include_str!("../fixtures/ft/holdings_fund.html")),
+];
+/// The ETF holdings pages. FT serves each kind under its own path, so a symbol
+/// asked for at the wrong one finds nothing.
+const FT_ETF_HOLDINGS: &[(&str, &str)] = &[(
+    "IWDA:LSE:USD",
+    include_str!("../fixtures/ft/holdings_etf.html"),
 )];
+/// The fund and ETF summary pages, by the symbol each is served for, with the
+/// ISIN it carries.
+const FT_FUND_SUMMARIES: &[(&str, &str)] = &[("FI4000315700:EUR", "FI4000315700")];
+const FT_ETF_SUMMARIES: &[(&str, &str)] = &[("IWDA:LSE:USD", "IE00B4L5Y983")];
 /// FT sometimes lists one ISIN in several currencies; this answer puts USD first.
 const FT_SEARCH_TWO_CURRENCIES: &str =
     include_str!("../fixtures/ft/search_FI4000315700_two_currencies.json");
@@ -87,6 +114,8 @@ const FT_HISTORIES: &[(&str, &str)] = &[
     ("999999", include_str!("../fixtures/ft/history_999999.json")),
 ];
 const FT_HISTORY_EMPTY: &str = include_str!("../fixtures/ft/history_empty.json");
+/// What FT answers for a symbol its holdings page does not cover.
+const FT_HOLDINGS_EMPTY: &str = "<!doctype html><html><body>No holdings.</body></html>";
 
 const CHART_NOT_FOUND: &str = include_str!("../fixtures/yahoo/chart_not_found.json");
 /// A symbol whose chart answers any requested window with daily closes, for
@@ -113,6 +142,8 @@ pub struct MockMarket {
 struct Shared {
     requests: AtomicUsize,
     spark_requests: AtomicUsize,
+    holdings_requests: AtomicUsize,
+    ft_searches: AtomicUsize,
     forced_status: AtomicU16,
     forced_yahoo_status: AtomicU16,
     two_currency_ft: AtomicBool,
@@ -135,6 +166,10 @@ impl MockMarket {
             .route("/v8/finance/spark", get(spark))
             .route("/data/searchapi/searchsecurities", get(ft_search))
             .route("/data/equities/ajax/get-historical-prices", get(ft_history))
+            .route("/data/funds/tearsheet/holdings", get(ft_fund_holdings))
+            .route("/data/etfs/tearsheet/holdings", get(ft_etf_holdings))
+            .route("/data/funds/tearsheet/summary", get(ft_fund_summary))
+            .route("/data/etfs/tearsheet/summary", get(ft_etf_summary))
             .route("/stats/eurofxref/eurofxref-daily.xml", get(ecb_daily))
             .route("/stats/eurofxref/eurofxref-hist.zip", get(ecb_history))
             .route(
@@ -224,6 +259,18 @@ impl MockMarket {
     #[must_use]
     pub fn spark_requests(&self) -> usize {
         self.shared.spark_requests.load(Ordering::SeqCst)
+    }
+
+    /// How many FT searches it has answered.
+    #[must_use]
+    pub fn ft_searches(&self) -> usize {
+        self.shared.ft_searches.load(Ordering::SeqCst)
+    }
+
+    /// How many FT holdings pages it has answered.
+    #[must_use]
+    pub fn holdings_requests(&self) -> usize {
+        self.shared.holdings_requests.load(Ordering::SeqCst)
     }
 
     /// How many requests it has answered.
@@ -412,11 +459,19 @@ struct FtSearchQuery {
     query: String,
 }
 
+/// The holdings request's query: the symbol FT serves the page for.
+#[derive(Debug, Deserialize)]
+struct FtHoldingsQuery {
+    #[serde(default)]
+    s: String,
+}
+
 async fn ft_search(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
     Query(query): Query<FtSearchQuery>,
 ) -> Response {
+    shared.ft_searches.fetch_add(1, Ordering::SeqCst);
     if let Some(refusal) = refusal(&shared, &headers) {
         return refusal;
     }
@@ -435,6 +490,79 @@ async fn ft_search(
 #[derive(Debug, Deserialize)]
 struct FtHistoryQuery {
     symbol: String,
+}
+
+/// A funds holdings page for the symbol asked for; an unknown symbol answers
+/// the page's own empty form, as FT does.
+async fn ft_fund_holdings(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Query(query): Query<FtHoldingsQuery>,
+) -> Response {
+    ft_holdings(&shared, &headers, FT_FUND_HOLDINGS, &query.s)
+}
+
+/// An ETF holdings page, under the ETF path only.
+async fn ft_etf_holdings(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Query(query): Query<FtHoldingsQuery>,
+) -> Response {
+    ft_holdings(&shared, &headers, FT_ETF_HOLDINGS, &query.s)
+}
+
+fn ft_holdings(
+    shared: &Shared,
+    headers: &HeaderMap,
+    fixtures: &[(&'static str, &'static str)],
+    symbol: &str,
+) -> Response {
+    if let Some(refusal) = refusal(shared, headers) {
+        return refusal;
+    }
+    shared.holdings_requests.fetch_add(1, Ordering::SeqCst);
+    let body = fixtures
+        .iter()
+        .find(|(served, _)| *served == symbol)
+        .map_or(FT_HOLDINGS_EMPTY, |(_, body)| body);
+    html(StatusCode::OK, body)
+}
+
+async fn ft_fund_summary(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Query(query): Query<FtHoldingsQuery>,
+) -> Response {
+    ft_summary(&shared, &headers, FT_FUND_SUMMARIES, &query.s)
+}
+
+async fn ft_etf_summary(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Query(query): Query<FtHoldingsQuery>,
+) -> Response {
+    ft_summary(&shared, &headers, FT_ETF_SUMMARIES, &query.s)
+}
+
+/// A summary page that carries the symbol's ISIN, or a placeholder when the
+/// symbol is not in the table.
+fn ft_summary(
+    shared: &Shared,
+    headers: &HeaderMap,
+    fixtures: &[(&'static str, &'static str)],
+    symbol: &str,
+) -> Response {
+    if let Some(refusal) = refusal(shared, headers) {
+        return refusal;
+    }
+    let isin = fixtures
+        .iter()
+        .find(|(served, _)| *served == symbol)
+        .map_or("unrelated", |(_, isin)| *isin);
+    let page = format!(
+        r#"<!doctype html><html><body><span class="mod-tearsheet-overview__isin">{isin}</span></body></html>"#
+    );
+    (StatusCode::OK, [(header::CONTENT_TYPE, "text/html")], page).into_response()
 }
 
 async fn ft_history(
@@ -478,6 +606,10 @@ fn refusal_with(shared: &Shared, headers: &HeaderMap, forced: u16) -> Option<Res
         .is_some_and(|agent| agent.starts_with("Mozilla/"));
     (!browser_like)
         .then(|| (StatusCode::TOO_MANY_REQUESTS, "Edge: Too Many Requests").into_response())
+}
+
+fn html(status: StatusCode, body: &'static str) -> Response {
+    (status, [(header::CONTENT_TYPE, "text/html")], body).into_response()
 }
 
 fn json(status: StatusCode, body: &'static str) -> Response {

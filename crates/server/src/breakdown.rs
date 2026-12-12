@@ -2,8 +2,8 @@
 //! its largest holdings, entered by hand until the automatic fetch lands.
 //!
 //! A breakdown lives on the instrument, like classification and the stand-in:
-//! instruments are shared, so any signed-in user may set one, and every write
-//! is audited. A fund with no breakdown reads as not broken down, and the
+//! instruments are shared, so any signed-in user may set one, and every hand
+//! write is audited. A fund with no breakdown reads as not broken down, and the
 //! exposure map counts it whole in its asset class and region.
 
 use std::collections::HashSet;

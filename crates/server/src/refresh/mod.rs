@@ -1,7 +1,9 @@
 //! The scheduled price refresh: batched Yahoo quotes during exchange hours, the
 //! FT fund fallback when Yahoo has no price, OP's public NAVs for OP-listed
-//! funds, and a twenty-year history backfill for every Yahoo listing.
+//! funds, a twenty-year history backfill for every Yahoo listing, and the daily
+//! fund-breakdown fetch from FT.
 
+mod breakdowns;
 mod routes;
 
 pub use routes::routes;
@@ -50,6 +52,8 @@ pub struct Refreshed {
     pub history: usize,
     /// Exchange rates stored.
     pub fx: usize,
+    /// Breakdown weights stored from FT.
+    pub breakdowns: usize,
     /// Listings whose refresh failed.
     pub failed: usize,
 }
@@ -91,10 +95,12 @@ async fn run(state: &AppState, scope: Scope) -> ApiResult<Refreshed> {
     };
     let quotes = refresh_quotes(state, &listings, now).await?;
     let op_prices = refresh_op_prices(state, scope, now).await?;
+    let breakdowns = breakdowns::fetch_due(state, now).await;
     Ok(Refreshed {
         quotes: quotes.stored + op_prices.stored,
         history,
         fx,
+        breakdowns,
         failed: quotes.failed + op_prices.failed,
     })
 }

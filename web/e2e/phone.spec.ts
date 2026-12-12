@@ -15,7 +15,7 @@ for (const path of SIGNED_IN_PAGES) {
     await expect(page.getByRole('navigation', { name: 'Sections' })).toBeVisible()
     if (path === '/settings') {
       await expect(page.getByText('No passkeys yet.')).toBeVisible()
-      await expect(page.getByLabel('Use FT markets for fund prices')).toBeVisible()
+      await expect(page.getByLabel('Use FT markets for fund prices and breakdowns')).toBeVisible()
     }
 
     await expectNoHorizontalScroll(page)

@@ -48,10 +48,10 @@ describe('InstallationSection', () => {
     renderApp('/settings')
     const section = within(await screen.findByRole('region', { name: 'Installation' }))
 
-    const toggle = await section.findByLabelText('Use FT markets for fund prices')
+    const toggle = await section.findByLabelText('Use FT markets for fund prices and breakdowns')
     expect(toggle).not.toBeChecked()
     expect(toggle).toHaveAccessibleDescription(
-      "Asks FT for a fund NAV when Yahoo has none. Keep it off until FT's terms are reviewed.",
+      "Asks FT for a fund NAV when Yahoo has none, and once a day for each fund's and ETF's region, sector, and holding weights. Keep it off until FT's terms are reviewed.",
     )
     await userEvent.click(toggle)
 

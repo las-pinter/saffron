@@ -163,8 +163,8 @@
     "installation": {
       "title": "Installation",
       "description": "Settings for the whole server.",
-      "ftFallback": "Use FT markets for fund prices",
-      "ftFallbackHint": "Asks FT for a fund NAV when Yahoo has none. Keep it off until FT's terms are reviewed.",
+      "ftFallback": "Use FT markets for fund prices and breakdowns",
+      "ftFallbackHint": "Asks FT for a fund NAV when Yahoo has none, and once a day for each fund's and ETF's region, sector, and holding weights. Keep it off until FT's terms are reviewed.",
       "opFunds": "Use OP fund data",
       "opFundsHint": "Finds OP funds that Yahoo does not list and reads their NAVs from OP's public fund list; a fund already added through Yahoo takes OP's NAV when OP lists it.",
       "newsNasdaq": "Company announcements from Nasdaq",

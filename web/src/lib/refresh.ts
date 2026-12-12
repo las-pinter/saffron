@@ -6,6 +6,7 @@ import { api } from './api'
 export interface Refreshed {
   quotes: number
   history: number
+  breakdowns: number
   fx: number
   failed: number
 }

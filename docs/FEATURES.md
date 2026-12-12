@@ -241,12 +241,23 @@ clears that dimension.
 curl http://localhost:8640/api/instruments/5/breakdown -b cookies.txt
 ```
 
-The answer carries the four lists, each with its own source (`hand` for a hand
-entry) and the day that source states, and `not_broken_down`. A fund with no breakdown at all reads `not_broken_down: true`
+The answer carries the four lists, each with its own source (`hand` or `ft`)
+and the day that source states, and `not_broken_down`. A fund with no breakdown at all reads `not_broken_down: true`
 beside its asset class and region; a dimension with no weights is itself not
 broken down, so a fund entered in some dimensions keeps the class and region
 fallback for the rest. A body with an unknown field is refused whole,
 so a misspelled dimension cannot read as "leave it alone".
+
+Once a day, while the FT provider switch is on, the refresh asks FT markets for
+the breakdown of every fund and ETF that has an ISIN: the region weights (folded into Saffron's regions), the sector
+weights under FT's names, and the ten largest holdings, each with the day the
+page states. The fetch never replaces a dimension entered by hand; a dimension
+nobody entered by hand is replaced whole by what FT answers. A failed fetch, or
+a fund FT does not hold, or a page whose sector and region tables do not both
+read, leaves the stored weights as they are and waits a day before another try. A fuzzy search answer only counts when the fund's ISIN appears
+on the security's own FT page, so a match from another fund is never read as
+this one's breakdown. FT has no currency table, so currency weights come from a
+hand entry alone.
 
 ## AI calls and track record
 

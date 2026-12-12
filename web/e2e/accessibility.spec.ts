@@ -36,7 +36,7 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       if (path === '/settings') {
         await expect(page.getByText('No passkeys yet.')).toBeVisible()
-        await expect(page.getByLabel('Use FT markets for fund prices')).toBeVisible()
+        await expect(page.getByLabel('Use FT markets for fund prices and breakdowns')).toBeVisible()
       }
 
       await expectNoSeriousViolations(page)
