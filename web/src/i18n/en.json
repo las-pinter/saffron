@@ -616,6 +616,22 @@
     "global": "Global",
     "other": "Other"
   },
+  "exposure": {
+    "title": "Exposure",
+    "description": "Where the portfolio's money sits, through its funds as well.",
+    "info": "Each holding's value is spread by its region, sector, and currency weights. A fund with no breakdown counts whole in its own asset class and region and is listed below. A dimension with no weights reads unknown.",
+    "empty": "No holdings to map yet.",
+    "assetClasses": "By asset class",
+    "regions": "By region",
+    "sectors": "By sector",
+    "currencies": "By currency",
+    "companies": "Largest companies held through funds",
+    "notBrokenDown": "Not broken down: {{funds}}.",
+    "unpricedCash": "No exchange rate is known for {{currencies}}, so some cash is left out of the map.",
+    "key": {
+      "unknown": "Unknown"
+    }
+  },
   "alerts": {
     "title": "Alerts",
     "bell": "Alerts, {{count}} unread",

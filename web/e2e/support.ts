@@ -138,8 +138,21 @@ export async function expectNoHorizontalScroll(page: Page) {
   expect(overflow, 'pixels of horizontal overflow').toBeLessThanOrEqual(0)
 }
 
-/** Data odds with no measured history in any horizon, for pages that only
- * show the section. */
+/** An empty exposure map, for specs that visit the overview but do not read it. */
+export const EMPTY_EXPOSURE = {
+  base_currency: 'EUR',
+  total: '0',
+  asset_classes: [],
+  regions: [],
+  sectors: [],
+  currencies: [],
+  companies: [],
+  not_broken_down: [],
+  unpriced_currencies: [],
+}
+
+/** Data odds with no measured history in any horizon, for pages that only show
+ * the section. */
 export const NO_ODDS = {
   benchmark: null,
   horizons: [1, 3, 5].map((years) => ({

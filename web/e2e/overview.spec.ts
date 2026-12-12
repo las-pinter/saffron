@@ -191,6 +191,28 @@ const PRICES = [
   { date: '2026-11-25', close: '60', currency: 'EUR', source: 'test' },
 ]
 
+/** The exposure map of the fixture portfolio. */
+const EXPOSURE = {
+  base_currency: 'EUR',
+  total: '1200',
+  asset_classes: [{ key: 'equity', percent: '100' }],
+  regions: [
+    { key: 'north_america', percent: '60' },
+    { key: 'europe', percent: '40' },
+  ],
+  sectors: [
+    { key: 'technology', percent: '70' },
+    { key: 'unknown', percent: '30' },
+  ],
+  currencies: [
+    { key: 'USD', percent: '60' },
+    { key: 'EUR', percent: '40' },
+  ],
+  companies: [{ name: 'Apple Inc.', percent: '6.5' }],
+  not_broken_down: [{ instrument_id: 3, name: 'Nokia', percent: '40' }],
+  unpriced_currencies: [],
+}
+
 /** The API of the filled fixture portfolio. */
 function overviewStubs() {
   return {
@@ -205,6 +227,7 @@ function overviewStubs() {
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: PRICES },
     'GET /portfolios/9/instruments/3/odds': { body: NO_ODDS },
+    '/portfolios/9/exposure': { body: EXPOSURE },
   }
 }
 
@@ -253,6 +276,11 @@ test('every overview figure equals the API value', async ({ page }) => {
   await expect(worth.getByText('Portfolio', { exact: true })).toBeVisible()
   await expect(worth.getByText('Benchmark', { exact: true })).toBeVisible()
   await expect(holdings.getByText(formatShare(row.weight_percent))).toBeVisible()
+
+  const exposure = page.getByRole('region', { name: 'Exposure' })
+  await expect(exposure.getByText('By region')).toBeVisible()
+  await expect(exposure.getByText('Apple Inc.')).toBeVisible()
+  await expect(exposure.getByText(/Not broken down: Nokia/)).toBeVisible()
 
   const allocation = page.getByRole('region', { name: 'Allocation vs target' })
   await expect(allocation.getByText('Equities')).toBeVisible()

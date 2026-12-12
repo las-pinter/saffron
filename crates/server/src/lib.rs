@@ -13,6 +13,7 @@ pub mod digest;
 pub mod discovery;
 pub mod error;
 pub mod exports;
+pub mod exposure;
 pub mod formulas;
 pub mod fx_refresh;
 mod fx_window;

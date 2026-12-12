@@ -20,6 +20,7 @@ bearer token alone.
 - [Finnish tax estimate](#finnish-tax-estimate)
 - [Data odds](#data-odds)
 - [Fund breakdowns](#fund-breakdowns)
+- [Exposure map](#exposure-map)
 - [AI calls and track record](#ai-calls-and-track-record)
 - [AI outlooks](#ai-outlooks)
 - [Daily digest and ask box](#daily-digest-and-ask-box)
@@ -33,9 +34,10 @@ bearer token alone.
 
 The overview shows the portfolio's net worth, today's change, its TWR and XIRR
 over the chosen range, the gap to the benchmark, the indexed chart, the holdings
-table, and the allocation against your targets. Every figure carries an info
-button with a plain-language explanation of what it is and how it is computed;
-the text is static, needs no AI call, and closes on Escape or an outside click.
+table, the allocation against your targets, and the exposure map. Every figure
+carries an info button with a plain-language explanation of what it is and how
+it is computed; the text is static, needs no AI call, and closes on Escape or
+an outside click.
 
 The range picker (YTD, 1M, 3M, 1Y, all) sets the window for TWR, XIRR, the
 benchmark gap, and the chart; today's change always compares the latest close
@@ -258,6 +260,33 @@ read, leaves the stored weights as they are and waits a day before another try. 
 on the security's own FT page, so a match from another fund is never read as
 this one's breakdown. FT has no currency table, so currency weights come from a
 hand entry alone.
+
+## Exposure map
+
+The overview shows where a portfolio's money sits: its weight by asset class,
+region, sector, and currency, the largest companies it holds through its funds,
+and the funds it cannot break down.
+
+```sh
+curl http://localhost:8640/api/portfolios/1/exposure -b cookies.txt
+```
+
+Each holding's value is spread by its stored breakdown, and the portfolio's cash
+is its own asset class in the global region and the base currency; the percents
+are of the portfolio's value, so the allocation card and the map share one
+basis. A fund with a region breakdown
+spreads across those regions, and its top holdings add the named companies at
+their weight inside the fund, so a company is shown as its share of the whole
+portfolio. A fund with no breakdown counts whole in its own asset class and
+region and is listed under `not_broken_down` with its share, so a coarse map is
+never mistaken for a fine one. A sector with no weights reads `unknown`, and so
+does a fund's currency until someone enters one, since no free source publishes
+fund currency weights; a stock's currency is its own, and a holding's region
+falls back to the region it is classified as.
+
+The map follows the same rules as the breakdowns it is built from: a hand entry
+is kept over a fetched one, a fetched weight is replaced not accrued, and a fund
+with no weights at all stays not broken down.
 
 ## AI calls and track record
 

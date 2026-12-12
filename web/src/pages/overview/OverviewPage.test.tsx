@@ -66,6 +66,33 @@ describe('OverviewPage', () => {
     expect(allocation.getByText(/Regions: .*Europe 54\.55.*Global 45\.45/)).toBeInTheDocument()
   })
 
+  it('maps the exposure and names the funds it cannot break down', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    const exposure = within(await screen.findByRole('region', { name: 'Exposure' }))
+    expect(await exposure.findByText('By region')).toBeInTheDocument()
+    expect(exposure.getByText('Equities')).toBeInTheDocument()
+    expect(exposure.getByText('North America')).toBeInTheDocument()
+    expect(exposure.getByText('Apple Inc.')).toBeInTheDocument()
+    expect(exposure.getByText(/Not broken down: Nokia/)).toBeInTheDocument()
+  })
+
+  it('shows a failed exposure read as an error', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/exposure': {
+        status: 500,
+        body: { error: 'internal', message: 'the map could not be built' },
+      },
+    })
+    renderApp('/')
+
+    const exposure = within(await screen.findByRole('region', { name: 'Exposure' }))
+    expect(await exposure.findByText('the map could not be built')).toBeInTheDocument()
+    expect(exposure.queryByText('No holdings to map yet.')).toBeNull()
+  })
+
   it('warns when the cash behind the net worth is overdrawn', async () => {
     const positions = { ...POSITIONS, total: '-50', cash_value: '-650' }
     fakeApi({ ...report(), 'GET /portfolios/7/positions': { body: positions } })

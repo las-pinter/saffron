@@ -1,11 +1,34 @@
 /** A performance report and its positions, for the overview and holding tests. */
 
 import type { Performance, Positions } from '@/lib/performance'
+import type { Exposure } from '@/lib/exposure'
 import type { OddsView } from '@/lib/odds'
 import type { Outlook } from '@/lib/outlook'
 import { ACCOUNT, BUY, DIVIDEND, NOKIA, PORTFOLIO, STATE } from '@/test/bookFixtures'
 import type { Routes } from '@/test/fakeApi'
 import { LAS, signedIn } from '@/test/fixtures'
+
+/** The overview's exposure map: one fund broken down and one not. */
+export const EXPOSURE: Exposure = {
+  base_currency: 'EUR',
+  total: '1200',
+  asset_classes: [{ key: 'equity', percent: '100' }],
+  regions: [
+    { key: 'north_america', percent: '60' },
+    { key: 'europe', percent: '40' },
+  ],
+  sectors: [
+    { key: 'technology', percent: '70' },
+    { key: 'unknown', percent: '30' },
+  ],
+  currencies: [
+    { key: 'USD', percent: '60' },
+    { key: 'EUR', percent: '40' },
+  ],
+  companies: [{ name: 'Apple Inc.', percent: '6.5' }],
+  not_broken_down: [{ instrument_id: 3, name: 'Nokia', percent: '40' }],
+  unpriced_currencies: [],
+}
 
 /** The holding page's data odds: the 5-year horizon rests on the stand-in. */
 export const ODDS: OddsView = {
@@ -219,6 +242,7 @@ export function report(): Routes {
     'GET /portfolios/7/transactions': { body: [BUY, DIVIDEND, FEE] },
     'GET /instruments/3': { body: NOKIA },
     'GET /instruments/3/prices': { body: PRICES },
+    'GET /portfolios/7/exposure': { body: EXPOSURE },
     'GET /portfolios/7/instruments/3/odds': { body: ODDS },
     'GET /portfolios/7/instruments/3/outlook': { body: OUTLOOK },
   }

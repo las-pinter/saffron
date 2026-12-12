@@ -14,6 +14,7 @@ import { NoPortfolioCard } from '@/portfolio/NoPortfolioCard'
 import { AttentionList } from '@/alerts/AttentionList'
 import { usePortfolio } from '@/portfolio/context'
 import { FormulasSection } from '@/pages/formulas/FormulasSection'
+import { ExposureSection } from './ExposureSection'
 import { Holdings } from './Holdings'
 import { NetWorth } from './NetWorth'
 import { RangePicker } from '@/components/RangePicker'
@@ -205,6 +206,10 @@ function OverviewView({ portfolio }: ViewProps) {
           <Holdings positions={overview.positions} accounts={overview.accounts} />
           <FormulasSection portfolio={portfolio} scope="portfolio" />
           <Allocation performance={overview.performance} />
+          <ExposureSection
+            key={`${portfolio.id.toString()}-${overview.version.toString()}`}
+            portfolioId={portfolio.id}
+          />
           <Gaps performance={overview.performance} positions={overview.positions} />
         </>
       ) : null}

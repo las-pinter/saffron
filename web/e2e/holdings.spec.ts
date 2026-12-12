@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectNoSeriousViolations, signedIn, stubApi } from './support'
+import { EMPTY_EXPOSURE, expectNoSeriousViolations, signedIn, stubApi } from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -241,6 +241,7 @@ test('a buy is added from the holding page with the instrument filled in', async
     },
     '/portfolios/9/holdings': { body: [FILLED] },
     '/portfolios/9/positions': { body: POSITIONS },
+    '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
     '/portfolios/9/alerts/rules': { body: [] },
     '/portfolios/9/alerts': { body: [] },
     '/portfolios/9/alerts/unread': { body: { count: 0 } },
@@ -274,6 +275,7 @@ test('the holding page shows data odds and the stand-in label', async ({ page })
     '/portfolios/9/transactions': { body: [BUY] },
     '/portfolios/9/holdings': { body: [FILLED] },
     '/portfolios/9/positions': { body: POSITIONS },
+    '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
     '/portfolios/9/alerts/rules': { body: [] },
     '/portfolios/9/alerts': { body: [] },
     '/portfolios/9/alerts/unread': { body: { count: 0 } },
@@ -303,6 +305,7 @@ test('the holding page shows the outlook with its scored chances', async ({ page
     '/portfolios/9/transactions': { body: [BUY] },
     '/portfolios/9/holdings': { body: [FILLED] },
     '/portfolios/9/positions': { body: POSITIONS },
+    '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
     '/portfolios/9/alerts/rules': { body: [] },
     '/portfolios/9/alerts': { body: [] },
     '/portfolios/9/alerts/unread': { body: { count: 0 } },

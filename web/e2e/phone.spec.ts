@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test'
-import { expectNoHorizontalScroll, expectNoSeriousViolations, signedIn, stubApi } from './support'
+import {
+  EMPTY_EXPOSURE,
+  expectNoHorizontalScroll,
+  expectNoSeriousViolations,
+  signedIn,
+  stubApi,
+} from './support'
 import { ALPHA_IN_UNIVERSE, discoverStubs, universeStubs } from './discoverFixtures'
 import { PORTFOLIO, TAX } from './taxFixtures'
 
@@ -153,6 +159,7 @@ test('the populated AI desk does not scroll sideways at 390 px', async ({ page }
         unpriced_currencies: [],
       },
     },
+    '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
     '/ai/status': {
       body: {
         configured: true,
