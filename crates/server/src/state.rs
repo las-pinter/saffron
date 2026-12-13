@@ -21,9 +21,9 @@ use crate::{
     secrets::SecretBox,
 };
 
-/// Stand-in index history fetched for the data odds, keyed by symbol, with the
-/// local day each entry was fetched.
-pub type StandInHistoryCache = HashMap<String, (Date, Arc<History>)>;
+/// Stand-in index history keyed by symbol, with the local day it was fetched
+/// and the earliest close it reaches.
+pub type StandInHistoryCache = HashMap<String, (Date, Date, Arc<History>)>;
 
 /// Handles to the database and the services the handlers need.
 #[derive(Debug, Clone)]
@@ -92,8 +92,8 @@ pub struct AppState {
     /// Held while an AI call checks the month's spend and records its own, so two
     /// calls cannot both pass the cap.
     pub ai_calls: Arc<Mutex<()>>,
-    /// Stand-in index history fetched for the data odds, keyed by symbol and
-    /// kept for the local day it was fetched, so repeat page views reuse it.
+    /// Stand-in index history keyed by symbol and kept for the local day it was
+    /// fetched, so repeat page views reuse it.
     pub stand_in_history: Arc<StdMutex<StandInHistoryCache>>,
 }
 

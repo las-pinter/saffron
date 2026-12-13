@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import {
   EMPTY_EXPOSURE,
   NO_RISK,
+  NO_STRESS,
   NO_ODDS,
   expectNoSeriousViolations,
   signedIn,
@@ -153,6 +154,7 @@ test('a rule created on the holding page fires into the inbox', async ({ page })
     '/portfolios/9/positions': { body: POSITIONS },
     '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
     '/portfolios/9/risk': { body: NO_RISK },
+    '/portfolios/9/stress': { body: NO_STRESS },
     'GET /portfolios/9/alerts/rules': () => ({ body: rules }),
     'POST /portfolios/9/alerts/rules': () => {
       rules = [RULE]

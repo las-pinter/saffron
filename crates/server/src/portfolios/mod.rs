@@ -27,7 +27,7 @@ use crate::{
     request::JsonBody,
     risk,
     state::AppState,
-    targets,
+    stress, targets,
     users::record_audit,
 };
 
@@ -74,6 +74,8 @@ pub fn one_portfolio(state: AppState) -> Router<AppState> {
         .route("/exposure", get(crate::exposure::show))
         .route("/risk", get(risk::show))
         .route("/risk/thresholds/{figure}", put(risk::set_threshold))
+        .route("/stress", get(stress::show))
+        .route("/stress/shock", post(stress::shock))
         .route("/targets", get(targets::show).put(targets::replace))
         .merge(crate::ask::routes())
         .merge(crate::calls::routes())

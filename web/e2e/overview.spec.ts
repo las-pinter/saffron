@@ -7,7 +7,7 @@ import {
   formatPoints,
   formatShare,
 } from '../src/lib/format'
-import { NO_ODDS, RISK, expectNoSeriousViolations, signedIn, stubApi } from './support'
+import { NO_ODDS, RISK, STRESS, expectNoSeriousViolations, signedIn, stubApi } from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -235,6 +235,7 @@ function overviewStubs() {
     'GET /portfolios/9/instruments/3/odds': { body: NO_ODDS },
     '/portfolios/9/exposure': { body: EXPOSURE },
     '/portfolios/9/risk': { body: RISK },
+    '/portfolios/9/stress': { body: STRESS },
   }
 }
 
@@ -302,6 +303,14 @@ test('every overview figure equals the API value', async ({ page }) => {
   await risk.getByRole('button', { name: 'About Equity above target' }).click()
   await expect(risk.getByRole('note')).toContainText('Amber from 5 pp, red from 10 pp.')
   await page.keyboard.press('Escape')
+
+  // The stress tests give each crisis's change and the labels its figures rest on.
+  const stress = page.getByRole('region', { name: 'Stress tests' })
+  await expect(stress.getByText(/Financial crisis, 2008/)).toBeVisible()
+  await expect(stress.getByText(formatMoney('-700', 'EUR'))).toBeVisible()
+  await expect(stress.getByText(formatPercent('-35'))).toBeVisible()
+  await expect(stress.getByText(/Based on an index, not the holding: Nokia/)).toBeVisible()
+  await expect(stress.getByText(/No history to measure: Deep Fund/)).toBeVisible()
 
   const allocation = page.getByRole('region', { name: 'Allocation vs target' })
   await expect(allocation.getByText('Equities')).toBeVisible()

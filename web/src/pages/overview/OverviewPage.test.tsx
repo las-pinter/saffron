@@ -202,6 +202,116 @@ describe('OverviewPage', () => {
     expect(risk.queryByText('No figures to show yet.')).toBeNull()
   })
 
+  it('shows what the three crises would have cost', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    const stress = within(await screen.findByRole('region', { name: 'Stress tests' }))
+    expect(await stress.findByText(/Financial crisis, 2008/)).toBeInTheDocument()
+    // Each replay gives its change in the base currency and as a percent.
+    expect(stress.getByText(formatMoney('-700', 'EUR'))).toBeInTheDocument()
+    expect(stress.getByText(formatPercent('-35'))).toBeInTheDocument()
+    expect(stress.getByText(formatMoney('-150', 'EUR'))).toBeInTheDocument()
+    // The figures that rest on an index say so, and so does a holding nothing
+    // could measure.
+    expect(
+      stress.getByText(/Based on an index, not the holding: Nokia \(\^GSPC\)/),
+    ).toBeInTheDocument()
+    expect(stress.getByText(/No history to measure: Deep Fund/)).toBeInTheDocument()
+  })
+
+  it('tries a custom shock and shows what it would move', async () => {
+    const shock = {
+      kind: 'region',
+      key: 'europe',
+      shock: '-20',
+      value: '2000',
+      exposed: '1000',
+      exposed_percent: '50',
+      change: '-200',
+      percent: '-10',
+      known: true,
+    }
+    const calls = fakeApi({
+      ...report(),
+      'POST /portfolios/7/stress/shock': { body: shock },
+    })
+    renderApp('/')
+
+    const stress = within(await screen.findByRole('region', { name: 'Stress tests' }))
+    await stress.findByText(/Financial crisis, 2008/)
+    await userEvent.type(screen.getByLabelText('Bucket'), 'europe')
+    await userEvent.click(stress.getByRole('button', { name: 'Try it' }))
+
+    expect(
+      await stress.findByText(
+        `europe at ${formatPercent('-20')}: ${formatMoney('1000', 'EUR')} (${formatPercent('50')} of the portfolio) would move ${formatMoney('-200', 'EUR')} (${formatPercent('-10')}).`,
+      ),
+    ).toBeInTheDocument()
+    const sent = calls.find((call) => call.path === '/portfolios/7/stress/shock')
+    expect(sent?.method).toBe('POST')
+    expect(sent?.body).toEqual({ kind: 'region', key: 'europe', shock: '-20' })
+  })
+
+  it('names a bucket the exposure map does not hold', async () => {
+    fakeApi({
+      ...report(),
+      'POST /portfolios/7/stress/shock': {
+        body: {
+          kind: 'sector',
+          key: 'energy',
+          shock: '-20',
+          value: '2000',
+          exposed: '0',
+          exposed_percent: '0',
+          change: '0',
+          percent: '0',
+          known: false,
+        },
+      },
+    })
+    renderApp('/')
+
+    const stress = within(await screen.findByRole('region', { name: 'Stress tests' }))
+    await stress.findByText(/Financial crisis, 2008/)
+    await userEvent.type(screen.getByLabelText('Bucket'), 'energy')
+    await userEvent.click(stress.getByRole('button', { name: 'Try it' }))
+
+    // A key the map does not hold is not the same as a bucket of nothing.
+    expect(await stress.findByText(/That bucket is not in the exposure map/)).toBeInTheDocument()
+  })
+
+  it('shows a failed shock read as an error', async () => {
+    fakeApi({
+      ...report(),
+      'POST /portfolios/7/stress/shock': {
+        status: 400,
+        body: { error: 'invalid_shock', message: 'the shock is between -100 and 100 percent' },
+      },
+    })
+    renderApp('/')
+
+    const stress = within(await screen.findByRole('region', { name: 'Stress tests' }))
+    await stress.findByText(/Financial crisis, 2008/)
+    await userEvent.click(stress.getByRole('button', { name: 'Try it' }))
+
+    expect(await stress.findByText('the shock is between -100 and 100 percent')).toBeInTheDocument()
+  })
+
+  it('keeps the shock form from a viewer', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios': { body: [{ ...PORTFOLIO, role: 'viewer' }] },
+    })
+    renderApp('/')
+
+    const stress = within(await screen.findByRole('region', { name: 'Stress tests' }))
+    await stress.findByText(/Financial crisis, 2008/)
+    expect(stress.queryByRole('button', { name: 'Try it' })).toBeNull()
+    // The replays are still there for a viewer to read.
+    expect(stress.getByText(formatMoney('-700', 'EUR'))).toBeInTheDocument()
+  })
+
   it('warns when the cash behind the net worth is overdrawn', async () => {
     const positions = { ...POSITIONS, total: '-50', cash_value: '-650' }
     fakeApi({ ...report(), 'GET /portfolios/7/positions': { body: positions } })

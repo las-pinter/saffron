@@ -40,6 +40,21 @@ impl FxWindow {
         fx::convert_with(day, amount, currency, &self.base)
     }
 
+    /// A fetched history as base-currency closes, keeping only the ones with a
+    /// rate.
+    pub(crate) fn history_closes(&self, history: &saffron_market::History) -> Vec<Close> {
+        history
+            .closes
+            .iter()
+            .filter_map(|close| {
+                Some(Close {
+                    date: close.date,
+                    value: self.value(close.date, close.close, &history.currency)?,
+                })
+            })
+            .collect()
+    }
+
     /// `points` as base-currency closes, keeping only the ones with a rate.
     pub(crate) fn closes(&self, points: &[Price]) -> Vec<Close> {
         points

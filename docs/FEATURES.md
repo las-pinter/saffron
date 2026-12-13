@@ -22,6 +22,7 @@ bearer token alone.
 - [Fund breakdowns](#fund-breakdowns)
 - [Exposure map](#exposure-map)
 - [Risk figures](#risk-figures)
+- [Stress tests](#stress-tests)
 - [AI calls and track record](#ai-calls-and-track-record)
 - [AI outlooks](#ai-outlooks)
 - [Daily digest and ask box](#daily-digest-and-ask-box)
@@ -349,6 +350,46 @@ value, a colour word beside it, so the colour is never the only signal, and an
 info note with what the figure measures and the lines in force, saying whether
 they are this portfolio's own or the defaults. A figure with nothing to measure
 shows a dash and reads green.
+
+## Stress tests
+
+The overview answers what a past crisis and a custom shock would cost: the
+portfolio's value is held as it is today and each holding is repriced by how far
+it fell in that window. The replay is a price return, so dividends are not in
+it.
+
+```sh
+curl http://localhost:8640/api/portfolios/1/stress -b cookies.txt
+```
+
+Three windows are replayed: the 2008 financial crisis (the calendar year 2008),
+the 2020 Covid fall (19 February to 23 March), and the 2022 rate shock (the
+calendar year 2022). Each answer gives its days, the book's value, the change in
+the base currency, and that change as a percent of the value.
+
+A holding's return runs from the last close on or before the window's start to
+the last close on or before its end, converted to the base currency on each day,
+so the window's own FX move counts. The percent is of the book's value, or of
+the holdings' value when an overdrawn book's net value sits below it, so a loss
+never reads as a gain. A close older than about a year before the
+window is not the price it entered at, so a holding whose history does not reach
+the window replays on its stand-in index instead, and the answer names the index
+it used. A holding that neither its own history nor a stand-in can measure is
+named under `unmeasured` and counts as no change, so the loss reads as partial
+rather than invented. Cash does not move: a crisis does not reprice it.
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/stress/shock \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"kind": "currency", "key": "USD", "shock": "-15"}'
+```
+
+A custom shock changes one bucket of the exposure map — a region, a sector, or a
+currency — so only that share of the book moves. The answer gives the bucket's
+share of the value, the change, and the change as a percent; a bucket the
+portfolio does not hold moves nothing. The shock is between -100 and 100
+percent, and a body that names another kind, a non-decimal shock, or a field
+that is not one of the three is refused whole.
 
 ## AI calls and track record
 

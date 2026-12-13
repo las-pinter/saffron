@@ -16,6 +16,7 @@ import { usePortfolio } from '@/portfolio/context'
 import { FormulasSection } from '@/pages/formulas/FormulasSection'
 import { ExposureSection } from './ExposureSection'
 import { RiskSection } from './RiskSection'
+import { StressSection } from './StressSection'
 import { Holdings } from './Holdings'
 import { NetWorth } from './NetWorth'
 import { RangePicker } from '@/components/RangePicker'
@@ -212,6 +213,10 @@ function OverviewView({ portfolio }: ViewProps) {
             portfolioId={portfolio.id}
           />
           <RiskSection
+            key={`${portfolio.id.toString()}-${overview.version.toString()}`}
+            portfolioId={portfolio.id}
+          />
+          <StressSection
             key={`${portfolio.id.toString()}-${overview.version.toString()}`}
             portfolioId={portfolio.id}
           />

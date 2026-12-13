@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { EMPTY_EXPOSURE, NO_RISK, expectNoSeriousViolations, signedIn, stubApi } from './support'
+import {
+  EMPTY_EXPOSURE,
+  NO_RISK,
+  NO_STRESS,
+  expectNoSeriousViolations,
+  signedIn,
+  stubApi,
+} from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -158,6 +165,7 @@ test('creates a metric and a formula alert and sees both', async ({ page }) => {
     '/portfolios/9/positions': { body: POSITIONS },
     '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
     '/portfolios/9/risk': { body: NO_RISK },
+    '/portfolios/9/stress': { body: NO_STRESS },
     '/portfolios/9/accounts': { body: [ACCOUNT] },
     '/portfolios/9/holdings': { body: [STATE] },
     '/portfolios/9/transactions': { body: [BUY] },

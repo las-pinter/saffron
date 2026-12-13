@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { EMPTY_EXPOSURE, NO_RISK, expectNoSeriousViolations, signedIn, stubApi } from './support'
+import {
+  EMPTY_EXPOSURE,
+  NO_RISK,
+  NO_STRESS,
+  expectNoSeriousViolations,
+  signedIn,
+  stubApi,
+} from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -243,6 +250,7 @@ test('a buy is added from the holding page with the instrument filled in', async
     '/portfolios/9/positions': { body: POSITIONS },
     '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
     '/portfolios/9/risk': { body: NO_RISK },
+    '/portfolios/9/stress': { body: NO_STRESS },
     '/portfolios/9/alerts/rules': { body: [] },
     '/portfolios/9/alerts': { body: [] },
     '/portfolios/9/alerts/unread': { body: { count: 0 } },

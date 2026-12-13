@@ -229,6 +229,51 @@ export const NO_RISK = {
   figures: [],
 }
 
+/** The overview's stress tests: one replay of each kind. */
+export const STRESS = {
+  base_currency: 'EUR',
+  as_of: '2026-11-25',
+  replays: [
+    {
+      key: 'gfc_2008',
+      from: '2008-01-01',
+      to: '2008-12-31',
+      value: '2000',
+      change: '-700',
+      percent: '-35',
+      stand_ins: [],
+      unmeasured: [],
+    },
+    {
+      key: 'covid_2020',
+      from: '2020-02-19',
+      to: '2020-03-23',
+      value: '2000',
+      change: '-400',
+      percent: '-20',
+      stand_ins: [{ name: 'Nokia', symbol: '^GSPC' }],
+      unmeasured: [],
+    },
+    {
+      key: 'rates_2022',
+      from: '2022-01-01',
+      to: '2022-12-31',
+      value: '2000',
+      change: '-150',
+      percent: '-7.5',
+      stand_ins: [],
+      unmeasured: ['Deep Fund'],
+    },
+  ],
+}
+
+/** No stress replays, for specs that visit the overview but do not read them. */
+export const NO_STRESS = {
+  base_currency: 'EUR',
+  as_of: '2026-11-25',
+  replays: [],
+}
+
 /** Data odds with no measured history in any horizon, for pages that only show
  * the section. */
 export const NO_ODDS = {

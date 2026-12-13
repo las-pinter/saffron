@@ -4,6 +4,7 @@ import type { Performance, Positions } from '@/lib/performance'
 import type { Exposure } from '@/lib/exposure'
 import type { OddsView } from '@/lib/odds'
 import type { Risk } from '@/lib/risk'
+import type { Stress } from '@/lib/stress'
 import type { Outlook } from '@/lib/outlook'
 import { ACCOUNT, BUY, DIVIDEND, NOKIA, PORTFOLIO, STATE } from '@/test/bookFixtures'
 import type { Routes } from '@/test/fakeApi'
@@ -98,6 +99,45 @@ export const RISK: Risk = {
       amber: '10',
       red: '20',
       custom: true,
+    },
+  ],
+}
+
+/** The overview's stress tests: a replay on the book's own history, one on a
+ * stand-in, and one naming a holding nothing could measure. */
+export const STRESS: Stress = {
+  base_currency: 'EUR',
+  as_of: '2026-11-25',
+  replays: [
+    {
+      key: 'gfc_2008',
+      from: '2008-01-01',
+      to: '2008-12-31',
+      value: '2000',
+      change: '-700',
+      percent: '-35',
+      stand_ins: [],
+      unmeasured: [],
+    },
+    {
+      key: 'covid_2020',
+      from: '2020-02-19',
+      to: '2020-03-23',
+      value: '2000',
+      change: '-400',
+      percent: '-20',
+      stand_ins: [{ name: 'Nokia', symbol: '^GSPC' }],
+      unmeasured: [],
+    },
+    {
+      key: 'rates_2022',
+      from: '2022-01-01',
+      to: '2022-12-31',
+      value: '2000',
+      change: '-150',
+      percent: '-7.5',
+      stand_ins: [],
+      unmeasured: ['Deep Fund'],
     },
   ],
 }
@@ -316,6 +356,7 @@ export function report(): Routes {
     'GET /instruments/3/prices': { body: PRICES },
     'GET /portfolios/7/exposure': { body: EXPOSURE },
     'GET /portfolios/7/risk': { body: RISK },
+    'GET /portfolios/7/stress': { body: STRESS },
     'GET /portfolios/7/instruments/3/odds': { body: ODDS },
     'GET /portfolios/7/instruments/3/outlook': { body: OUTLOOK },
   }

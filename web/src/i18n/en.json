@@ -665,6 +665,32 @@
       "drawdown": "The largest fall from a peak in the last five years, deposits and withdrawals taken out."
     }
   },
+  "stress": {
+    "title": "Stress tests",
+    "description": "What three past crises would have cost, held with today's book, and what a shock to one bucket would do.",
+    "info": "The portfolio's value is taken as it is today and each holding is repriced by how far it fell in the window. A holding with no history that far back replays on its stand-in index, and one nothing can measure is named and counts as no change. Cash does not move.",
+    "scenario": {
+      "gfc_2008": "Financial crisis, 2008",
+      "covid_2020": "Covid fall, 2020",
+      "rates_2022": "Rate shock, 2022"
+    },
+    "standIns": "Based on an index, not the holding: {{funds}}.",
+    "unmeasured": "No history to measure: {{names}}.",
+    "shockTitle": "Try a shock",
+    "kind": "Shock by",
+    "kinds": {
+      "region": "Region",
+      "sector": "Sector",
+      "currency": "Currency"
+    },
+    "bucket": "Bucket",
+    "bucketHint": "A key the exposure map names, such as north_america, technology, or USD.",
+    "change": "Change, %",
+    "ask": "Try it",
+    "asking": "Trying…",
+    "answer": "{{key}} at {{shock}}: {{exposed}} ({{share}} of the portfolio) would move {{change}} ({{percent}}).",
+    "unknownBucket": "That bucket is not in the exposure map. Check the key against the Exposure card."
+  },
   "alerts": {
     "title": "Alerts",
     "bell": "Alerts, {{count}} unread",

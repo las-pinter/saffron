@@ -2,8 +2,6 @@
 //! its stored closes, with the stand-in index filling a horizon its own history
 //! cannot reach.
 
-use std::sync::Arc;
-
 use axum::{Json, extract::State};
 use jiff::{Span, civil::Date};
 use saffron_core::{
@@ -15,7 +13,6 @@ use saffron_db::{
     portfolios::Portfolio,
     prices::{self, Price},
 };
-use saffron_market::{History, MarketError};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -153,16 +150,10 @@ pub(crate) async fn figures(
     let mut stand_in_odds = None;
     if own_odds.iter().any(|horizon| !horizon.has_history())
         && let Some(stand_in) = &stand_in
+        && let Some(history) = crate::stand_in::history(state, &stand_in.symbol, from, today).await
     {
-        match stand_in_history(state, &stand_in.symbol, from, today).await {
-            Ok(history) => {
-                let closes = fetched(&window, &history);
-                stand_in_odds = Some(odds::horizons(&closes, benchmark_closes.as_deref()));
-            }
-            Err(error) => {
-                tracing::warn!(%error, symbol = %stand_in.symbol, "stand-in history failed");
-            }
-        }
+        let closes = window.history_closes(&history);
+        stand_in_odds = Some(odds::horizons(&closes, benchmark_closes.as_deref()));
     }
 
     let mut used = None;
@@ -203,39 +194,6 @@ pub(crate) fn today(state: &AppState) -> Date {
         .date()
 }
 
-/// The stand-in's history for the local day, fetched once and reused by later
-/// views, so a page reload does not ask the provider again.
-async fn stand_in_history(
-    state: &AppState,
-    symbol: &str,
-    from: Date,
-    today: Date,
-) -> Result<Arc<History>, MarketError> {
-    if let Some(history) = cached_history(state, symbol, today) {
-        return Ok(history);
-    }
-    let history = Arc::new(state.market.yahoo.history(symbol, from, today).await?);
-    let mut cache = state
-        .stand_in_history
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    cache.retain(|_, (fetched, _)| *fetched == today);
-    cache.insert(symbol.to_owned(), (today, Arc::clone(&history)));
-    Ok(history)
-}
-
-/// The day's cached stand-in history, when one was fetched today.
-fn cached_history(state: &AppState, symbol: &str, today: Date) -> Option<Arc<History>> {
-    let cache = state
-        .stand_in_history
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    cache
-        .get(symbol)
-        .filter(|(fetched, _)| *fetched == today)
-        .map(|(_, history)| Arc::clone(history))
-}
-
 /// The portfolio's benchmark id, name, latest close, and converted closes,
 /// when one is priced.
 async fn benchmark_series(
@@ -273,19 +231,4 @@ fn horizon_view(figures: &Odds, source: OddsSource, stand_in: Option<&StandInVie
             .then(|| stand_in.cloned())
             .flatten(),
     }
-}
-
-/// A fetched history converted to the base currency, including the one
-/// currency the provider reported for the whole series.
-fn fetched(window: &FxWindow, history: &History) -> Vec<Close> {
-    history
-        .closes
-        .iter()
-        .filter_map(|close| {
-            Some(Close {
-                date: close.date,
-                value: window.value(close.date, close.close, &history.currency)?,
-            })
-        })
-        .collect()
 }
