@@ -273,3 +273,104 @@ async fn a_second_accounts_match_is_not_lost() {
         "{alerts:?}"
     );
 }
+
+#[tokio::test]
+async fn the_three_sell_rule_templates_fire_on_their_matches() {
+    let f = fixture().await;
+    // The shape each template needs: `one` is 40% below its peak, the larger
+    // holding is most of the portfolio, and `one`'s reason is marked broken.
+    add_prices(&f.app, f.one, "EUR", &[("2026-11-01", "12")]).await;
+    // A weight reads only when every holding has a price; the third one is
+    // priced here so the cap has a total to measure against.
+    add_prices(&f.app, f.unpriced, "EUR", &[("2025-12-01", "10")]).await;
+    let reply = f
+        .app
+        .call(
+            axum::http::Method::PUT,
+            &format!(
+                "/api/portfolios/{}/instruments/{}/reason",
+                f.portfolio, f.one
+            ),
+        )
+        .cookie(&f.admin)
+        .json(json!({ "reason": "A long-term core holding.", "broken": true }))
+        .send()
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+
+    for (name, expression) in [
+        ("Fall from peak", "holding.fall_from_peak_percent >= 20"),
+        ("Weight cap", "holding.weight_percent > 10"),
+        ("Broken reason", "holding.reason_broken"),
+    ] {
+        formula(
+            &f,
+            json!({
+                "name": name,
+                "scope": "holding",
+                "expression": expression,
+                "alert": { "enabled": true },
+            }),
+        )
+        .await;
+    }
+
+    let alerts = run(&f).await;
+    let fired: Vec<(String, i64)> = alerts
+        .iter()
+        .map(|alert| {
+            (
+                alert["detail"].as_str().expect("detail").to_owned(),
+                alert["instrument_id"].as_i64().expect("instrument"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        fired.len(),
+        3,
+        "each template fires once and a holding with no fall does not: {alerts:?}"
+    );
+    assert!(
+        fired.contains(&("Fall from peak".to_owned(), f.one)),
+        "a 40% fall from the peak fires: {fired:?}"
+    );
+    assert!(
+        fired.contains(&("Weight cap".to_owned(), f.ten)),
+        "the 90% holding trips a 10% cap: {fired:?}"
+    );
+    assert!(
+        fired.contains(&("Broken reason".to_owned(), f.one)),
+        "a broken reason fires: {fired:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_fall_reads_the_last_five_years_only() {
+    let f = fixture().await;
+    // A close before the five-year window must not lift the peak: the recent
+    // closes decide the fall.
+    add_prices(&f.app, f.one, "EUR", &[("2019-06-03", "100")]).await;
+
+    for (expression, expected) in [
+        ("holding.fall_from_peak_percent < 50", "true"),
+        ("holding.fall_from_peak_percent > 50", "false"),
+    ] {
+        let reply = f
+            .app
+            .post(&format!("/api/portfolios/{}/formulas/preview", f.portfolio))
+            .cookie(&f.admin)
+            .json(json!({
+                "scope": "holding",
+                "expression": expression,
+                "instrument_id": f.one,
+            }))
+            .send()
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        assert_eq!(
+            reply.json()["values"][0]["text"],
+            json!(expected),
+            "{expression}"
+        );
+    }
+}

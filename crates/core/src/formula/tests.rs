@@ -377,6 +377,16 @@ fn every_documented_holding_field_parses() {
         ),
         ("holding.asset_class", Field::HoldingAssetClass, Type::Text),
         ("holding.region", Field::HoldingRegion, Type::Text),
+        (
+            "holding.fall_from_peak_percent",
+            Field::HoldingFallFromPeakPercent,
+            Type::Number,
+        ),
+        (
+            "holding.reason_broken",
+            Field::HoldingReasonBroken,
+            Type::Boolean,
+        ),
     ] {
         let formula = parse(Scope::Holding, name);
         assert!(

@@ -34,6 +34,8 @@ pub enum Field {
     HoldingInstrumentKind,
     HoldingAssetClass,
     HoldingRegion,
+    HoldingFallFromPeakPercent,
+    HoldingReasonBroken,
 }
 
 const PORTFOLIO_FIELDS: &[(&str, Field)] = &[
@@ -91,6 +93,11 @@ const HOLDING_FIELDS: &[(&str, Field)] = &[
     ("holding.instrument_kind", Field::HoldingInstrumentKind),
     ("holding.asset_class", Field::HoldingAssetClass),
     ("holding.region", Field::HoldingRegion),
+    (
+        "holding.fall_from_peak_percent",
+        Field::HoldingFallFromPeakPercent,
+    ),
+    ("holding.reason_broken", Field::HoldingReasonBroken),
 ];
 
 /// What a field name resolved to.
@@ -139,6 +146,7 @@ impl Field {
             | Self::HoldingInstrumentKind
             | Self::HoldingAssetClass
             | Self::HoldingRegion => Type::Text,
+            Self::HoldingReasonBroken => Type::Boolean,
             Self::PortfolioTotalValue
             | Self::PortfolioCashValue
             | Self::PortfolioInvestedValue
@@ -159,7 +167,8 @@ impl Field {
             | Self::HoldingAverageCostAccount
             | Self::HoldingUnrealisedAccount
             | Self::HoldingAverageCostInstrument
-            | Self::HoldingLatestPrice => Type::Number,
+            | Self::HoldingLatestPrice
+            | Self::HoldingFallFromPeakPercent => Type::Number,
         }
     }
 }
@@ -336,5 +345,19 @@ mod tests {
                 function.name()
             );
         }
+    }
+
+    #[test]
+    fn the_sell_rule_fields_carry_their_types() {
+        assert_eq!(
+            Field::lookup(Scope::Holding, "holding.fall_from_peak_percent"),
+            FieldLookup::Found(Field::HoldingFallFromPeakPercent)
+        );
+        assert_eq!(Field::HoldingFallFromPeakPercent.ty(), Type::Number);
+        assert_eq!(
+            Field::lookup(Scope::Holding, "holding.reason_broken"),
+            FieldLookup::Found(Field::HoldingReasonBroken)
+        );
+        assert_eq!(Field::HoldingReasonBroken.ty(), Type::Boolean);
     }
 }

@@ -1,6 +1,8 @@
 //! A portfolio's written reasons for holding its instruments, with the day a
 //! reason was marked broken.
 
+use std::collections::HashMap;
+
 use jiff::Timestamp;
 use jiff::civil::Date;
 use sqlx::SqlitePool;
@@ -16,6 +18,22 @@ pub struct Reason {
     pub broken_at: Option<Date>,
     /// When the row last changed.
     pub updated_at: Timestamp,
+}
+
+/// Every reason `portfolio` holds, by instrument.
+pub async fn all(pool: &SqlitePool, portfolio: i64) -> Result<HashMap<i64, Reason>, sqlx::Error> {
+    let rows: Vec<(i64, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT instrument_id, reason, broken_at, updated_at FROM holding_reasons \
+         WHERE portfolio_id = ?",
+    )
+    .bind(portfolio)
+    .fetch_all(pool)
+    .await?;
+    rows.into_iter()
+        .map(|(instrument, reason, broken_at, updated_at)| {
+            read((reason, broken_at, updated_at)).map(|row| (instrument, row))
+        })
+        .collect()
 }
 
 /// `portfolio`'s reason for `instrument`, when one was written.

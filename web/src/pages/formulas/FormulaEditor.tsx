@@ -15,6 +15,7 @@ import {
   type FormulaValue,
 } from '@/lib/formulas'
 import { FormulaHelp } from './FormulaHelp'
+import { SELL_RULE_TEMPLATES, type SellRuleTemplate } from './templates'
 
 interface FormulaEditorProps {
   portfolio: Portfolio
@@ -69,6 +70,16 @@ export function FormulaEditor({
   function changeAsk(next: string) {
     setAsk(next)
     setSuggestion(null)
+  }
+
+  /** Fills the form from a ready-made sell rule; the save is an ordinary one. */
+  function applyTemplate(template: SellRuleTemplate) {
+    setName(t(`formulas.templates.${template.key}.name`))
+    setDescription(t(`formulas.templates.${template.key}.description`))
+    setFormat('number')
+    setMetric(false)
+    setAlertOn(true)
+    changeExpression(template.expression)
   }
 
   async function check() {
@@ -155,6 +166,27 @@ export function FormulaEditor({
       className="space-y-4 rounded-xl border border-sf-border bg-sf-surface-sunken p-4"
     >
       {error === null ? null : <ErrorText>{error}</ErrorText>}
+      {formula === null && scope === 'holding' ? (
+        <div
+          role="group"
+          aria-label={t('formulas.templateTitle')}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <p className="text-sm font-medium text-sf-text-secondary">
+            {t('formulas.templateTitle')}
+          </p>
+          {SELL_RULE_TEMPLATES.map((template) => (
+            <Button
+              key={template.key}
+              type="button"
+              variant="outline"
+              onClick={() => applyTemplate(template)}
+            >
+              {t(`formulas.templates.${template.key}.name`)}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           label={t('formulas.name')}

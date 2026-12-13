@@ -19,6 +19,9 @@ use crate::{
     state::AppState,
 };
 
+mod marks;
+pub use marks::{Classification, Marks};
+
 /// The performance window formula fields use: the same one year the drawdown
 /// alert reads, so a metric and an alert agree.
 pub const PERFORMANCE_DAYS: i64 = crate::alerts::evaluate::DRAWDOWN_DAYS;
@@ -199,6 +202,10 @@ pub struct HoldingValues {
     instrument_kind: String,
     asset_class: String,
     region: String,
+    fall_from_peak_percent: Option<Decimal>,
+    /// `None` when the marks were not read, so a missing read never reads as
+    /// "not broken".
+    reason_broken: Option<bool>,
 }
 
 impl HoldingValues {
@@ -211,9 +218,8 @@ impl HoldingValues {
     pub fn new(
         positions: &PositionsView,
         position: &PositionView,
-        instrument_kind: &str,
-        asset_class: &str,
-        region: &str,
+        class: Classification<'_>,
+        marks: Option<&Marks>,
     ) -> Self {
         let complete =
             positions.unpriced_instruments.is_empty() && positions.unpriced_currencies.is_empty();
@@ -243,9 +249,11 @@ impl HoldingValues {
                 .and_then(|price| number(&price.close)),
             account_currency: position.account_currency.clone(),
             instrument_currency: position.instrument_currency.clone(),
-            instrument_kind: instrument_kind.to_owned(),
-            asset_class: asset_class.to_owned(),
-            region: region.to_owned(),
+            instrument_kind: class.kind.to_owned(),
+            asset_class: class.asset_class.to_owned(),
+            region: class.region.to_owned(),
+            fall_from_peak_percent: marks.and_then(|marks| marks.fall(position.instrument_id)),
+            reason_broken: marks.map(|marks| marks.broken(position.instrument_id)),
         }
     }
 
@@ -256,10 +264,9 @@ impl HoldingValues {
         holding: &crate::book::holdings::HoldingView,
         account_currency: &str,
         instrument_currency: &str,
-        instrument_kind: &str,
-        asset_class: &str,
-        region: &str,
+        class: Classification<'_>,
         latest_price: Option<Decimal>,
+        marks: Option<&Marks>,
     ) -> Self {
         Self {
             value_base: None,
@@ -275,9 +282,11 @@ impl HoldingValues {
             latest_price,
             account_currency: account_currency.to_owned(),
             instrument_currency: instrument_currency.to_owned(),
-            instrument_kind: instrument_kind.to_owned(),
-            asset_class: asset_class.to_owned(),
-            region: region.to_owned(),
+            instrument_kind: class.kind.to_owned(),
+            asset_class: class.asset_class.to_owned(),
+            region: class.region.to_owned(),
+            fall_from_peak_percent: marks.and_then(|marks| marks.fall(holding.instrument_id)),
+            reason_broken: marks.map(|marks| marks.broken(holding.instrument_id)),
         }
     }
 }
@@ -307,6 +316,8 @@ impl Context for HoldingValues {
             }
             Field::HoldingAssetClass => return Some(Value::Text(self.asset_class.clone())),
             Field::HoldingRegion => return Some(Value::Text(self.region.clone())),
+            Field::HoldingReasonBroken => return Some(Value::Boolean(self.reason_broken?)),
+            Field::HoldingFallFromPeakPercent => self.fall_from_peak_percent?,
             _ => return None,
         };
         Some(Value::Number(number))
@@ -340,7 +351,14 @@ pub struct Contexts {
 }
 
 /// Builds the portfolio and holding contexts for `portfolio`.
-pub async fn contexts(state: &AppState, portfolio: &Portfolio) -> ApiResult<Contexts> {
+///
+/// `read_marks` reads the five-year closes and the holding reasons, which only
+/// a holding formula can read; a portfolio-only read skips both queries.
+pub async fn contexts(
+    state: &AppState,
+    portfolio: &Portfolio,
+    read_marks: bool,
+) -> ApiResult<Contexts> {
     let today = state
         .clock
         .now()
@@ -370,9 +388,20 @@ pub async fn contexts(state: &AppState, portfolio: &Portfolio) -> ApiResult<Cont
         .map(|summary| (summary.id, summary))
         .collect();
     let latest_prices = rate_only_prices(state, &positions, &book).await?;
+    let held = held_ids(&book);
+    let marks = if read_marks {
+        Some(marks::read(state, portfolio.id, &held, today).await?)
+    } else {
+        None
+    };
     Ok(Contexts {
-        portfolio: PortfolioValues::new(&positions, &performance, cash_value, held_count(&book)),
-        holdings: holding_rows(&positions, &book, &by_id, &latest_prices),
+        portfolio: PortfolioValues::new(
+            &positions,
+            &performance,
+            cash_value,
+            Decimal::from(u64::try_from(held.len()).unwrap_or(u64::MAX)),
+        ),
+        holdings: holding_rows(&positions, &book, &by_id, &latest_prices, marks.as_ref()),
     })
 }
 
@@ -381,6 +410,7 @@ fn holding_rows(
     book: &[crate::book::holdings::AccountHoldings],
     by_id: &BTreeMap<i64, &instruments::Summary>,
     latest_prices: &BTreeMap<i64, Decimal>,
+    marks: Option<&Marks>,
 ) -> Vec<HoldingContext> {
     let mut rows = Vec::new();
     let mut seen = BTreeSet::new();
@@ -393,6 +423,7 @@ fn holding_rows(
                 positions,
                 position,
                 by_id.get(&position.instrument_id).copied(),
+                marks,
             ),
         });
     }
@@ -414,10 +445,13 @@ fn holding_rows(
                     holding,
                     &account.currency,
                     &summary.currency,
-                    summary.kind.as_str(),
-                    &info.asset_class,
-                    &info.region,
+                    Classification {
+                        kind: summary.kind.as_str(),
+                        asset_class: &info.asset_class,
+                        region: &info.region,
+                    },
                     latest_prices.get(&holding.instrument_id).copied(),
+                    marks,
                 ),
             });
         }
@@ -429,17 +463,30 @@ fn holding_of(
     positions: &PositionsView,
     position: &PositionView,
     summary: Option<&instruments::Summary>,
+    marks: Option<&Marks>,
 ) -> HoldingValues {
     let Some(summary) = summary else {
-        return HoldingValues::new(positions, position, "other", "other", "other");
+        return HoldingValues::new(
+            positions,
+            position,
+            Classification {
+                kind: "other",
+                asset_class: "other",
+                region: "other",
+            },
+            marks,
+        );
     };
     let info = performance::classification(summary);
     HoldingValues::new(
         positions,
         position,
-        summary.kind.as_str(),
-        &info.asset_class,
-        &info.region,
+        Classification {
+            kind: summary.kind.as_str(),
+            asset_class: &info.asset_class,
+            region: &info.region,
+        },
+        marks,
     )
 }
 
@@ -481,14 +528,12 @@ async fn rate_only_prices(
 }
 
 /// The distinct instruments the book holds, whatever their price.
-fn held_count(book: &[crate::book::holdings::AccountHoldings]) -> Decimal {
-    let ids: BTreeSet<i64> = book
-        .iter()
+fn held_ids(book: &[crate::book::holdings::AccountHoldings]) -> BTreeSet<i64> {
+    book.iter()
         .flat_map(|account| &account.holdings)
         .filter(|holding| crate::book::holdings::is_held(&holding.quantity))
         .map(|holding| holding.instrument_id)
-        .collect();
-    Decimal::from(u64::try_from(ids.len()).unwrap_or(u64::MAX))
+        .collect()
 }
 
 fn number(text: &str) -> Option<Decimal> {

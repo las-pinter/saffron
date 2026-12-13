@@ -344,7 +344,8 @@ pub async fn preview(
     JsonBody(request): JsonBody<PreviewRequest>,
 ) -> ApiResult<Json<PreviewView>> {
     let expression = check_expression(request.scope.engine(), &request.expression)?;
-    let contexts = contexts(&state, &access.0.portfolio).await?;
+    let holding = request.scope.engine() == Scope::Holding;
+    let contexts = contexts(&state, &access.0.portfolio, holding).await?;
     let values = match request.scope.engine() {
         Scope::Portfolio => vec![FormulaValueView::of_result(
             None,
@@ -374,7 +375,10 @@ async fn views(
     if stored.is_empty() {
         return Ok(Vec::new());
     }
-    let contexts = contexts(state, portfolio).await?;
+    let holding = stored
+        .iter()
+        .any(|formula| Scope::parse(&formula.scope) == Some(Scope::Holding));
+    let contexts = contexts(state, portfolio, holding).await?;
     let mut by_formula: BTreeMap<i64, &Rule> = BTreeMap::new();
     for rule in rules {
         if let Some(formula_id) = rule.formula_id {
@@ -398,7 +402,8 @@ async fn one_view(
     rule: Option<Rule>,
     instrument_id: Option<i64>,
 ) -> ApiResult<FormulaView> {
-    let contexts = contexts(state, portfolio).await?;
+    let holding = Scope::parse(&stored.scope) == Some(Scope::Holding);
+    let contexts = contexts(state, portfolio, holding).await?;
     let values = values_of(&stored, &contexts, instrument_id);
     FormulaView::new(stored, rule.as_ref(), values)
 }

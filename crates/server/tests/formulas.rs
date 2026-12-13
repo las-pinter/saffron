@@ -123,7 +123,7 @@ async fn the_portfolio_context_matches_the_views() {
     );
     let performance = performance.json();
 
-    let contexts = contexts(&fixture.app.state, &stored(&fixture).await)
+    let contexts = contexts(&fixture.app.state, &stored(&fixture).await, true)
         .await
         .expect("contexts");
     let context = &contexts.portfolio;
@@ -294,7 +294,7 @@ async fn an_unpriced_holding_is_unavailable_and_still_listed() {
     )
     .await;
 
-    let contexts = contexts(&fixture.app.state, &stored(&fixture).await)
+    let contexts = contexts(&fixture.app.state, &stored(&fixture).await, true)
         .await
         .expect("contexts");
 
@@ -354,7 +354,7 @@ async fn a_future_dated_buy_is_not_a_holding() {
     )
     .await;
 
-    let contexts = contexts(&fixture.app.state, &stored(&fixture).await)
+    let contexts = contexts(&fixture.app.state, &stored(&fixture).await, true)
         .await
         .expect("contexts");
 
@@ -425,6 +425,7 @@ async fn a_missing_rate_hides_the_total_but_not_the_cash() {
             .await
             .expect("query")
             .expect("the portfolio is stored"),
+        false,
     )
     .await
     .expect("contexts");

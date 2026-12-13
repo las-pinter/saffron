@@ -1052,6 +1052,21 @@
     "badgeMetric": "Metric",
     "badgeAlert": "Alert",
     "badgeAlertOff": "Alert off",
+    "templateTitle": "Start from a template",
+    "templates": {
+      "fallFromPeak": {
+        "name": "Fall from peak",
+        "description": "Warns when the price is 20% or more below its highest close in five years."
+      },
+      "weightCap": {
+        "name": "Weight cap",
+        "description": "Warns when this holding is more than 10% of the portfolio."
+      },
+      "brokenReason": {
+        "name": "Broken reason",
+        "description": "Warns when the reason for holding this is marked broken."
+      }
+    },
     "nothingEnabled": "Show the formula as a metric or switch its alert on.",
     "helpTitle": "Fields and functions",
     "helpFields": "Fields",

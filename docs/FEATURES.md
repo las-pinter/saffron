@@ -101,6 +101,16 @@ every member reads. The editor offers a server-checked preview, the scope's
 field and function reference, and an AI request that fills the expression but
 never saves on its own.
 
+A new holding formula can start from one of three ready-made sell rules: a
+fall from the peak (20% or more below the highest close in five years), a
+weight cap (more than 10% of the portfolio), and a broken reason. A template
+only fills the form with its name, its description, its format, its line, and
+its alert; saving stores an ordinary formula the owner can change or switch
+off. Saffron warns and never sells. The fall rule skips a holding with no
+stored peak, and the weight cap skips every holding while the portfolio has an
+unpriced one, because the share cannot be measured; the broken-reason rule
+reads no price and fires either way.
+
 The full reference — the language, every field and function, the 2,000
 character and 50 formula limits, the one-year performance window, and the API
 recipes — is in [`FORMULAS.md`](FORMULAS.md).

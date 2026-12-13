@@ -130,6 +130,70 @@ describe('FormulasSection', () => {
     expect(screen.getByText('Alert')).toBeInTheDocument()
   })
 
+  it('fills a new holding formula from a sell-rule template', async () => {
+    let formulas: Formula[] = []
+    const calls = drawHolding(PORTFOLIO, {
+      [`GET ${PATH}`]: () => ({ body: formulas }),
+      [`POST ${PATH}`]: (call) => {
+        const body = call.body as Record<string, unknown>
+        formulas = [
+          {
+            ...FORMULA,
+            scope: 'holding',
+            name: body.name as string,
+            expression: body.expression as string,
+            show_as_metric: body.show_as_metric as boolean,
+            alert: { rule_id: 9, enabled: true, push: true },
+          },
+        ]
+        return { status: 201, body: formulas[0] }
+      },
+    })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add formula' }))
+    const form = screen.getByRole('form', { name: 'New formula' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Fall from peak' }))
+
+    expect(within(form).getByLabelText('Name')).toHaveValue('Fall from peak')
+    expect(within(form).getByLabelText('Expression')).toHaveValue(
+      'holding.fall_from_peak_percent >= 20',
+    )
+    expect(within(form).getByLabelText('Show as a metric')).not.toBeChecked()
+    expect(within(form).getByLabelText('Alert when true')).toBeChecked()
+
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Fall from peak')).toBeInTheDocument()
+    const posted = calls.find((call) => call.method === 'POST')
+    expect(posted?.body).toEqual({
+      name: 'Fall from peak',
+      expression: 'holding.fall_from_peak_percent >= 20',
+      description: 'Warns when the price is 20% or more below its highest close in five years.',
+      format: 'number',
+      show_as_metric: false,
+      scope: 'holding',
+      alert: { enabled: true, push: true },
+    })
+  })
+
+  it('offers a template for each of the three sell rules', async () => {
+    drawHolding(PORTFOLIO, {})
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add formula' }))
+    const form = screen.getByRole('form', { name: 'New formula' })
+    const group = within(form).getByRole('group', { name: 'Start from a template' })
+
+    const expressions = [
+      ['Fall from peak', 'holding.fall_from_peak_percent >= 20'],
+      ['Weight cap', 'holding.weight_percent > 10'],
+      ['Broken reason', 'holding.reason_broken'],
+    ] as const
+    for (const [name, expression] of expressions) {
+      await userEvent.click(within(group).getByRole('button', { name }))
+      expect(within(form).getByLabelText('Expression')).toHaveValue(expression)
+    }
+  })
+
   it('previews an expression and shows its error', async () => {
     let attempts = 0
     const calls = draw(PORTFOLIO, {

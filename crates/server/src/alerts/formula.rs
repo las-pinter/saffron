@@ -30,12 +30,15 @@ pub(super) struct FormulaPass {
 impl FormulaPass {
     /// Reads the formula rows and the context every formula rule shares.
     pub(super) async fn build(state: &AppState, portfolio: &Portfolio) -> ApiResult<Self> {
-        let contexts = contexts(state, portfolio).await?;
-        let formulas = formulas::list(&state.pool, portfolio.id)
+        let formulas: BTreeMap<i64, StoredFormula> = formulas::list(&state.pool, portfolio.id)
             .await?
             .into_iter()
             .map(|formula| (formula.id, formula))
             .collect();
+        let holding = formulas
+            .values()
+            .any(|formula| Scope::parse(&formula.scope) == Some(Scope::Holding));
+        let contexts = contexts(state, portfolio, holding).await?;
         Ok(Self { contexts, formulas })
     }
 
