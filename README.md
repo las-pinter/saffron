@@ -39,7 +39,8 @@ providers are configuration.
 - **Performance you can check.** Time-weighted return, XIRR, a benchmark
   comparison, and allocation drift against your targets.
 - **An inbox that matters.** Alerts for prices, daily moves, drawdown, drift,
-  concentration, stale prices, and news impact, in the app and on your phone
+  concentration, stale prices, news impact, and the two market signals (a
+  benchmark fall and a volatility-index high), in the app and on your phone
   through ntfy.
 - **Formulas you write.** Safe expressions for custom metrics on the overview
   or a holding, and for alert conditions that inherit the same inbox, push, and

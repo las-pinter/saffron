@@ -158,11 +158,13 @@ async fn an_editor_creates_reads_changes_and_deletes_a_formula() {
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
     let listed = f.app.get(&base(&f)).cookie(&f.admin).send().await;
     assert_eq!(listed.json(), json!([]));
-    let rules: i64 = sqlx::query_scalar("SELECT count(*) FROM alert_rules WHERE portfolio_id = ?")
-        .bind(f.portfolio.as_i64().expect("portfolio id"))
-        .fetch_one(&f.app.state.pool)
-        .await
-        .expect("rules");
+    let rules: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM alert_rules WHERE portfolio_id = ? AND kind = 'formula'",
+    )
+    .bind(f.portfolio.as_i64().expect("portfolio id"))
+    .fetch_one(&f.app.state.pool)
+    .await
+    .expect("rules");
     assert_eq!(rules, 0, "the rule goes with its formula");
 }
 
@@ -466,7 +468,14 @@ async fn the_typed_rule_routes_do_not_manage_a_formula_rule() {
     let rule = created.json()["alert"]["rule_id"].clone();
     let path = format!("/api/portfolios/{}/alerts/rules", f.portfolio);
     let listed = f.app.get(&path).cookie(&f.admin).send().await;
-    assert_eq!(listed.json(), json!([]), "the typed list hides it");
+    let typed = listed
+        .json()
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter(|rule| rule["kind"] == json!("formula"))
+        .count();
+    assert_eq!(typed, 0, "the typed list hides it");
     let changed = f
         .app
         .call(Method::PATCH, &format!("{path}/{rule}"))

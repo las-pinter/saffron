@@ -214,6 +214,18 @@ pub async fn create(
     portfolio: NewPortfolio<'_>,
     now: Timestamp,
 ) -> Result<i64, sqlx::Error> {
+    insert(pool, portfolio, &time::to_text(now)).await
+}
+
+/// The portfolio row every creation path writes, over a pool or a transaction.
+async fn insert<'e, E>(
+    executor: E,
+    portfolio: NewPortfolio<'_>,
+    at: &str,
+) -> Result<i64, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
     sqlx::query_scalar(
         "INSERT INTO portfolios (owner_id, name, base_currency, created_at)
          VALUES (?, ?, ?, ?) RETURNING id",
@@ -221,9 +233,38 @@ pub async fn create(
     .bind(portfolio.owner_id)
     .bind(portfolio.name)
     .bind(portfolio.base_currency)
-    .bind(time::to_text(now))
-    .fetch_one(pool)
+    .bind(at)
+    .fetch_one(executor)
     .await
+}
+
+/// Creates a portfolio and its starting alert rules in one transaction, so a
+/// failure stores neither.
+pub async fn create_with_rules(
+    pool: &SqlitePool,
+    portfolio: NewPortfolio<'_>,
+    rules: &[(&str, Option<&str>)],
+    now: Timestamp,
+) -> Result<i64, sqlx::Error> {
+    let at = time::to_text(now);
+    let mut tx = pool.begin().await?;
+    let id = insert(&mut *tx, portfolio, &at).await?;
+    for (kind, threshold) in rules {
+        sqlx::query(
+            "INSERT INTO alert_rules
+                (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+             VALUES (?, ?, ?, 1, 1, ?, ?)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(threshold)
+        .bind(&at)
+        .bind(&at)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(id)
 }
 
 /// Portfolio `id`, without any user's role on it; `None` when it does not exist.

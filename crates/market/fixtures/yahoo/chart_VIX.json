@@ -1,0 +1,43 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "^VIX",
+          "exchangeName": "CBOE",
+          "fullExchangeName": "CBOE Indices",
+          "instrumentType": "INDEX",
+          "regularMarketTime": 1795521600,
+          "timezone": "EST",
+          "exchangeTimezoneName": "America/New_York",
+          "regularMarketPrice": 35.0,
+          "longName": "CBOE Volatility Index",
+          "shortName": "VIX",
+          "chartPreviousClose": 31.5,
+          "priceHint": 2,
+          "dataGranularity": "1d",
+          "range": "2d"
+        },
+        "timestamp": [1795435200, 1795521600],
+        "indicators": {
+          "quote": [
+            {
+              "open": [31.9, 32.4],
+              "close": [31.5, 35.0],
+              "high": [32.8, 35.9],
+              "low": [31.2, 32.1],
+              "volume": [0, 0]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [31.5, 35.0]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

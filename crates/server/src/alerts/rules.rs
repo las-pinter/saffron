@@ -36,6 +36,11 @@ pub enum RuleKind {
     StalePrice,
     /// A news item's impact on the position reaches the threshold.
     NewsImpact,
+    /// The portfolio's benchmark fell at least the threshold percent over five
+    /// trading days.
+    MarketFall,
+    /// The volatility index closed above the threshold.
+    MarketVix,
     /// A stored formula evaluates to true; such a rule belongs to its formula.
     Formula,
 }
@@ -53,6 +58,8 @@ impl RuleKind {
             Self::Concentration => "concentration",
             Self::StalePrice => "stale_price",
             Self::NewsImpact => "news_impact",
+            Self::MarketFall => "market_fall",
+            Self::MarketVix => "market_vix",
             Self::Formula => "formula",
         }
     }
@@ -67,6 +74,8 @@ impl RuleKind {
             "concentration" => Some(Self::Concentration),
             "stale_price" => Some(Self::StalePrice),
             "news_impact" => Some(Self::NewsImpact),
+            "market_fall" => Some(Self::MarketFall),
+            "market_vix" => Some(Self::MarketVix),
             "formula" => Some(Self::Formula),
             _ => None,
         }
@@ -82,6 +91,12 @@ impl RuleKind {
     #[must_use]
     pub const fn has_threshold(self) -> bool {
         !matches!(self, Self::StalePrice | Self::Formula)
+    }
+
+    /// Whether the rule watches a market signal, one of each per portfolio.
+    #[must_use]
+    pub const fn is_market(self) -> bool {
+        matches!(self, Self::MarketFall | Self::MarketVix)
     }
 }
 
@@ -175,6 +190,19 @@ fn rule_exists() -> ApiError {
     )
 }
 
+/// The refusal of a second market-signal rule of the same kind.
+fn market_rule_exists(kind: RuleKind) -> ApiError {
+    let signal = match kind {
+        RuleKind::MarketFall => "market fall",
+        RuleKind::MarketVix => "volatility index",
+        _ => "market",
+    };
+    ApiError::conflict(
+        "rule_exists",
+        format!("this portfolio already watches the {signal} signal; edit it instead"),
+    )
+}
+
 /// The refusal to manage a formula's rule through the typed rule routes.
 fn formula_rule_managed() -> ApiError {
     ApiError::bad_request(
@@ -192,6 +220,11 @@ pub async fn create_rule(
 ) -> ApiResult<(StatusCode, Json<RuleView>)> {
     if request.kind == RuleKind::Formula {
         return Err(formula_rule_managed());
+    }
+    if request.kind.is_market()
+        && alerts::has_kind(&state.pool, access.0.portfolio.id, request.kind.as_str()).await?
+    {
+        return Err(market_rule_exists(request.kind));
     }
     let threshold = check_threshold(request.kind, request.threshold.as_deref())?;
     match (request.kind.names_instrument(), request.instrument_id) {
@@ -231,10 +264,15 @@ pub async fn create_rule(
     )
     .await
     .map_err(|error| {
-        if saffron_db::is_unique_violation(&error) {
-            rule_exists()
+        if !saffron_db::is_unique_violation(&error) {
+            return ApiError::from(error);
+        }
+        // A race past the check above meets the partial index; the message
+        // names the signal it was about.
+        if request.kind.is_market() {
+            market_rule_exists(request.kind)
         } else {
-            ApiError::from(error)
+            rule_exists()
         }
     })?;
     let detail = serde_json::json!({

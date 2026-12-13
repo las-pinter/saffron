@@ -192,7 +192,13 @@ pub async fn create(
         name,
         base_currency: &currency,
     };
-    let id = portfolios::create(&state.pool, new, state.clock.now())
+    // The market signals are on from the start, with their default thresholds,
+    // and they are stored in the same transaction as the portfolio itself.
+    let rules: Vec<(&str, Option<&str>)> = crate::alerts::MARKET_DEFAULTS
+        .iter()
+        .map(|(kind, threshold)| (kind.as_str(), Some(*threshold)))
+        .collect();
+    let id = portfolios::create_with_rules(&state.pool, new, &rules, state.clock.now())
         .await
         .map_err(name_taken)?;
     let access = portfolios::access(&state.pool, user.id, id)

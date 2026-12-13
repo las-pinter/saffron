@@ -12,6 +12,8 @@ export type RuleKind =
   | 'concentration'
   | 'stale_price'
   | 'news_impact'
+  | 'market_fall'
+  | 'market_vix'
   | 'formula'
 
 export interface RuleView {
@@ -50,6 +52,8 @@ export const PORTFOLIO_KINDS: readonly RuleKind[] = [
   'concentration',
   'stale_price',
   'news_impact',
+  'market_fall',
+  'market_vix',
 ]
 
 /** Whether the kind compares against a number. */
@@ -91,11 +95,14 @@ export function thresholdText(rule: RuleView, currency: string | null, t: TFunct
     case 'daily_move':
     case 'drawdown':
     case 'concentration':
+    case 'market_fall':
       return formatShare(rule.threshold)
     case 'drift':
       return formatPoints(rule.threshold)
     case 'news_impact':
       return t('alerts.impactThreshold', { value: formatDecimal(rule.threshold) })
+    case 'market_vix':
+      return formatDecimal(rule.threshold)
     default:
       return rule.threshold
   }
@@ -141,6 +148,10 @@ export function alertLine(alert: AlertView, t: TFunction): string {
         name,
         value: formatDecimal(alert.value),
       })
+    case 'market_fall':
+      return t('alerts.line.market_fall', { name, value: formatShare(alert.value) })
+    case 'market_vix':
+      return t('alerts.line.market_vix', { value: formatDecimal(alert.value) })
     case 'formula':
       return alert.instrument_name === null
         ? t('alerts.line.formula', { formula: alert.detail ?? '' })

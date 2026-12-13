@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -107,6 +107,36 @@ describe('RuleList', () => {
       kind: 'drawdown',
       threshold: '12',
     })
+  })
+
+  it('shows a market rule with its threshold and saves a change', async () => {
+    const market: RuleView = {
+      ...PRICE_RULE,
+      id: 9,
+      kind: 'market_fall',
+      instrument_id: null,
+      threshold: '7',
+    }
+    const calls = draw(
+      {
+        [`GET ${RULES}`]: { body: [market] },
+        [`PATCH ${RULES}/9`]: { body: { ...market, threshold: '9' } },
+      },
+      { scope: 'portfolio', kinds: PORTFOLIO_KINDS },
+    )
+
+    await screen.findByRole('listitem')
+    expect(await screen.findByText('Market fall')).toBeInTheDocument()
+    expect(screen.getByText(/7%/)).toBeInTheDocument()
+
+    const field = within(screen.getByRole('listitem')).getByLabelText('Threshold')
+    await userEvent.clear(field)
+    await userEvent.type(field, '9')
+    await userEvent.tab()
+
+    await waitFor(() =>
+      expect(amount(calls, `${RULES}/9`, 'PATCH')[0]?.body).toEqual({ threshold: '9' }),
+    )
   })
 
   it('asks no threshold for a stale-price rule', async () => {

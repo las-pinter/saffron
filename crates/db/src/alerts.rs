@@ -206,6 +206,21 @@ pub async fn rule(
     Ok(row.map(rule_of))
 }
 
+/// Whether `portfolio` already watches `kind`.
+pub async fn has_kind(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    kind: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM alert_rules WHERE portfolio_id = ? AND kind = ?)",
+    )
+    .bind(portfolio_id)
+    .bind(kind)
+    .fetch_one(pool)
+    .await
+}
+
 /// Stores a new rule and returns it.
 pub async fn create_rule(
     pool: &SqlitePool,

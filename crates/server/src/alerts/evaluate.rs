@@ -70,6 +70,14 @@ pub async fn portfolio(state: &AppState, portfolio: &Portfolio) -> ApiResult<Vec
             RuleKind::Drift => drift(report.as_ref(), rule),
             RuleKind::Concentration => concentration(report.as_ref(), rule),
             RuleKind::StalePrice => stale(state, report.as_ref(), rule).await?,
+            RuleKind::MarketFall => super::market::fall(state, portfolio, rule, today)
+                .await?
+                .into_iter()
+                .collect(),
+            RuleKind::MarketVix => super::market::vix(state, rule, today)
+                .await?
+                .into_iter()
+                .collect(),
             // The news impact run raises news-impact rules.
             RuleKind::NewsImpact => Vec::new(),
             RuleKind::Formula => formula_pass
@@ -91,7 +99,12 @@ fn needs_report(rule: &Rule) -> bool {
     RuleKind::parse(&rule.kind).is_some_and(|kind| {
         !matches!(
             kind,
-            RuleKind::PriceAbove | RuleKind::PriceBelow | RuleKind::NewsImpact | RuleKind::Formula
+            RuleKind::PriceAbove
+                | RuleKind::PriceBelow
+                | RuleKind::NewsImpact
+                | RuleKind::MarketFall
+                | RuleKind::MarketVix
+                | RuleKind::Formula
         )
     })
 }
@@ -301,7 +314,7 @@ pub(super) fn fired(
 }
 
 /// The rule's threshold, or `None` when it is missing or unreadable.
-fn threshold(rule: &Rule) -> Option<Decimal> {
+pub(super) fn threshold(rule: &Rule) -> Option<Decimal> {
     if !RuleKind::parse(&rule.kind).is_some_and(RuleKind::has_threshold) {
         return None;
     }

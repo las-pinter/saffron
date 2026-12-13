@@ -67,6 +67,39 @@ describe('AlertBell', () => {
     expect(await screen.findByText(LINE)).toBeInTheDocument()
   })
 
+  it('names the two market signals', async () => {
+    const fall: AlertView = {
+      ...PORTFOLIO_ALERT,
+      id: 11,
+      kind: 'market_fall',
+      instrument_name: 'iShares Core MSCI World',
+      value: '8.4',
+      threshold: '7',
+    }
+    const vix: AlertView = {
+      ...PORTFOLIO_ALERT,
+      id: 12,
+      kind: 'market_vix',
+      instrument_name: 'CBOE Volatility Index',
+      value: '35',
+      threshold: '30',
+    }
+    fakeApi(
+      routes({
+        [`GET ${ALERTS}/unread`]: { body: { count: 2 } },
+        [`GET ${ALERTS}`]: { body: [fall, vix] },
+      }),
+    )
+    renderApp('/holdings')
+
+    expect(
+      await screen.findByText(
+        'The benchmark iShares Core MSCI World fell 8.4% over five trading days',
+      ),
+    ).toBeInTheDocument()
+    expect(await screen.findByText('The volatility index closed at 35')).toBeInTheDocument()
+  })
+
   it('says when there are no alerts', async () => {
     fakeApi(
       routes({

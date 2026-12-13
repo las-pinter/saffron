@@ -3,12 +3,15 @@
 //! A rule belongs to one portfolio and watches for one condition: a price above or
 //! below a number, a holding's daily move, the portfolio's drawdown from its peak,
 //! an asset class drifting from its target, a holding's weight passing the
-//! threshold, or a held price going stale. The pass runs once a local day after
+//! threshold, a held price going stale, or one of the two market signals: the
+//! benchmark falling over five trading days, and the volatility index above its
+//! level. The pass runs once a local day after
 //! [`schedule::HOUR`]; a rule that fired within [`COOLDOWN_HOURS`] stays quiet, so the
 //! same condition alerts one person once a day, not once a tick.
 
 pub mod evaluate;
 mod formula;
+mod market;
 pub mod rules;
 pub mod schedule;
 mod threshold;
@@ -38,6 +41,14 @@ use crate::{
 
 /// How long a rule stays quiet after firing for the same target.
 pub const COOLDOWN_HOURS: i64 = 24;
+
+/// The market-signal rules every portfolio starts with and their default
+/// thresholds: the benchmark falling 7% over five trading days, and the
+/// volatility index closing above 30. The migration `0027_market_rules.sql`
+/// carries the same two numbers for the portfolios stored before it.
+pub(crate) const MARKET_DEFAULTS: [(RuleKind, &str); 2] =
+    [(RuleKind::MarketFall, "7"), (RuleKind::MarketVix, "30")];
+
 /// The smallest impact a new `news_impact` rule alerts on when none is given.
 pub const DEFAULT_IMPACT: i64 = 4;
 /// How many alerts the inbox returns without a limit.

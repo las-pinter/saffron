@@ -4,6 +4,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 mod evaluation;
+mod market;
 mod read;
 mod rules;
 mod schedule;

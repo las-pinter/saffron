@@ -402,3 +402,130 @@ async fn the_formula_migration_keeps_the_stored_rules_and_alerts() {
         .await
         .expect("the formula migration is re-runnable");
 }
+
+/// Every migration whose file name sorts before `last`, in order.
+async fn apply_before(pool: &SqlitePool, last: &str) {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    let mut paths: Vec<std::path::PathBuf> = std::fs::read_dir(folder)
+        .expect("the migrations directory")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().as_ref() < last)
+        })
+        .collect();
+    paths.sort();
+    for path in paths {
+        let text = std::fs::read_to_string(&path).expect("a migration file");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(text))
+            .execute(pool)
+            .await
+            .expect("a migration");
+    }
+}
+
+#[tokio::test]
+async fn the_market_migration_keeps_the_stored_rules_and_seeds_the_signals() {
+    let pool = upgrade_pool().await;
+    apply_before(&pool, "0027").await;
+    for statement in [
+        "INSERT INTO users (id, username, display_name, created_at)
+         VALUES (1, 'u', 'U', '2026-01-01T00:00:00Z')",
+        "INSERT INTO portfolios (id, owner_id, name, base_currency, created_at)
+         VALUES (1, 1, 'Main', 'EUR', '2026-01-01T00:00:00Z')",
+        "INSERT INTO instruments (id, kind, name, isin, currency, created_at)
+         VALUES (1, 'stock', 'Nokia', 'FI0000000001', 'EUR', '2026-01-01T00:00:00Z')",
+        "INSERT INTO alert_rules
+            (id, portfolio_id, kind, instrument_id, threshold, enabled, push, created_at, updated_at)
+         VALUES (1, 1, 'price_above', 1, '10', 0, 1, '2026-01-01T00:00:00Z',
+                 '2026-01-02T00:00:00Z')",
+        "INSERT INTO alerts (id, rule_id, portfolio_id, value, threshold, fired_at)
+         VALUES (1, 1, 1, '30', '10', '2026-01-02T00:00:00Z')",
+    ] {
+        sqlx::query(statement)
+            .execute(&pool)
+            .await
+            .expect("a fixture row");
+    }
+
+    sqlx::raw_sql(include_str!("../migrations/0027_market_rules.sql"))
+        .execute(&pool)
+        .await
+        .expect("the market migration");
+
+    // The stored rule keeps its id, instrument, disabled state, and timestamps,
+    // and its alert still names it.
+    let kept: (String, Option<i64>, i64, String) = sqlx::query_as(
+        "SELECT kind, instrument_id, enabled, updated_at FROM alert_rules WHERE id = 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("the stored rule survived");
+    assert_eq!(
+        kept,
+        (
+            "price_above".to_owned(),
+            Some(1),
+            0,
+            "2026-01-02T00:00:00Z".to_owned()
+        )
+    );
+    let alerts: i64 = sqlx::query_scalar("SELECT count(*) FROM alerts WHERE rule_id = 1")
+        .fetch_one(&pool)
+        .await
+        .expect("the alert");
+    assert_eq!(alerts, 1, "the alert survived the rebuild");
+
+    // Each portfolio gains one rule of each signal, on and pushing, with the
+    // default threshold.
+    let signals: Vec<(String, String, i64, i64)> = sqlx::query_as(
+        "SELECT kind, threshold, enabled, push FROM alert_rules
+         WHERE kind IN ('market_fall', 'market_vix') ORDER BY kind",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("the seeded signals");
+    assert_eq!(
+        signals,
+        vec![
+            ("market_fall".to_owned(), "7".to_owned(), 1, 1),
+            ("market_vix".to_owned(), "30".to_owned(), 1, 1),
+        ]
+    );
+
+    let indexes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'index'
+         AND name IN ('alert_rules_portfolio', 'alert_rules_one_news_impact',
+                      'alert_rules_one_formula', 'alert_rules_one_market_fall',
+                      'alert_rules_one_market_vix')",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("the indexes");
+    assert_eq!(indexes, 5, "the rebuild recreates every index");
+
+    // A second rule of one signal is refused by the partial index.
+    let second = sqlx::query(
+        "INSERT INTO alert_rules (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (1, 'market_fall', '5', 1, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await;
+    assert!(second.is_err(), "one signal rule per portfolio");
+
+    // A crash between the file's COMMIT and its migration record re-runs the
+    // whole file, so a second apply must succeed and seed nothing more.
+    sqlx::raw_sql(include_str!("../migrations/0027_market_rules.sql"))
+        .execute(&pool)
+        .await
+        .expect("the market migration is re-runnable");
+    let signals: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM alert_rules WHERE kind IN ('market_fall', 'market_vix')",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("the signals after a second apply");
+    assert_eq!(signals, 2);
+}

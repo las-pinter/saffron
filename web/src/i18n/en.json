@@ -727,7 +727,9 @@
       "concentration": "Concentration",
       "stale_price": "Stale price",
       "news_impact": "News impact",
-      "formula": "Formula"
+      "formula": "Formula",
+      "market_fall": "Market fall",
+      "market_vix": "Volatility index"
     },
     "kindHint": {
       "price_above": "fires when the price closes above the threshold",
@@ -737,7 +739,9 @@
       "drift": "fires when a class with a target drifts that many points",
       "concentration": "fires when a holding's weight passes the threshold",
       "stale_price": "fires when a held price goes stale",
-      "news_impact": "fires when a news item's impact on your position reaches the threshold"
+      "news_impact": "fires when a news item's impact on your position reaches the threshold",
+      "market_fall": "fires when the benchmark falls that much in five trading days",
+      "market_vix": "fires when the volatility index closes above the threshold"
     },
     "line": {
       "price_above": "{{name}} is {{value}}, above {{threshold}}",
@@ -749,7 +753,9 @@
       "stale_price": "The price of {{name}} ({{date}}) is {{days}} business days old",
       "news_impact": "{{name}} — impact {{value}}/5",
       "formula": "The formula {{formula}} matched",
-      "formula_holding": "{{name}} matched the formula {{formula}}"
+      "formula_holding": "{{name}} matched the formula {{formula}}",
+      "market_fall": "The benchmark {{name}} fell {{value}} over five trading days",
+      "market_vix": "The volatility index closed at {{value}}"
     },
     "rules": {
       "empty": "No rules here yet.",

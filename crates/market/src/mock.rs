@@ -57,6 +57,8 @@ const CHARTS: &[(&str, &str)] = &[
         "^OMXH25",
         include_str!("../fixtures/yahoo/chart_OMXH25.json"),
     ),
+    // Built by hand: the volatility index the market signal reads.
+    ("^VIX", include_str!("../fixtures/yahoo/chart_VIX.json")),
     // Built by hand: a fund whose provider price is a year old.
     (
         "STALE.F",

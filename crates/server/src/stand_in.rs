@@ -55,6 +55,43 @@ pub(crate) async fn history(
     Some(history)
 }
 
+/// A short series for a caller that needs only the newest closes, cached for
+/// the day beside the stand-in series.
+///
+/// The window is fetched as asked rather than widened to the odds' span, and a
+/// cached series is never narrowed: a wider series already in hand answers, and
+/// a narrower one is replaced by the wider.
+pub(crate) async fn recent(
+    state: &AppState,
+    symbol: &str,
+    days: i64,
+    today: Date,
+) -> Option<Arc<History>> {
+    let from = today.checked_sub(Span::new().days(days)).unwrap_or(today);
+    if let Some(cached) = cached(state, symbol, from, today) {
+        return Some(cached);
+    }
+    let history = match state.market.yahoo.history(symbol, from, today).await {
+        Ok(history) => Arc::new(history),
+        Err(error) => {
+            tracing::warn!(%error, %symbol, "a recent series failed");
+            return None;
+        }
+    };
+    let mut cache = state
+        .stand_in_history
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    cache.retain(|_, (fetched, _, _)| *fetched == today);
+    let wider = cache
+        .get(symbol)
+        .is_some_and(|(_, earliest, _)| *earliest <= from);
+    if !wider {
+        cache.insert(symbol.to_owned(), (today, from, Arc::clone(&history)));
+    }
+    Some(history)
+}
+
 /// The span the data odds always read, so a caller's own window never narrows
 /// what a later view wants.
 fn default_from(today: Date) -> Date {

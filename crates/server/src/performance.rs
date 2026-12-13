@@ -295,19 +295,28 @@ pub(crate) async fn report_of(
     Ok((report, benchmark))
 }
 
+/// The instrument the portfolio measures itself against: its choice, or the
+/// default one. A choice whose instrument has no prices still answers, so a
+/// market signal reads no closes rather than another instrument's.
+pub(crate) async fn benchmark_instrument(
+    state: &AppState,
+    portfolio: &saffron_db::portfolios::Portfolio,
+) -> ApiResult<Option<i64>> {
+    match portfolio.benchmark_instrument_id {
+        Some(id) => Ok(Some(id)),
+        None => Ok(instruments::id_by_isin(&state.pool, DEFAULT_BENCHMARK_ISIN).await?),
+    }
+}
+
 /// The portfolio's chosen benchmark, or the default one when it has that instrument.
 async fn benchmark_of(
     state: &AppState,
     portfolio: &saffron_db::portfolios::Portfolio,
     by_id: &BTreeMap<i64, &instruments::Summary>,
 ) -> ApiResult<Option<i64>> {
-    match portfolio.benchmark_instrument_id {
-        Some(id) if by_id.contains_key(&id) => Ok(Some(id)),
-        Some(_) => Ok(None),
-        None => Ok(instruments::id_by_isin(&state.pool, DEFAULT_BENCHMARK_ISIN)
-            .await?
-            .filter(|id| by_id.contains_key(id))),
-    }
+    Ok(benchmark_instrument(state, portfolio)
+        .await?
+        .filter(|id| by_id.contains_key(id)))
 }
 
 /// Prices up to `to` and ECB days from the last one before `from` through `to`.

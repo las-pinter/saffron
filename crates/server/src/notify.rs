@@ -229,6 +229,8 @@ pub fn text_of(
         Some(RuleKind::Concentration) => "Concentration",
         Some(RuleKind::StalePrice) => "Stale price",
         Some(RuleKind::NewsImpact) => "News impact",
+        Some(RuleKind::MarketFall) => "Market fall",
+        Some(RuleKind::MarketVix) => "Volatility index",
         Some(RuleKind::Formula) => "Formula alert",
         None => "Alert",
     };
@@ -275,6 +277,16 @@ pub fn text_of(
         }
         Some(RuleKind::NewsImpact) => {
             format!("{portfolio_name}: {target} (impact {value}/5)")
+        }
+        Some(RuleKind::MarketFall) => {
+            format!(
+                "{portfolio_name}: {target} fell {value}% over five trading days (threshold {threshold}%)"
+            )
+        }
+        Some(RuleKind::MarketVix) => {
+            format!(
+                "{portfolio_name}: the volatility index closed at {value} (threshold {threshold})"
+            )
         }
         Some(RuleKind::Formula) => {
             let formula = alert.detail.as_deref().unwrap_or("formula");
@@ -423,6 +435,37 @@ mod tests {
             ),
         ];
         for (kind, value, threshold, detail, named, title, body) in cases {
+            let mut alert = alert(kind, value, threshold);
+            alert.detail = detail.map(str::to_owned);
+            let instrument = named.then_some(("Nokia", "EUR"));
+            let (got_title, got_body) = text_of("Home", &alert, instrument);
+            assert_eq!(got_title, title, "{kind}");
+            assert_eq!(got_body, body, "{kind}");
+        }
+    }
+
+    #[test]
+    fn the_market_signals_have_their_push_text() {
+        for (kind, value, threshold, detail, named, title, body) in [
+            (
+                "market_fall",
+                "8.4",
+                Some("7"),
+                None,
+                true,
+                "Saffron: Market fall",
+                "Home: Nokia fell 8.4% over five trading days (threshold 7%)",
+            ),
+            (
+                "market_vix",
+                "35",
+                Some("30"),
+                Some("^VIX"),
+                false,
+                "Saffron: Volatility index",
+                "Home: the volatility index closed at 35 (threshold 30)",
+            ),
+        ] {
             let mut alert = alert(kind, value, threshold);
             alert.detail = detail.map(str::to_owned);
             let instrument = named.then_some(("Nokia", "EUR"));

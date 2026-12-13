@@ -13,6 +13,7 @@ bearer token alone.
 - [Overview](#overview)
 - [Prices and exchange rates](#prices-and-exchange-rates)
 - [Alerts](#alerts)
+- [Market signals](#market-signals)
 - [Formulas and formula alerts](#formulas-and-formula-alerts)
 - [Alert pushes through ntfy](#alert-pushes-through-ntfy)
 - [News sources](#news-sources)
@@ -80,16 +81,41 @@ curl -X POST http://localhost:8640/api/prices/refresh \
 
 A portfolio's rules watch one condition each — a price above or below, a
 holding's daily move, the portfolio's drawdown, an asset class's drift, a
-holding's concentration, a stale price, or a news item's impact — and a rule
-raises at most one alert per 24 hours. The daily pass runs after 22:00 in
-`SAFFRON_TIMEZONE`; a day the server was down through is caught up at the first
-tick of the day after it, so a restart does not lose a day's alerts. An
+holding's concentration, a stale price, a news item's impact, or one of the two
+market signals — and a rule raises at most one alert per 24 hours. The daily
+pass runs after 22:00 in `SAFFRON_TIMEZONE`; a day the server was down through
+is caught up at the first tick of the day after it, so a restart does not lose
+a day's alerts. An
 evaluation can also be asked for by hand, without touching the day's mark:
 
 ```sh
 curl -X POST http://localhost:8640/api/portfolios/1/alerts/run \
   -H 'Origin: http://localhost:8640' -b cookies.txt
 ```
+
+## Market signals
+
+Every portfolio starts with two market rules of its own. One watches the
+portfolio's benchmark (its chosen one, or the default) and fires when it has
+fallen at least 7% from its close five trading days earlier. The other watches
+the CBOE volatility index (`^VIX`) and fires when it closes above 30. Both are
+ordinary rules: their thresholds are edited in the alert panel, they can be
+switched off, and they follow the same 24-hour cooldown and push setting.
+
+The reading ends at the newest close before today, so a dip that recovers by
+the close is not a fall, and the index is read the same way. A portfolio with no
+stored benchmark closes, and an installation whose provider gives no `^VIX`
+close, raise nothing for that signal rather than an error. A benchmark whose
+newest close is more than a week old raises nothing either, so a stalled refresh
+does not keep repeating an old fall. The benchmark is the portfolio's chosen
+one, or the default fund when none was chosen.
+
+The index is read from a stored `^VIX` instrument while its close is fresh, and
+from the provider's own series otherwise, as the stand-in indexes are. That
+series is fetched once a day and shared by every portfolio. A second rule of
+the same signal is refused, so one signal never fires twice for one portfolio;
+deleting it and adding it again brings it back with the threshold chosen, and a
+portfolio is stored together with its two signals, so it never lacks one.
 
 ## Formulas and formula alerts
 
