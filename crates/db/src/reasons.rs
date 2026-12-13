@@ -1,0 +1,100 @@
+//! A portfolio's written reasons for holding its instruments, with the day a
+//! reason was marked broken.
+
+use jiff::Timestamp;
+use jiff::civil::Date;
+use sqlx::SqlitePool;
+
+use crate::time;
+
+/// One holding's reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reason {
+    /// The free text the owner wrote.
+    pub reason: String,
+    /// The day it was marked broken, or `None` while it holds.
+    pub broken_at: Option<Date>,
+    /// When the row last changed.
+    pub updated_at: Timestamp,
+}
+
+/// `portfolio`'s reason for `instrument`, when one was written.
+pub async fn of(
+    pool: &SqlitePool,
+    portfolio: i64,
+    instrument: i64,
+) -> Result<Option<Reason>, sqlx::Error> {
+    let row: Option<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT reason, broken_at, updated_at FROM holding_reasons \
+         WHERE portfolio_id = ? AND instrument_id = ?",
+    )
+    .bind(portfolio)
+    .bind(instrument)
+    .fetch_optional(pool)
+    .await?;
+    row.map(read).transpose()
+}
+
+/// Writes `portfolio`'s reason for `instrument`, replacing what stood.
+pub async fn save(
+    pool: &SqlitePool,
+    portfolio: i64,
+    instrument: i64,
+    reason: &str,
+    broken_at: Option<Date>,
+    now: Timestamp,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO holding_reasons (portfolio_id, instrument_id, reason, broken_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?) \
+         ON CONFLICT (portfolio_id, instrument_id) DO UPDATE SET \
+           reason = excluded.reason, broken_at = excluded.broken_at, \
+           updated_at = excluded.updated_at",
+    )
+    .bind(portfolio)
+    .bind(instrument)
+    .bind(reason)
+    .bind(broken_at.map(|day| day.to_string()))
+    .bind(time::to_text(now))
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Removes `portfolio`'s reason for `instrument`; whether one stood.
+pub async fn remove(
+    pool: &SqlitePool,
+    portfolio: i64,
+    instrument: i64,
+) -> Result<bool, sqlx::Error> {
+    let done =
+        sqlx::query("DELETE FROM holding_reasons WHERE portfolio_id = ? AND instrument_id = ?")
+            .bind(portfolio)
+            .bind(instrument)
+            .execute(pool)
+            .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// A stored row, whose day and timestamp must read.
+fn read(row: (String, Option<String>, String)) -> Result<Reason, sqlx::Error> {
+    let (reason, broken_at, updated_at) = row;
+    let broken_at = broken_at
+        .map(|day| {
+            day.trim()
+                .parse::<Date>()
+                .map_err(|error| corrupt("broken_at", &format!("{day}: {error}")))
+        })
+        .transpose()?;
+    Ok(Reason {
+        reason,
+        broken_at,
+        updated_at: time::from_text(&updated_at)
+            .map_err(|error| corrupt("updated_at", &error.to_string()))?,
+    })
+}
+
+/// A stored value that does not read.
+fn corrupt(column: &str, value: &str) -> sqlx::Error {
+    sqlx::Error::Decode(format!("a stored holding reason {column} does not read: {value}").into())
+}

@@ -3,6 +3,7 @@
 import type { Performance, Positions } from '@/lib/performance'
 import type { Exposure } from '@/lib/exposure'
 import type { OddsView } from '@/lib/odds'
+import type { Reason } from '@/lib/reasons'
 import type { Risk } from '@/lib/risk'
 import type { Stress } from '@/lib/stress'
 import type { Outlook } from '@/lib/outlook'
@@ -30,6 +31,22 @@ export const EXPOSURE: Exposure = {
   companies: [{ name: 'Apple Inc.', percent: '6.5' }],
   not_broken_down: [{ instrument_id: 3, name: 'Nokia', percent: '40' }],
   unpriced_currencies: [],
+}
+
+/** The holding page's written reason: one that still holds. */
+export const REASON: Reason = {
+  instrument_id: 3,
+  reason: 'A cheap stake in the network business.',
+  broken_at: null,
+  updated_at: '2026-11-24T09:00:00Z',
+}
+
+/** The holding page's reason before anyone writes one. */
+export const NO_REASON: Reason = {
+  instrument_id: 3,
+  reason: null,
+  broken_at: null,
+  updated_at: null,
 }
 
 /** The overview's risk figures: one of each colour, one line of its own. */
@@ -359,5 +376,6 @@ export function report(): Routes {
     'GET /portfolios/7/stress': { body: STRESS },
     'GET /portfolios/7/instruments/3/odds': { body: ODDS },
     'GET /portfolios/7/instruments/3/outlook': { body: OUTLOOK },
+    'GET /portfolios/7/instruments/3/reason': { body: REASON },
   }
 }

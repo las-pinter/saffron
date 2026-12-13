@@ -23,6 +23,7 @@ bearer token alone.
 - [Exposure map](#exposure-map)
 - [Risk figures](#risk-figures)
 - [Stress tests](#stress-tests)
+- [Holding reasons](#holding-reasons)
 - [AI calls and track record](#ai-calls-and-track-record)
 - [AI outlooks](#ai-outlooks)
 - [Daily digest and ask box](#daily-digest-and-ask-box)
@@ -390,6 +391,38 @@ share of the value, the change, and the change as a percent; a bucket the
 portfolio does not hold moves nothing. The shock is between -100 and 100
 percent, and a body that names another kind, a non-decimal shock, or a field
 that is not one of the three is refused whole.
+
+## Holding reasons
+
+A holding can carry the reason its owner holds it, in their own words, so a
+decision made in a calm week is still there when the price falls.
+
+```sh
+curl http://localhost:8640/api/portfolios/1/instruments/5/reason -b cookies.txt
+```
+
+A holding with no reason answers `reason: null` rather than an error, so the
+page shows the empty state instead of a failure. The reason belongs to the portfolio and the instrument,
+not to an account: the same fund held in two accounts is one decision. Its text
+is trimmed, may run to 1000 characters, and a blank one is refused.
+
+```sh
+curl -X PUT http://localhost:8640/api/portfolios/1/instruments/5/reason \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"reason": "A cheap stake in the network business.", "broken": false}'
+```
+
+`broken: true` marks the reason as no longer holding and records the day it was
+marked; `broken: false` restores it. Editing the words of a broken reason keeps
+the day it was marked, so a change of wording does not silently re-open a
+decision, and restoring clears the day but keeps the words. Each write is
+audited. A viewer reads the reason and cannot change it.
+
+```sh
+curl -X DELETE http://localhost:8640/api/portfolios/1/instruments/5/reason -b cookies.txt
+```
+
+Removing a reason answers 204, and 404 when none was written.
 
 ## AI calls and track record
 

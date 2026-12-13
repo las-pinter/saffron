@@ -691,6 +691,23 @@
     "answer": "{{key}} at {{shock}}: {{exposed}} ({{share}} of the portfolio) would move {{change}} ({{percent}}).",
     "unknownBucket": "That bucket is not in the exposure map. Check the key against the Exposure card."
   },
+  "reason": {
+    "title": "Why I hold this",
+    "description": "The reason in your own words, kept beside the holding.",
+    "info": "A written reason is a decision you record, with the day it was marked broken. A selling rule can watch for a broken one; Saffron never sells anything.",
+    "field": "Your reason",
+    "none": "No reason written yet.",
+    "write": "Write a reason",
+    "edit": "Edit",
+    "save": "Save",
+    "cancel": "Cancel",
+    "markBroken": "Mark it broken",
+    "restore": "Mark it whole again",
+    "remove": "Remove",
+    "broken": "Marked broken on {{date}}.",
+    "tooLong": "A reason is at most {{max}} characters.",
+    "left": "{{count}} of {{max}} characters"
+  },
   "alerts": {
     "title": "Alerts",
     "bell": "Alerts, {{count}} unread",

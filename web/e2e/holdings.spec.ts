@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import {
   EMPTY_EXPOSURE,
+  NO_REASON,
   NO_RISK,
   NO_STRESS,
   expectNoSeriousViolations,
@@ -259,6 +260,7 @@ test('a buy is added from the holding page with the instrument filled in', async
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: [] },
     'GET /portfolios/9/instruments/3/odds': { body: ODDS },
+    'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
   })
   await page.goto('/holdings/3')
 
@@ -293,6 +295,7 @@ test('the holding page shows data odds and the stand-in label', async ({ page })
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: [] },
     'GET /portfolios/9/instruments/3/odds': { body: ODDS },
+    'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
   })
   await page.goto('/holdings/3')
 
@@ -303,6 +306,11 @@ test('the holding page shows data odds and the stand-in label', async ({ page })
   await expect(odds.getByText(/Past periods, not a forecast\./)).toBeVisible()
   await expect(odds.getByText('Benchmark: iShares Core MSCI World')).toBeVisible()
   await expect(odds.getByLabel('Stand-in index')).toHaveValue('^STOXX50E')
+
+  // The reason sits above the odds: a holding with none offers the editor.
+  const reason = page.getByRole('region', { name: 'Why I hold this' })
+  await expect(reason.getByText('No reason written yet.')).toBeVisible()
+  await expect(reason.getByRole('button', { name: 'Write a reason' })).toBeVisible()
   await expectNoSeriousViolations(page)
 })
 
@@ -323,6 +331,7 @@ test('the holding page shows the outlook with its scored chances', async ({ page
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: [] },
     'GET /portfolios/9/instruments/3/odds': { body: ODDS },
+    'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
     'GET /portfolios/9/instruments/3/outlook': { body: OUTLOOK },
   })
   await page.goto('/holdings/3')

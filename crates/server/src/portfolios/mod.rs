@@ -23,7 +23,7 @@ use crate::{
     auth::extract::CurrentUser,
     book,
     error::{ApiError, ApiResult},
-    exports, imports, performance,
+    exports, imports, performance, reasons,
     request::JsonBody,
     risk,
     state::AppState,
@@ -68,6 +68,10 @@ pub fn one_portfolio(state: AppState) -> Router<AppState> {
         )
         .route("/holdings", get(book::holdings::show))
         .route("/instruments/{instrument_id}/odds", get(crate::odds::show))
+        .route(
+            "/instruments/{instrument_id}/reason",
+            get(reasons::show).put(reasons::save).delete(reasons::clear),
+        )
         .route("/performance", get(performance::show))
         .route("/tax", get(crate::tax::show))
         .route("/positions", get(crate::positions::show))

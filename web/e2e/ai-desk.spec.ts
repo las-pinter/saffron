@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
 import {
   EMPTY_EXPOSURE,
+  NO_ODDS,
+  NO_REASON,
   NO_RISK,
   NO_STRESS,
-  NO_ODDS,
   expectNoSeriousViolations,
   signedIn,
   stubApi,
@@ -251,6 +252,7 @@ test('the holding page shows the AI card and asks for a call', async ({ page }) 
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: [] },
     'GET /portfolios/9/instruments/3/odds': { body: NO_ODDS },
+    'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
   })
 
   await page.goto('/holdings/3')

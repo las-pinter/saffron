@@ -274,6 +274,14 @@ export const NO_STRESS = {
   replays: [],
 }
 
+/** A holding with no written reason. */
+export const NO_REASON = {
+  instrument_id: 3,
+  reason: null,
+  broken_at: null,
+  updated_at: null,
+}
+
 /** Data odds with no measured history in any horizon, for pages that only show
  * the section. */
 export const NO_ODDS = {

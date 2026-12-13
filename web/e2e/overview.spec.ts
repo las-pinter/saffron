@@ -7,7 +7,15 @@ import {
   formatPoints,
   formatShare,
 } from '../src/lib/format'
-import { NO_ODDS, RISK, STRESS, expectNoSeriousViolations, signedIn, stubApi } from './support'
+import {
+  NO_ODDS,
+  NO_REASON,
+  RISK,
+  STRESS,
+  expectNoSeriousViolations,
+  signedIn,
+  stubApi,
+} from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -233,6 +241,7 @@ function overviewStubs() {
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: PRICES },
     'GET /portfolios/9/instruments/3/odds': { body: NO_ODDS },
+    'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
     '/portfolios/9/exposure': { body: EXPOSURE },
     '/portfolios/9/risk': { body: RISK },
     '/portfolios/9/stress': { body: STRESS },

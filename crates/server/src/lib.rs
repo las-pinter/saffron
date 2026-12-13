@@ -31,6 +31,7 @@ pub mod performance;
 pub mod portfolios;
 pub mod positions;
 pub mod prices;
+pub mod reasons;
 pub mod refresh;
 pub mod request;
 pub mod risk;

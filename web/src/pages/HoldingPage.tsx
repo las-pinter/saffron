@@ -19,6 +19,7 @@ import { ManualPriceForm } from './holding/ManualPriceForm'
 import { NewsSection } from './holding/NewsSection'
 import { OutlookSection } from './holding/OutlookSection'
 import { PriceChart } from './holding/PriceChart'
+import { ReasonSection } from './holding/ReasonSection'
 import { useHolding } from './holding/useHolding'
 
 /** A gain or loss colour; a missing figure stays muted. */
@@ -239,6 +240,12 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
               })
             )}
           </Card>
+          <ReasonSection
+            key={instrumentId}
+            portfolioId={portfolio.id}
+            instrumentId={instrumentId}
+            canWrite={canWrite}
+          />
           <DataOddsSection
             key={instrumentId}
             portfolioId={portfolio.id}
