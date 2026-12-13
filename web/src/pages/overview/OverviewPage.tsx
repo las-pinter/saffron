@@ -16,6 +16,7 @@ import { usePortfolio } from '@/portfolio/context'
 import { FormulasSection } from '@/pages/formulas/FormulasSection'
 import { ExposureSection } from './ExposureSection'
 import { RiskSection } from './RiskSection'
+import { ScanSection } from './ScanSection'
 import { StressSection } from './StressSection'
 import { Holdings } from './Holdings'
 import { NetWorth } from './NetWorth'
@@ -220,6 +221,7 @@ function OverviewView({ portfolio }: ViewProps) {
             key={`${portfolio.id.toString()}-${overview.version.toString()}`}
             portfolioId={portfolio.id}
           />
+          <ScanSection portfolio={portfolio} canWrite={portfolio.role !== 'viewer'} />
           <Gaps performance={overview.performance} positions={overview.positions} />
         </>
       ) : null}

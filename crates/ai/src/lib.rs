@@ -12,6 +12,7 @@ pub mod outlook;
 pub mod pricing;
 pub mod prompt;
 pub mod provider;
+pub mod scan;
 
 pub use provider::{
     AiError, ChatRequest, ChatResponse, Config, Kind, Message, Role, ToolCall, ToolDef, Usage,

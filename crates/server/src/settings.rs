@@ -126,6 +126,8 @@ pub struct SettingsPatch {
     #[serde(default)]
     pub(crate) ai_reply_budget_outlook: Option<String>,
     #[serde(default)]
+    pub(crate) ai_reply_budget_scan: Option<String>,
+    #[serde(default)]
     pub(crate) ai_exa_key: Option<String>,
     #[serde(default)]
     pub(crate) ai_exa_base: Option<String>,

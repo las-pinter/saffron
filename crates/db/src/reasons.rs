@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use jiff::Timestamp;
 use jiff::civil::Date;
-use sqlx::SqlitePool;
+use sqlx::{Sqlite, SqlitePool, Transaction};
 
 use crate::time;
 
@@ -42,13 +42,31 @@ pub async fn of(
     portfolio: i64,
     instrument: i64,
 ) -> Result<Option<Reason>, sqlx::Error> {
+    of_on(pool, portfolio, instrument).await
+}
+
+/// `portfolio`'s reason for `instrument` inside a transaction.
+pub async fn of_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    portfolio: i64,
+    instrument: i64,
+) -> Result<Option<Reason>, sqlx::Error> {
+    of_on(&mut **tx, portfolio, instrument).await
+}
+
+/// The read, on any executor so a caller can hold a transaction.
+async fn of_on<'e, E: sqlx::Executor<'e, Database = Sqlite>>(
+    executor: E,
+    portfolio: i64,
+    instrument: i64,
+) -> Result<Option<Reason>, sqlx::Error> {
     let row: Option<(String, Option<String>, String)> = sqlx::query_as(
         "SELECT reason, broken_at, updated_at FROM holding_reasons \
          WHERE portfolio_id = ? AND instrument_id = ?",
     )
     .bind(portfolio)
     .bind(instrument)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
     row.map(read).transpose()
 }
@@ -56,6 +74,30 @@ pub async fn of(
 /// Writes `portfolio`'s reason for `instrument`, replacing what stood.
 pub async fn save(
     pool: &SqlitePool,
+    portfolio: i64,
+    instrument: i64,
+    reason: &str,
+    broken_at: Option<Date>,
+    now: Timestamp,
+) -> Result<(), sqlx::Error> {
+    save_on(pool, portfolio, instrument, reason, broken_at, now).await
+}
+
+/// Writes the reason inside a transaction.
+pub async fn save_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    portfolio: i64,
+    instrument: i64,
+    reason: &str,
+    broken_at: Option<Date>,
+    now: Timestamp,
+) -> Result<(), sqlx::Error> {
+    save_on(&mut **tx, portfolio, instrument, reason, broken_at, now).await
+}
+
+/// The write, on any executor so a caller can hold a transaction.
+async fn save_on<'e, E: sqlx::Executor<'e, Database = Sqlite>>(
+    executor: E,
     portfolio: i64,
     instrument: i64,
     reason: &str,
@@ -74,7 +116,7 @@ pub async fn save(
     .bind(reason)
     .bind(broken_at.map(|day| day.to_string()))
     .bind(time::to_text(now))
-    .execute(pool)
+    .execute(executor)
     .await?;
     Ok(())
 }

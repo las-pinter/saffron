@@ -79,6 +79,7 @@ export interface SettingsView {
     reply_budget_discovery: string
     reply_budget_formula: string
     reply_budget_outlook: string
+    reply_budget_scan: string
     reply_budget_defaults: {
       digest: number
       call: number
@@ -87,6 +88,7 @@ export interface SettingsView {
       discovery: number
       formula: number
       outlook: number
+      scan: number
     }
     reply_budget_max: number
   }

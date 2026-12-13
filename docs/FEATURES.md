@@ -25,6 +25,7 @@ bearer token alone.
 - [Risk figures](#risk-figures)
 - [Stress tests](#stress-tests)
 - [Holding reasons](#holding-reasons)
+- [World events](#world-events)
 - [AI calls and track record](#ai-calls-and-track-record)
 - [AI outlooks](#ai-outlooks)
 - [Daily digest and ask box](#daily-digest-and-ask-box)
@@ -460,6 +461,84 @@ curl -X DELETE http://localhost:8640/api/portfolios/1/instruments/5/reason -b co
 
 Removing a reason answers 204, and 404 when none was written.
 
+## World events
+
+An owner or editor can ask the model to scan the news and the web for world
+events that could matter to the portfolio. The scan is never scheduled: it runs
+only when asked for, at most once per portfolio and local day.
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/scan \
+  -H 'Origin: http://localhost:8640' -b cookies.txt
+```
+
+A second scan on the same day answers `409` with `scan_exists`, and a viewer of
+the portfolio is refused. The prompt carries the exposure map's region, sector,
+and currency buckets, the holdings with their weights, the reasons the owner
+wrote for holding them, and the holdings' recent news; privacy mode leaves the
+amounts out, keeps the weights, and masks every digit in a written reason, so
+an amount typed into one cannot leave. The answer has a summary and up to eight
+events, each with a headline, a note, its tags, and a severity of low, medium,
+or high. A tag is a lower-case key with spaces turned into underscores, at most
+three per dimension; a region outside the closed list and a tag longer than 40
+characters are dropped. An answer
+with more than eight events, an over-long headline, an unknown severity, or no
+summary is not a scan at all.
+
+An event is matched to a holding whose own region, sector, or currency key the
+event names, read exactly as the exposure map reads it: a dimension with a
+breakdown uses its keys, and one without falls back to the instrument's
+classified region, its currency (a fund's reads `unknown`), or `unknown` for a
+sector. A fund with weights is therefore matched on its weights and not on its
+classification. The map's `unknown` sentinel names no exposure: it is never
+offered to the model, and an event tagged `unknown` matches nothing. The stored
+scan carries, for each matched holding, its share of the portfolio — the
+holding's weight, not the share the event touches — and it keeps the facts it
+was given — the exposure snapshot, the
+news items it read, and which holdings had a written reason. The model's text
+is stored as data: nothing it writes reaches the book, and a headline that
+reads like an instruction changes nothing. The scan has its own reply budget
+and counts against the monthly cap like every other job; it searches the web
+when an administrator has enabled search, with the provider's own search tool
+where the provider has one and Exa otherwise, and runs without search when the
+switch is off.
+
+```sh
+curl http://localhost:8640/api/portfolios/1/scan -b cookies.txt
+```
+
+The read answers the newest stored scan, `404` when none was asked for, and a
+viewer may read it.
+
+```sh
+curl -X POST http://localhost:8640/api/portfolios/1/scans/4/findings/9/confirm \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"instrument_id": 5}'
+```
+
+Confirming a finding for one matched holding marks that holding's reason
+broken and keeps the reason's words, because the mark is the owner's own act
+and not the model's; a holding with no written reason is refused with `409` and
+`reason_missing`, since there is nothing to break. The confirmation and the
+broken mark are written together, so a failed write leaves neither, and a
+repeat confirmation answers with the scan again rather than an error. The
+confirmation is audited. A holding the finding does not name is refused with
+`409` and `finding_not_matched`. A confirmed finding reads `confirmed: true` on
+the next read. Saffron never sells anything.
+
+The overview shows the newest scan in a World events card: the summary, the day
+and the model, each event with its severity, tags, and matched holdings with
+their shares, and a Confirm button beside each holding for an owner or editor;
+a region tag reads with the exposure map's own name, such as "North America".
+A holding whose reason is marked broken reads "reason marked broken", and one
+with no written reason reads "no written reason to break" and offers no
+confirmation. The mark follows the reason as it stands now, so restoring or
+deleting the reason clears it. The card calls the model's reading speculation,
+not a forecast. A viewer reads the events and sees no button, neither the scan
+nor a confirmation. The read also says whether the stored scan is the
+installation day's, so the button's "one a day" waits on the server's own day
+rather than the browser's.
+
 ## AI calls and track record
 
 An owner or editor can ask the AI for one call on any instrument the
@@ -635,13 +714,13 @@ Settings and may point the endpoint at a proxy; the key is sealed at rest and
 never read back.
 
 In the ask box, each user switches search on under Settings and every question
-opts in once more. The daily brief, the news reading, and an instrument outlook
-run without a signed-in user's switch, so an administrator switch, "Let the AI
-jobs search the web", decides whether they may search. The brief and the news
-reading search through Exa; the outlook uses the provider's own search when the
-provider has one and falls back to Exa otherwise. A question spends at most
-three searches, a brief at most three, a news item at most one, and an outlook
-at most two Exa searches.
+opts in once more. The daily brief, the news reading, an instrument outlook, and
+a world-event scan run without a signed-in user's switch, so an administrator
+switch, "Let the AI jobs search the web", decides whether they may search. The
+brief and the news reading search through Exa; the outlook and the scan use the
+provider's own search when the provider has one and fall back to Exa otherwise.
+A question spends at most three searches, a brief at most three, a news item at
+most one, an outlook at most two, and a scan at most three Exa searches.
 
 The pages an answer used are listed with it as links. Every search is one `exa`
 row in the call log, costed at the stored price per search (default EUR 0.005,
@@ -710,7 +789,8 @@ AI prompts and leaves only weights.
 
 Each job has its own reply budget, in output tokens: the daily brief 2,000, an
 instrument call 1,200, a news reading 1,000, the ask box 2,000, the discovery
-review 2,000, a formula suggestion 800, and an instrument outlook 1,500. The matching field under
+review 2,000, a formula suggestion 800, an instrument outlook 1,500, and a
+world-event scan 2,000. The matching field under
 Settings → AI assistant (or the `ai_reply_budget_*` settings) overrides it; an
 empty field uses the default, and a value outside 1 to 8,000 is refused as
 `invalid_reply_budget`. A reply

@@ -194,24 +194,35 @@ impl Map {
             (!rows.is_empty()).then_some(rows)
         };
 
+        // A dimension with weights spreads by them; one without falls back to
+        // the instrument's own key, exactly as a scan reads its keys.
+        let region = instrument_helpers::region_of(instrument);
+        let fallback = |dimension: breakdown::Dimension| {
+            fallback_keys(&region, instrument.kind, &instrument.currency, dimension)
+        };
         match spread(breakdown::Dimension::Region) {
             Some(rows) => spread_into(&mut self.regions, &rows, percent),
-            None => add_to(
-                &mut self.regions,
-                instrument_helpers::region_of(instrument),
-                percent,
-            ),
+            None => {
+                for key in fallback(breakdown::Dimension::Region) {
+                    add_to(&mut self.regions, key, percent);
+                }
+            }
         }
         match spread(breakdown::Dimension::Sector) {
             Some(rows) => spread_into(&mut self.sectors, &rows, percent),
-            None => add_to(&mut self.sectors, UNKNOWN.to_owned(), percent),
+            None => {
+                for key in fallback(breakdown::Dimension::Sector) {
+                    add_to(&mut self.sectors, key, percent);
+                }
+            }
         }
         match spread(breakdown::Dimension::Currency) {
             Some(rows) => spread_into(&mut self.currencies, &rows, percent),
-            None if is_fund(instrument) => {
-                add_to(&mut self.currencies, UNKNOWN.to_owned(), percent);
+            None => {
+                for key in fallback(breakdown::Dimension::Currency) {
+                    add_to(&mut self.currencies, key, percent);
+                }
             }
-            None => add_to(&mut self.currencies, instrument.currency.clone(), percent),
         }
         if let Some(rows) = spread(breakdown::Dimension::Holding) {
             // Look-through: only the named companies are listed; the rest of
@@ -269,6 +280,72 @@ impl Map {
             unpriced_currencies,
             not_broken_down: not_broken_down.into_iter().map(|(_, view)| view).collect(),
         }
+    }
+}
+
+/// The region, sector, and currency keys a holding's money is spread over, as
+/// the map spreads it: a dimension with breakdown weights uses those keys, and
+/// one without falls back to the instrument's own key.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HeldKeys {
+    /// The regions.
+    pub regions: Vec<String>,
+    /// The sectors.
+    pub sectors: Vec<String>,
+    /// The currencies.
+    pub currencies: Vec<String>,
+}
+
+impl HeldKeys {
+    /// The keys for one holding.
+    #[must_use]
+    pub fn of(
+        region: &str,
+        kind: saffron_core::instrument::InstrumentKind,
+        currency: &str,
+        weights: &[breakdown::Weight],
+    ) -> Self {
+        let keys = |dimension: breakdown::Dimension| -> Vec<String> {
+            let rows: Vec<String> = weights
+                .iter()
+                .filter(|weight| weight.dimension == dimension)
+                .map(|weight| weight.key.clone())
+                .collect();
+            if rows.is_empty() {
+                fallback_keys(region, kind, currency, dimension)
+            } else {
+                rows
+            }
+        };
+        Self {
+            regions: keys(breakdown::Dimension::Region),
+            sectors: keys(breakdown::Dimension::Sector),
+            currencies: keys(breakdown::Dimension::Currency),
+        }
+    }
+}
+
+/// The keys one dimension falls back to when a holding has no weights for it:
+/// its classified region, `unknown` for a sector or a fund's currency, and a
+/// stock's own currency.
+fn fallback_keys(
+    region: &str,
+    kind: saffron_core::instrument::InstrumentKind,
+    currency: &str,
+    dimension: breakdown::Dimension,
+) -> Vec<String> {
+    use saffron_core::instrument::InstrumentKind;
+    match dimension {
+        breakdown::Dimension::Region => vec![region.to_owned()],
+        breakdown::Dimension::Sector | breakdown::Dimension::Holding => {
+            vec![UNKNOWN.to_owned()]
+        }
+        breakdown::Dimension::Currency
+            if matches!(kind, InstrumentKind::Fund | InstrumentKind::Etf) =>
+        {
+            vec![UNKNOWN.to_owned()]
+        }
+        breakdown::Dimension::Currency => vec![currency.to_owned()],
     }
 }
 

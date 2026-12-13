@@ -135,6 +135,7 @@ describe('AiSection', () => {
       ai_reply_budget_discovery: '',
       ai_reply_budget_formula: '',
       ai_reply_budget_outlook: '',
+      ai_reply_budget_scan: '',
     })
   })
 
@@ -155,6 +156,7 @@ describe('AiSection', () => {
     expect(panel.getByLabelText('Discovery review budget')).toHaveAttribute('placeholder', '2000')
     expect(panel.getByLabelText('Formula suggestion budget')).toHaveAttribute('placeholder', '800')
     expect(panel.getByLabelText('Outlook budget')).toHaveAttribute('placeholder', '1500')
+    expect(panel.getByLabelText('World scan budget')).toHaveAttribute('placeholder', '2000')
 
     await userEvent.type(digest, '2500')
     await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))

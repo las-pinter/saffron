@@ -35,6 +35,7 @@ pub mod reasons;
 pub mod refresh;
 pub mod request;
 pub mod risk;
+pub mod scan;
 pub mod search;
 pub mod secrets;
 pub mod security;

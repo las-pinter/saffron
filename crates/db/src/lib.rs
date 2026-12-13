@@ -23,6 +23,7 @@ pub mod portfolios;
 pub mod prices;
 pub mod reasons;
 pub mod risk;
+pub mod scan;
 pub mod sessions;
 pub mod settings;
 pub mod targets;

@@ -81,6 +81,8 @@ pub struct AppState {
     /// Held while one outlook is asked for, so two presses cannot both spend on
     /// the same instrument and day.
     pub outlook_runs: Arc<Mutex<()>>,
+    /// One world scan at a time, so a second press waits for the first.
+    pub world_scan_runs: Arc<Mutex<()>>,
     /// Held while prices are refreshed, so a manual refresh and the scheduled
     /// tick cannot ask the providers over each other.
     pub refresh_runs: Arc<Mutex<()>>,
@@ -137,6 +139,7 @@ impl AppState {
             digest_runs: Arc::new(Mutex::new(())),
             discovery_runs: Arc::new(Mutex::new(())),
             outlook_runs: Arc::new(Mutex::new(())),
+            world_scan_runs: Arc::new(Mutex::new(())),
             refresh_runs: Arc::new(Mutex::new(())),
             scan_runs: Arc::new(Mutex::new(())),
             news: crate::news::NewsSources::default(),

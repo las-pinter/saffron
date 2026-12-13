@@ -248,9 +248,10 @@
       "searchPriceHint": "Counts against the monthly budget. Empty uses the default of {{default}}; the most is {{max}}.",
       "searchPriceInvalid": "The search price is an amount in EUR from 0 to {{max}}.",
       "scheduledSearch": "Let the AI jobs search the web",
-      "scheduledSearchHint": "The daily brief, the news reading, and an instrument outlook. The ask box has its own switch. The brief and the news reading search through Exa; the outlook uses the provider's own search when it has one.",
+      "scheduledSearchHint": "The daily brief, the news reading, an instrument outlook, and a world-event scan. The ask box has its own switch. The brief and the news reading search through Exa; the outlook and the scan use the provider's own search when it has one.",
       "endpointRefused": "The stored AI endpoint cannot be used: it needs https unless it is local, and it must not carry a user name or password. Correct it below.",
-      "budgetOutlook": "Outlook budget"
+      "budgetOutlook": "Outlook budget",
+      "budgetScan": "World scan budget"
     }
   },
   "portfolio": {
@@ -690,6 +691,28 @@
     "asking": "Trying…",
     "answer": "{{key}} at {{shock}}: {{exposed}} ({{share}} of the portfolio) would move {{change}} ({{percent}}).",
     "unknownBucket": "That bucket is not in the exposure map. Check the key against the Exposure card."
+  },
+  "scan": {
+    "title": "World events",
+    "description": "A read of the news and the web for events that could touch this portfolio, each matched to the holdings it names. One scan per day, only when you ask.",
+    "ask": "Scan now",
+    "asking": "Scanning…",
+    "onceADay": "One scan a day. The next one can be asked for tomorrow.",
+    "empty": "No scan yet. Scan now reads the news and the web for events that could touch these holdings.",
+    "noneYet": "No scan has been asked for on this portfolio yet.",
+    "asked": "Asked {{date}}, answered by {{model}}",
+    "noFindings": "The scan found no event that touches these holdings.",
+    "noMatch": "No holding matches this event.",
+    "match": "{{name}} ({{percent}} of the portfolio)",
+    "confirm": "Confirm for {{name}}",
+    "confirmed": "Reason marked broken",
+    "noReason": "No written reason to break",
+    "warning": "The model's reading is speculation, not a forecast. Confirming a finding marks your reason for that holding broken; Saffron never sells anything.",
+    "severity": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    }
   },
   "reason": {
     "title": "Why I hold this",

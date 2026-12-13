@@ -12,6 +12,7 @@ import {
   NO_REASON,
   RISK,
   STRESS,
+  SCAN,
   expectNoSeriousViolations,
   signedIn,
   stubApi,
@@ -245,6 +246,7 @@ function overviewStubs() {
     '/portfolios/9/exposure': { body: EXPOSURE },
     '/portfolios/9/risk': { body: RISK },
     '/portfolios/9/stress': { body: STRESS },
+    '/portfolios/9/scan': { body: SCAN },
   }
 }
 
@@ -255,6 +257,15 @@ test('the filled overview has no serious violations in the light theme', async (
 
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expectNoSeriousViolations(page)
+
+  // The world-event card renders its stored scan: the event, its tags, and the
+  // holding it touches with its share.
+  const world = page.getByRole('region', { name: 'World events' })
+  await expect(world.getByText('New tariffs on machinery')).toBeVisible()
+  await expect(world.getByText('Europe · industrials · eur')).toBeVisible()
+  await expect(world.getByText(`Nokia (${formatShare('40')} of the portfolio)`)).toBeVisible()
+  await expect(world.getByRole('button', { name: 'Confirm for Nokia' })).toBeVisible()
   await expectNoSeriousViolations(page)
 
   // The holding detail is a page of its own and is checked in this theme too.

@@ -92,6 +92,7 @@ export function aiView(overrides: Partial<SettingsView['ai']> = {}): SettingsVie
     reply_budget_discovery: '',
     reply_budget_formula: '',
     reply_budget_outlook: '',
+    reply_budget_scan: '',
     reply_budget_defaults: {
       digest: 2000,
       call: 1200,
@@ -100,6 +101,7 @@ export function aiView(overrides: Partial<SettingsView['ai']> = {}): SettingsVie
       discovery: 2000,
       formula: 800,
       outlook: 1500,
+      scan: 2000,
     },
     reply_budget_max: 8000,
     ...overrides,

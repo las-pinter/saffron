@@ -74,6 +74,8 @@ pub struct AiView {
     /// The stored reply budget of one instrument outlook; empty means the
     /// default.
     pub reply_budget_outlook: String,
+    /// The stored reply budget of one world-event scan; empty means the default.
+    pub reply_budget_scan: String,
     /// The built-in reply budget of each job, shown as the form's hints.
     pub reply_budget_defaults: ReplyBudgetDefaults,
     /// The largest reply budget the server accepts, in tokens.
@@ -97,6 +99,8 @@ pub struct ReplyBudgetDefaults {
     pub formula: u32,
     /// One instrument outlook.
     pub outlook: u32,
+    /// One world-event scan.
+    pub scan: u32,
 }
 
 /// The AI settings as they stand.
@@ -144,6 +148,7 @@ pub(crate) async fn view(state: &AppState) -> ApiResult<AiView> {
         reply_budget_discovery: ai::text_or(state, ai::REPLY_BUDGET_DISCOVERY, "").await?,
         reply_budget_formula: ai::text_or(state, ai::REPLY_BUDGET_FORMULA, "").await?,
         reply_budget_outlook: ai::text_or(state, ai::REPLY_BUDGET_OUTLOOK, "").await?,
+        reply_budget_scan: ai::text_or(state, ai::REPLY_BUDGET_SCAN, "").await?,
         reply_budget_defaults: ReplyBudgetDefaults {
             digest: ai::Job::Digest.default_tokens(),
             call: ai::Job::Call.default_tokens(),
@@ -152,6 +157,7 @@ pub(crate) async fn view(state: &AppState) -> ApiResult<AiView> {
             discovery: ai::Job::Discovery.default_tokens(),
             formula: ai::Job::Formula.default_tokens(),
             outlook: ai::Job::Outlook.default_tokens(),
+            scan: ai::Job::Scan.default_tokens(),
         },
         reply_budget_max: ai::MAX_REPLY_TOKENS,
     })
@@ -190,6 +196,7 @@ pub(crate) struct Changes {
     pub reply_budget_discovery: Option<String>,
     pub reply_budget_formula: Option<String>,
     pub reply_budget_outlook: Option<String>,
+    pub reply_budget_scan: Option<String>,
     pub exa_key: KeyChange,
     pub exa_base: Option<String>,
     pub scheduled_search: Option<bool>,
@@ -263,6 +270,7 @@ pub(crate) fn prepare(state: &AppState, patch: &SettingsPatch) -> ApiResult<Chan
         reply_budget_discovery: budget_field(patch.ai_reply_budget_discovery.as_deref())?,
         reply_budget_formula: budget_field(patch.ai_reply_budget_formula.as_deref())?,
         reply_budget_outlook: budget_field(patch.ai_reply_budget_outlook.as_deref())?,
+        reply_budget_scan: budget_field(patch.ai_reply_budget_scan.as_deref())?,
         exa_key: seal_field(
             state,
             patch.ai_exa_key.as_deref(),
@@ -350,6 +358,7 @@ pub(crate) async fn apply(state: &AppState, user_id: i64, changes: &Changes) -> 
         (ai::REPLY_BUDGET_DISCOVERY, &changes.reply_budget_discovery),
         (ai::REPLY_BUDGET_FORMULA, &changes.reply_budget_formula),
         (ai::REPLY_BUDGET_OUTLOOK, &changes.reply_budget_outlook),
+        (ai::REPLY_BUDGET_SCAN, &changes.reply_budget_scan),
     ] {
         if let Some(value) = value {
             store(state, key, value, user_id, "reply_budget").await?;

@@ -194,6 +194,9 @@ async fn migrations_create_every_table() {
             "user_settings",
             "users",
             "watchlist",
+            "world_scan_confirmations",
+            "world_scan_findings",
+            "world_scans",
         ]
     );
 }

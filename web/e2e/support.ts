@@ -88,6 +88,7 @@ export function signedIn(overrides: Partial<UserView> = {}): Record<string, Stub
           reply_budget_discovery: '',
           reply_budget_formula: '',
           reply_budget_outlook: '',
+          reply_budget_scan: '',
           reply_budget_defaults: {
             digest: 2000,
             call: 1200,
@@ -96,6 +97,7 @@ export function signedIn(overrides: Partial<UserView> = {}): Record<string, Stub
             discovery: 2000,
             formula: 800,
             outlook: 1500,
+            scan: 2000,
           },
           reply_budget_max: 8000,
         },
@@ -272,6 +274,37 @@ export const NO_STRESS = {
   base_currency: 'EUR',
   as_of: '2026-11-25',
   replays: [],
+}
+
+/** One stored world-event scan, with a tagged event that names a holding. */
+export const SCAN = {
+  id: 11,
+  asked_on: '2026-11-25',
+  asked_at: '2026-11-25T09:00:00Z',
+  model: 'mock-model',
+  summary: 'Trade friction between two large economies.',
+  scanned_today: false,
+  findings: [
+    {
+      id: 21,
+      headline: 'New tariffs on machinery',
+      detail: 'Two governments raised tariffs on the other\u2019s machinery imports.',
+      regions: ['europe'],
+      sectors: ['industrials'],
+      currencies: ['eur'],
+      severity: 'high',
+      matched: [
+        {
+          instrument_id: 3,
+          name: 'Nokia',
+          percent: '40',
+          confirmed: false,
+          has_reason: true,
+          broken: false,
+        },
+      ],
+    },
+  ],
 }
 
 /** A holding with no written reason. */

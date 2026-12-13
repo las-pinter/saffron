@@ -50,7 +50,9 @@ providers are configuration.
   News every two hours, with optional AI readings of how a story touches your
   position.
 - **AI that shows its work.** A daily digest, a buy/hold/sell/watch opinion with
-  a measured track record, and an ask box that answers from your own data.
+  a measured track record, a risk outlook scored against the data once its
+  horizon passes, an ask box that answers from your own data, and an on-demand
+  scan of world events matched to what you hold.
   Works with Anthropic, OpenAI, a local Ollama, or OpenCode Go.
 - **Discovery.** A curated, editable universe and a daily scan ranked by fit to
   your portfolio.
