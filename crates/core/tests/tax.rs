@@ -454,3 +454,216 @@ fn an_amount_past_the_decimal_range_is_an_error() {
     .expect_err("two lots at the decimal maximum overflow");
     assert!(error.to_string().contains("overflows"), "{error}");
 }
+
+#[test]
+fn a_sale_that_passes_the_room_is_taxed_with_the_stored_sale() {
+    let transactions = [
+        buy(1, "2025-01-10", "10", "50", "0"),
+        sell(2, "2026-02-01", "6", "100", "0"),
+    ];
+    let accounts = [account(1, AccountKind::BookEntry)];
+    let (_, disposals) = book::read_with_disposals(&accounts, &transactions).expect("a book");
+    let input = tax::Input {
+        year: 2026,
+        disposals: &disposals,
+        dividends: &[],
+        ost: &[],
+        other_capital_income: Decimal::ZERO,
+    };
+    let sale = book::Disposal {
+        transaction_id: 99,
+        account_id: 1,
+        instrument_id: 100,
+        date: date("2026-03-01"),
+        quantity: dec("6"),
+        gross: dec("600"),
+        fee: Decimal::ZERO,
+        lots: vec![book::DisposalLot {
+            acquired: date("2025-01-10"),
+            quantity: dec("6"),
+            unit_cost: dec("50"),
+        }],
+    };
+
+    let simulation = tax::after_selling(&input, &sale).expect("a simulation");
+
+    assert_eq!(simulation.room_before, dec("400"));
+    assert_eq!(simulation.room_after, Decimal::ZERO);
+    // The stored 600 was exempt alone; with the simulated 600 the year passes
+    // 1,000, so both sales are taxed: 300 + 300 of gains at 30%.
+    assert_eq!(simulation.sale.gain, dec("300"));
+    assert_eq!(simulation.sale.rule, Rule::Actual);
+    assert!(!simulation.excluded);
+    assert_eq!(simulation.tax, dec("180"));
+}
+
+#[test]
+fn a_gain_that_stays_under_the_room_is_excluded() {
+    let transactions = [buy(1, "2025-01-10", "10", "50", "0")];
+    let accounts = [account(1, AccountKind::BookEntry)];
+    let (_, disposals) = book::read_with_disposals(&accounts, &transactions).expect("a book");
+    let input = tax::Input {
+        year: 2026,
+        disposals: &disposals,
+        dividends: &[],
+        ost: &[],
+        other_capital_income: Decimal::ZERO,
+    };
+    let sale = book::Disposal {
+        transaction_id: 99,
+        account_id: 1,
+        instrument_id: 100,
+        date: date("2026-03-01"),
+        quantity: dec("5"),
+        gross: dec("500"),
+        fee: Decimal::ZERO,
+        lots: vec![book::DisposalLot {
+            acquired: date("2025-01-10"),
+            quantity: dec("5"),
+            unit_cost: dec("50"),
+        }],
+    };
+
+    let simulation = tax::after_selling(&input, &sale).expect("a simulation");
+
+    assert!(simulation.excluded, "a gain under 1,000 is exempt");
+    assert_eq!(simulation.tax, Decimal::ZERO);
+    assert_eq!(simulation.room_before, dec("1000"));
+    assert_eq!(simulation.room_after, dec("500"));
+}
+
+#[test]
+fn the_deemed_cost_wins_when_it_deducts_more() {
+    let transactions = [buy(1, "2025-01-10", "10", "900", "0")];
+    let accounts = [account(1, AccountKind::BookEntry)];
+    let (_, disposals) = book::read_with_disposals(&accounts, &transactions).expect("a book");
+    let input = tax::Input {
+        year: 2026,
+        disposals: &disposals,
+        dividends: &[],
+        ost: &[],
+        other_capital_income: Decimal::ZERO,
+    };
+    // Two thousand euros of proceeds from a lot bought eleven years earlier:
+    // the deemed forty percent, 800, deducts more than the 360 actual cost, so
+    // the deemed cost wins and the gain is 1,200.
+    let sale = book::Disposal {
+        transaction_id: 99,
+        account_id: 1,
+        instrument_id: 100,
+        date: date("2026-03-01"),
+        quantity: dec("2"),
+        gross: dec("2000"),
+        fee: Decimal::ZERO,
+        lots: vec![book::DisposalLot {
+            acquired: date("2015-01-10"),
+            quantity: dec("2"),
+            unit_cost: dec("180"),
+        }],
+    };
+
+    let simulation = tax::after_selling(&input, &sale).expect("a simulation");
+
+    // Eleven years held: forty percent of 2,000 is 800, more than the 360
+    // actual cost, so the deemed cost wins.
+    assert_eq!(simulation.sale.deemed_cost, dec("800"));
+    assert_eq!(simulation.sale.rule, Rule::Deemed);
+    assert_eq!(simulation.sale.gain, dec("1200"));
+    // The sale passes the 1,000 euro limit, so the 1,200 gain pays 30% alone.
+    assert!(!simulation.excluded);
+    assert_eq!(simulation.tax, dec("360"));
+}
+
+#[test]
+fn a_loss_sale_lowers_the_years_tax() {
+    let stored = book::Disposal {
+        transaction_id: 1,
+        account_id: 1,
+        instrument_id: 100,
+        date: date("2026-02-01"),
+        quantity: dec("1"),
+        gross: dec("2000"),
+        fee: Decimal::ZERO,
+        lots: vec![book::DisposalLot {
+            acquired: date("2025-01-10"),
+            quantity: dec("1"),
+            unit_cost: dec("1000"),
+        }],
+    };
+    let disposals = [stored];
+    let input = tax::Input {
+        year: 2026,
+        disposals: &disposals,
+        dividends: &[],
+        ost: &[],
+        other_capital_income: Decimal::ZERO,
+    };
+    let sale = book::Disposal {
+        transaction_id: 99,
+        account_id: 1,
+        instrument_id: 100,
+        date: date("2026-03-01"),
+        quantity: dec("1"),
+        gross: dec("600"),
+        fee: Decimal::ZERO,
+        lots: vec![book::DisposalLot {
+            acquired: date("2025-06-01"),
+            quantity: dec("1"),
+            unit_cost: dec("1000"),
+        }],
+    };
+
+    let simulation = tax::after_selling(&input, &sale).expect("a simulation");
+
+    // The stored 1,000 gain pays 300 alone; with the 400 loss, 600 is taxed
+    // at 30%, so the sale lowers the year's tax by 120.
+    assert!(!simulation.excluded);
+    assert_eq!(simulation.tax, dec("-120"));
+}
+
+#[test]
+fn a_carried_loss_lowers_the_marginal_tax() {
+    // A 2024 loss of 1,000 sits in the pool when the 2026 sale is priced.
+    let earlier = book::Disposal {
+        transaction_id: 1,
+        account_id: 1,
+        instrument_id: 100,
+        date: date("2024-05-01"),
+        quantity: dec("1"),
+        gross: dec("4000"),
+        fee: Decimal::ZERO,
+        lots: vec![book::DisposalLot {
+            acquired: date("2023-01-10"),
+            quantity: dec("1"),
+            unit_cost: dec("5000"),
+        }],
+    };
+    let disposals = [earlier];
+    let input = tax::Input {
+        year: 2026,
+        disposals: &disposals,
+        dividends: &[],
+        ost: &[],
+        other_capital_income: Decimal::ZERO,
+    };
+    let sale = book::Disposal {
+        transaction_id: 99,
+        account_id: 1,
+        instrument_id: 100,
+        date: date("2026-03-01"),
+        quantity: dec("1"),
+        gross: dec("2000"),
+        fee: Decimal::ZERO,
+        lots: vec![book::DisposalLot {
+            acquired: date("2025-01-10"),
+            quantity: dec("1"),
+            unit_cost: dec("800"),
+        }],
+    };
+
+    let simulation = tax::after_selling(&input, &sale).expect("a simulation");
+
+    // All but 200 of the 1,200 gain is absorbed by the pooled loss.
+    assert_eq!(simulation.sale.gain, dec("1200"));
+    assert_eq!(simulation.tax, dec("60"));
+}

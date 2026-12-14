@@ -29,6 +29,11 @@ fn band_limit() -> Decimal {
     Decimal::new(30_000, 0)
 }
 
+/// The limit of the small-disposal tests, in euro.
+fn small_disposal_limit() -> Decimal {
+    Decimal::new(1_000, 0)
+}
+
 fn rate_low() -> Decimal {
     Decimal::new(30, 2)
 }
@@ -228,6 +233,57 @@ fn year_of(
     Ok(report)
 }
 
+/// A hypothetical sale and what it would cost the year.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Simulation {
+    /// The sale as the estimate would read it.
+    pub sale: Sale,
+    /// The tax the sale would add to the year, after its bands and losses;
+    /// negative when it lowers the year's tax.
+    pub tax: Decimal,
+    /// The small-disposal room before this sale, in euro.
+    pub room_before: Decimal,
+    /// The room left after it, floored at zero.
+    pub room_after: Decimal,
+    /// Whether the small-disposal tests leave the sale out of the year.
+    pub excluded: bool,
+}
+
+/// What selling `sale` would do to `input`'s year.
+///
+/// The estimate is run twice, with and without the sale, so the tax is the
+/// marginal one the year's bands and carried losses give it. `sale` must fall in
+/// `input.year`; its `transaction_id` may be a sentinel, since nothing is
+/// stored.
+pub fn after_selling(input: &Input<'_>, sale: &book::Disposal) -> Result<Simulation, Error> {
+    let before = report(input)?;
+    let mut disposals: Vec<book::Disposal> = input.disposals.to_vec();
+    disposals.push(sale.clone());
+    let after = report(&Input {
+        year: input.year,
+        disposals: &disposals,
+        dividends: input.dividends,
+        ost: input.ost,
+        other_capital_income: input.other_capital_income,
+    })?;
+    let line = after
+        .sales
+        .iter()
+        .find(|line| line.transaction_id == sale.transaction_id && line.date == sale.date)
+        .cloned()
+        .ok_or_else(|| Error::new("the simulated sale is not in the year's estimate"))?;
+    let limit = small_disposal_limit();
+    let sold = sum_of(before.sales.iter().map(|line| line.gross))?;
+    let room_before = (limit - sold).max(Decimal::ZERO);
+    Ok(Simulation {
+        tax: round(after.tax - before.tax),
+        excluded: line.gain != Decimal::ZERO && line.applied == Decimal::ZERO,
+        room_before: round(room_before),
+        room_after: round((room_before - line.gross).max(Decimal::ZERO)),
+        sale: line,
+    })
+}
+
 /// The sale lines of one year, with the small-disposal tests applied.
 fn sales_of(disposals: &[&book::Disposal]) -> Result<Vec<Sale>, Error> {
     let mut sales = Vec::new();
@@ -236,8 +292,8 @@ fn sales_of(disposals: &[&book::Disposal]) -> Result<Vec<Sale>, Error> {
     }
     let gross = sum_of(sales.iter().map(|sale| sale.gross))?;
     let purchase = sum_of(sales.iter().map(|sale| sale.actual_cost))?;
-    let exempt_gain = gross <= Decimal::new(1_000, 0);
-    let exclude_loss = purchase <= Decimal::new(1_000, 0);
+    let exempt_gain = gross <= small_disposal_limit();
+    let exclude_loss = purchase <= small_disposal_limit();
     for sale in &mut sales {
         sale.applied = if (sale.gain > Decimal::ZERO && exempt_gain)
             || (sale.gain < Decimal::ZERO && exclude_loss)
