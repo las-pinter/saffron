@@ -101,7 +101,7 @@ describe('FormulasSection', () => {
             expression: body.expression as string,
             description: body.description as string,
             format: body.format as Formula['format'],
-            alert: { rule_id: 9, enabled: true, push: true },
+            alert: { rule_id: 9, enabled: true, grade: 'info' },
           },
         ]
         return { status: 201, body: formulas[0] }
@@ -125,7 +125,7 @@ describe('FormulasSection', () => {
       format: 'percent',
       show_as_metric: true,
       scope: 'portfolio',
-      alert: { enabled: true, push: true },
+      alert: { enabled: true, grade: 'info' },
     })
     expect(screen.getByText('Alert')).toBeInTheDocument()
   })
@@ -143,7 +143,7 @@ describe('FormulasSection', () => {
             name: body.name as string,
             expression: body.expression as string,
             show_as_metric: body.show_as_metric as boolean,
-            alert: { rule_id: 9, enabled: true, push: true },
+            alert: { rule_id: 9, enabled: true, grade: 'act' },
           },
         ]
         return { status: 201, body: formulas[0] }
@@ -160,6 +160,8 @@ describe('FormulasSection', () => {
     )
     expect(within(form).getByLabelText('Show as a metric')).not.toBeChecked()
     expect(within(form).getByLabelText('Alert when true')).toBeChecked()
+    // A fired sell rule is one to act on, so the template sends it to the phone.
+    expect(within(form).getByLabelText('Reaches')).toHaveValue('act')
 
     await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
 
@@ -172,7 +174,7 @@ describe('FormulasSection', () => {
       format: 'number',
       show_as_metric: false,
       scope: 'holding',
-      alert: { enabled: true, push: true },
+      alert: { enabled: true, grade: 'act' },
     })
   })
 
@@ -267,7 +269,7 @@ describe('FormulasSection', () => {
       name: 'Cash watch',
       format: 'number',
       show_as_metric: false,
-      alert: { rule_id: 10, enabled: true, push: false },
+      alert: { rule_id: 10, enabled: true, grade: 'info' },
       values: [{ account_id: null, kind: 'number', text: '7', unavailable: null }],
     }
     draw(PORTFOLIO, { [`GET ${PATH}`]: { body: [FORMULA, missing, alertOnly] } })
@@ -448,7 +450,7 @@ describe('FormulasSection', () => {
       description: FORMULA.description,
       format: 'percent',
       show_as_metric: true,
-      alert: { enabled: false, push: true },
+      alert: { enabled: false, grade: 'info' },
     })
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove formula Cash ratio' }))

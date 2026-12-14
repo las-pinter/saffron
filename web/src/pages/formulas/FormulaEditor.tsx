@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { CheckField, Field, SelectField } from '@/components/Field'
 import { ErrorText } from '@/components/Feedback'
 import { Button } from '@/components/ui/button'
+import { GradePicker } from '@/alerts/GradePicker'
 import { api } from '@/lib/api'
+import type { Grade } from '@/lib/alerts'
 import type { Account, Portfolio } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
 import {
@@ -51,7 +53,7 @@ export function FormulaEditor({
   const [format, setFormat] = useState<FormulaFormat>(formula?.format ?? 'number')
   const [metric, setMetric] = useState(formula?.show_as_metric ?? true)
   const [alertOn, setAlertOn] = useState(formula?.alert?.enabled ?? false)
-  const [push, setPush] = useState(formula?.alert?.push ?? true)
+  const [grade, setGrade] = useState<Grade>(formula?.alert?.grade ?? 'info')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [preview, setPreview] = useState<FormulaValue[] | null>(null)
@@ -79,6 +81,8 @@ export function FormulaEditor({
     setFormat('number')
     setMetric(false)
     setAlertOn(true)
+    // A fired sell rule is one to act on, so it reaches the phone.
+    setGrade('act')
     changeExpression(template.expression)
   }
 
@@ -134,9 +138,9 @@ export function FormulaEditor({
     const alert =
       formula === null
         ? alertOn
-          ? { alert: { enabled: true, push } }
+          ? { alert: { enabled: true, grade } }
           : {}
-        : { alert: { enabled: alertOn, push } }
+        : { alert: { enabled: alertOn, grade } }
     try {
       if (formula === null) {
         await api.post(path, { ...definition, scope, ...alert })
@@ -242,11 +246,7 @@ export function FormulaEditor({
           onChange={(event) => setAlertOn(event.target.checked)}
         />
         {alertOn ? (
-          <CheckField
-            label={t('formulas.alertPush')}
-            checked={push}
-            onChange={(event) => setPush(event.target.checked)}
-          />
+          <GradePicker label={t('alerts.rules.grade')} value={grade} onChange={setGrade} />
         ) : null}
       </div>
       {nothingEnabled ? (

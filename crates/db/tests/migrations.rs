@@ -529,3 +529,97 @@ async fn the_market_migration_keeps_the_stored_rules_and_seeds_the_signals() {
     .expect("the signals after a second apply");
     assert_eq!(signals, 2);
 }
+
+#[tokio::test]
+async fn the_grade_migration_grades_the_stored_rules_and_alerts() {
+    let pool = upgrade_pool().await;
+    apply_before(&pool, "0029").await;
+    for statement in [
+        "INSERT INTO users (id, username, display_name, created_at)
+         VALUES (1, 'u', 'U', '2026-01-01T00:00:00Z')",
+        "INSERT INTO portfolios (id, owner_id, name, base_currency, created_at)
+         VALUES (1, 1, 'Main', 'EUR', '2026-01-01T00:00:00Z')",
+        "INSERT INTO portfolios (id, owner_id, name, base_currency, created_at)
+         VALUES (2, 1, 'Quiet', 'EUR', '2026-01-01T00:00:00Z')",
+        // Each portfolio watches both signals; portfolio 2 has muted its pushes.
+        "INSERT INTO alert_rules
+            (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (1, 'market_fall', '7', 1, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+                (1, 'market_vix', '30', 1, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+                (2, 'market_fall', '7', 1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+                (2, 'market_vix', '30', 1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+        "INSERT INTO alert_rules
+            (id, portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
+         VALUES (101, 1, 'drawdown', '10', 1, 1, '2026-01-01T00:00:00Z',
+                 '2026-01-01T00:00:00Z'),
+                (102, 1, 'news_impact', '4', 1, 1, '2026-01-01T00:00:00Z',
+                 '2026-01-01T00:00:00Z'),
+                (103, 2, 'news_impact', '4', 1, 0, '2026-01-01T00:00:00Z',
+                 '2026-01-01T00:00:00Z')",
+        "INSERT INTO alerts (id, rule_id, portfolio_id, value, threshold, fired_at)
+         VALUES (1, 101, 1, '12', '10', '2026-01-02T00:00:00Z'),
+                (2, 102, 1, '5', '4', '2026-01-02T00:00:00Z'),
+                (3, 102, 1, '4', '4', '2026-01-02T00:00:00Z')",
+    ] {
+        sqlx::query(statement)
+            .execute(&pool)
+            .await
+            .expect("a fixture row");
+    }
+
+    sqlx::raw_sql(include_str!("../migrations/0029_alert_grades.sql"))
+        .execute(&pool)
+        .await
+        .expect("the grade migration");
+
+    let rules: Vec<(i64, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT portfolio_id, kind, grade, lower_grade FROM alert_rules
+         ORDER BY portfolio_id, kind",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("the graded rules");
+    let graded = |portfolio: i64, kind: &str, grade: &str, lower: Option<&str>| {
+        (
+            portfolio,
+            kind.to_owned(),
+            grade.to_owned(),
+            lower.map(str::to_owned),
+        )
+    };
+    assert_eq!(
+        rules,
+        vec![
+            graded(1, "drawdown", "info", None),
+            graded(1, "market_fall", "act", None),
+            graded(1, "market_vix", "act", None),
+            graded(1, "news_impact", "act", Some("watch")),
+            graded(2, "market_fall", "watch", None),
+            graded(2, "market_vix", "watch", None),
+            graded(2, "news_impact", "watch", Some("watch")),
+        ]
+    );
+
+    // A news alert below impact 5 takes the rule's lower grade.
+    let alerts: Vec<(i64, String, Option<String>)> =
+        sqlx::query_as("SELECT id, grade, pushed_at FROM alerts ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .expect("the graded alerts");
+    assert_eq!(
+        alerts,
+        vec![
+            (1, "info".to_owned(), None),
+            (2, "act".to_owned(), None),
+            (3, "watch".to_owned(), None),
+        ]
+    );
+
+    let push: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pragma_table_info('alert_rules') WHERE name = 'push'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("the columns");
+    assert_eq!(push, 0, "the grade replaces the push flag");
+}

@@ -238,26 +238,40 @@ where
     .await
 }
 
+/// One alert rule a new portfolio starts with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StartingRule<'a> {
+    /// What it watches for.
+    pub kind: &'a str,
+    /// The number it compares against.
+    pub threshold: Option<&'a str>,
+    /// Its grades.
+    pub grades: crate::alerts::Grades<'a>,
+}
+
 /// Creates a portfolio and its starting alert rules in one transaction, so a
 /// failure stores neither.
 pub async fn create_with_rules(
     pool: &SqlitePool,
     portfolio: NewPortfolio<'_>,
-    rules: &[(&str, Option<&str>)],
+    rules: &[StartingRule<'_>],
     now: Timestamp,
 ) -> Result<i64, sqlx::Error> {
     let at = time::to_text(now);
     let mut tx = pool.begin().await?;
     let id = insert(&mut *tx, portfolio, &at).await?;
-    for (kind, threshold) in rules {
+    for rule in rules {
         sqlx::query(
             "INSERT INTO alert_rules
-                (portfolio_id, kind, threshold, enabled, push, created_at, updated_at)
-             VALUES (?, ?, ?, 1, 1, ?, ?)",
+                (portfolio_id, kind, threshold, enabled, grade, lower_grade, created_at,
+                 updated_at)
+             VALUES (?, ?, ?, 1, ?, ?, ?, ?)",
         )
         .bind(id)
-        .bind(kind)
-        .bind(threshold)
+        .bind(rule.kind)
+        .bind(rule.threshold)
+        .bind(rule.grades.grade)
+        .bind(rule.grades.lower)
         .bind(&at)
         .bind(&at)
         .execute(&mut *tx)

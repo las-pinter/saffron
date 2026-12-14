@@ -14,7 +14,7 @@ use crate::{
     users::record_audit,
 };
 
-use super::{entry, threshold::check_threshold};
+use super::{Grade, RuleGrades, entry, grade::has_lower, threshold::check_threshold};
 
 /// What a rule watches for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,8 +113,10 @@ pub struct RuleView {
     pub threshold: Option<String>,
     /// Whether the daily pass considers it.
     pub enabled: bool,
-    /// Whether its alerts also go to the phone.
-    pub push: bool,
+    /// How far its alerts travel.
+    pub grade: Grade,
+    /// The grade of its weaker readings, for the kinds that grade two ways.
+    pub lower_grade: Option<Grade>,
     /// When it was created.
     pub created_at: String,
     /// When it last changed.
@@ -133,7 +135,8 @@ impl TryFrom<alerts::Rule> for RuleView {
             instrument_id: rule.instrument_id,
             threshold: rule.threshold,
             enabled: rule.enabled,
-            push: rule.push,
+            grade: Grade::stored(&rule.grade)?,
+            lower_grade: rule.lower_grade.as_deref().map(Grade::stored).transpose()?,
             created_at: rule.created_at,
             updated_at: rule.updated_at,
         })
@@ -148,8 +151,12 @@ pub struct CreateRequest {
     instrument_id: Option<i64>,
     #[serde(default)]
     threshold: Option<String>,
-    #[serde(default = "push_on")]
-    push: bool,
+    /// The grade; the kind's default when absent.
+    #[serde(default)]
+    grade: Option<Grade>,
+    /// The grade of weaker readings; the kind's default when absent.
+    #[serde(default)]
+    lower_grade: Option<Grade>,
 }
 
 /// Body of `PATCH /api/portfolios/{portfolio_id}/alerts/rules/{rule_id}`.
@@ -160,12 +167,29 @@ pub struct UpdateRequest {
     #[serde(default)]
     enabled: Option<bool>,
     #[serde(default)]
-    push: Option<bool>,
+    grade: Option<Grade>,
+    #[serde(default)]
+    lower_grade: Option<Grade>,
 }
 
-/// A new rule pushes its alerts until its owner says otherwise.
-fn push_on() -> bool {
-    true
+/// The grades a rule of `kind` ends with: `base` with the asked changes laid
+/// over it. A lower grade is refused for a kind that grades one way.
+fn grades_of(
+    kind: RuleKind,
+    base: RuleGrades,
+    grade: Option<Grade>,
+    lower: Option<Grade>,
+) -> ApiResult<RuleGrades> {
+    if lower.is_some() && !has_lower(kind) {
+        return Err(ApiError::bad_request(
+            "lower_grade_not_allowed",
+            "only a news-impact rule grades its weaker readings apart",
+        ));
+    }
+    Ok(RuleGrades {
+        grade: grade.unwrap_or(base.grade),
+        lower: lower.or(base.lower),
+    })
 }
 
 /// `GET /api/portfolios/{portfolio_id}/alerts/rules`
@@ -227,6 +251,12 @@ pub async fn create_rule(
         return Err(market_rule_exists(request.kind));
     }
     let threshold = check_threshold(request.kind, request.threshold.as_deref())?;
+    let grades = grades_of(
+        request.kind,
+        RuleGrades::default_for(request.kind),
+        request.grade,
+        request.lower_grade,
+    )?;
     match (request.kind.names_instrument(), request.instrument_id) {
         (true, None) => {
             return Err(ApiError::bad_request(
@@ -259,7 +289,7 @@ pub async fn create_rule(
         request.kind.as_str(),
         request.instrument_id,
         threshold.as_deref(),
-        request.push,
+        grades.stored(),
         &now,
     )
     .await
@@ -279,7 +309,8 @@ pub async fn create_rule(
         "kind": request.kind.as_str(),
         "instrument_id": request.instrument_id,
         "threshold": threshold,
-        "push": request.push,
+        "grade": grades.grade,
+        "lower_grade": grades.lower,
     })
     .to_string();
     record_audit(
@@ -306,10 +337,14 @@ pub async fn update_rule(
     if kind == RuleKind::Formula {
         return Err(formula_rule_managed());
     }
-    if request.threshold.is_none() && request.enabled.is_none() && request.push.is_none() {
+    if request.threshold.is_none()
+        && request.enabled.is_none()
+        && request.grade.is_none()
+        && request.lower_grade.is_none()
+    {
         return Err(ApiError::bad_request(
             "empty_update",
-            "a change names the threshold, the enabled state, the push flag, or more of them",
+            "a change names the threshold, the enabled state, a grade, or more of them",
         ));
     }
     let threshold = match request.threshold.as_deref() {
@@ -317,7 +352,15 @@ pub async fn update_rule(
         None => existing.threshold.clone(),
     };
     let enabled = request.enabled.unwrap_or(existing.enabled);
-    let push = request.push.unwrap_or(existing.push);
+    let stored_grades = RuleGrades {
+        grade: Grade::stored(&existing.grade)?,
+        lower: existing
+            .lower_grade
+            .as_deref()
+            .map(Grade::stored)
+            .transpose()?,
+    };
+    let grades = grades_of(kind, stored_grades, request.grade, request.lower_grade)?;
     let now = saffron_db::time::to_text(state.clock.now());
     alerts::update_rule(
         &state.pool,
@@ -325,7 +368,7 @@ pub async fn update_rule(
         rule_id,
         threshold.as_deref(),
         enabled,
-        push,
+        grades.stored(),
         &now,
     )
     .await?;
@@ -335,7 +378,8 @@ pub async fn update_rule(
         "rule_id": rule_id,
         "threshold": threshold,
         "enabled": enabled,
-        "push": push,
+        "grade": grades.grade,
+        "lower_grade": grades.lower,
     })
     .to_string();
     record_audit(

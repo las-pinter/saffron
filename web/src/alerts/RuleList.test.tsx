@@ -17,7 +17,8 @@ const PRICE_RULE: RuleView = {
   instrument_id: 3,
   threshold: '55',
   enabled: true,
-  push: true,
+  grade: 'info',
+  lower_grade: null,
   created_at: '2026-11-29T09:00:00Z',
   updated_at: '2026-11-29T09:00:00Z',
 }
@@ -177,7 +178,43 @@ describe('RuleList', () => {
     expect(await screen.findByText('Price above')).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Add an alert rule' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Remove the Price above rule' })).toBeNull()
-    expect(screen.getByLabelText('Push')).toBeDisabled()
+    expect(screen.getByLabelText('Reaches')).toBeDisabled()
+  })
+
+  it('changes how far a rule reaches', async () => {
+    const calls = draw({
+      [`GET ${RULES}`]: { body: [PRICE_RULE] },
+      [`PATCH ${RULES}/1`]: { status: 204 },
+    })
+
+    const picker = await screen.findByLabelText('Reaches')
+    expect(picker).toHaveValue('info')
+    await userEvent.selectOptions(picker, 'Inbox, digest, and phone')
+
+    expect(amount(calls, `${RULES}/1`, 'PATCH')[0]?.body).toEqual({ grade: 'act' })
+  })
+
+  it('grades a news rule twice, by impact', async () => {
+    const news: RuleView = {
+      ...PRICE_RULE,
+      id: 2,
+      kind: 'news_impact',
+      instrument_id: null,
+      threshold: '4',
+      grade: 'act',
+      lower_grade: 'watch',
+    }
+    const calls = draw(
+      { [`GET ${RULES}`]: { body: [news] }, [`PATCH ${RULES}/2`]: { status: 204 } },
+      { scope: 'portfolio', kinds: ['news_impact'] },
+    )
+
+    expect(await screen.findByLabelText('Impact 5 reaches')).toHaveValue('act')
+    const lower = screen.getByLabelText('Lower impact reaches')
+    expect(lower).toHaveValue('watch')
+    await userEvent.selectOptions(lower, 'Inbox')
+
+    expect(amount(calls, `${RULES}/2`, 'PATCH')[0]?.body).toEqual({ lower_grade: 'info' })
   })
 
   it('saves a changed threshold when the field loses focus', async () => {

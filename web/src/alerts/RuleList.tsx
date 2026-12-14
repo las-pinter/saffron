@@ -6,6 +6,7 @@ import { CheckField, Field, SelectField } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import {
+  hasLowerGrade,
   kindHint,
   kindLabel,
   needsThreshold,
@@ -15,6 +16,7 @@ import {
 } from '@/lib/alerts'
 import type { Portfolio } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
+import { GradePicker } from './GradePicker'
 
 interface RuleListProps {
   portfolio: Portfolio
@@ -184,7 +186,7 @@ interface RuleRowProps {
   onRemove: () => void | Promise<void>
 }
 
-/** One rule with its threshold and push switch. */
+/** One rule with its threshold, its switch, and its grades. */
 function RuleRow({ rule, currency, editable, busy, onChange, onRemove }: RuleRowProps) {
   const { t } = useTranslation()
   const [threshold, setThreshold] = useState(rule.threshold ?? '')
@@ -229,12 +231,20 @@ function RuleRow({ rule, currency, editable, busy, onChange, onRemove }: RuleRow
           disabled={!editable || busy}
           onChange={(event) => void onChange({ enabled: event.target.checked })}
         />
-        <CheckField
-          label={t('alerts.rules.push')}
-          checked={rule.push}
+        <GradePicker
+          label={hasLowerGrade(rule.kind) ? t('alerts.rules.topGrade') : t('alerts.rules.grade')}
+          value={rule.grade}
           disabled={!editable || busy}
-          onChange={(event) => void onChange({ push: event.target.checked })}
+          onChange={(grade) => void onChange({ grade })}
         />
+        {hasLowerGrade(rule.kind) && rule.lower_grade !== null ? (
+          <GradePicker
+            label={t('alerts.rules.lowerGrade')}
+            value={rule.lower_grade}
+            disabled={!editable || busy}
+            onChange={(grade) => void onChange({ lower_grade: grade })}
+          />
+        ) : null}
         {editable ? (
           <ConfirmButton
             label={t('common.remove')}

@@ -176,7 +176,7 @@ async fn an_alert_reaches_the_ntfy_server_and_the_inbox() {
     let f = fixture().await;
     let (url, log) = mock_ntfy().await;
     f.configure(&url, "saffron").await;
-    f.rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50" }))
+    f.rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50", "grade": "act" }))
         .await;
 
     let fired = f.run().await;
@@ -199,7 +199,7 @@ async fn the_daily_pass_pushes_after_it_marks_the_day() {
     let f = fixture().await;
     let (url, log) = mock_ntfy().await;
     f.configure(&url, "saffron").await;
-    f.rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50" }))
+    f.rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50", "grade": "act" }))
         .await;
     // 22:00 in Helsinki.
     f.app.advance(jiff::SignedDuration::from_hours(8));
@@ -219,19 +219,20 @@ async fn the_daily_pass_pushes_after_it_marks_the_day() {
 }
 
 #[tokio::test]
-async fn a_rule_with_push_off_reaches_only_the_inbox() {
+async fn a_price_rule_informs_by_default_and_reaches_only_the_inbox() {
     let f = fixture().await;
     let (url, log) = mock_ntfy().await;
     f.configure(&url, "saffron").await;
     let stored = f
-        .rule(json!({
-            "kind": "price_above", "instrument_id": f.stock, "threshold": "50", "push": false,
-        }))
+        .rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50" }))
         .await;
-    assert_eq!(stored["push"], json!(false));
+    assert_eq!(stored["grade"], json!("info"));
+    assert_eq!(stored["lower_grade"], Value::Null);
 
-    assert_eq!(f.run().await.len(), 1);
+    let fired = f.run().await;
 
+    assert_eq!(fired.len(), 1);
+    assert_eq!(fired[0]["grade"], json!("info"));
     assert_eq!(f.inbox().await.len(), 1);
     assert_eq!(pushed(&log).len(), 0);
 }
@@ -249,7 +250,7 @@ async fn the_ntfy_token_is_sent_but_never_shown() {
         .send()
         .await;
     assert_eq!(token.status, StatusCode::OK, "{:?}", token.json());
-    f.rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50" }))
+    f.rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50", "grade": "act" }))
         .await;
 
     f.run().await;
@@ -269,14 +270,14 @@ async fn the_ntfy_token_is_sent_but_never_shown() {
 }
 
 #[tokio::test]
-async fn changing_a_rules_push_switch_silences_it() {
+async fn lowering_a_rules_grade_from_act_silences_it() {
     let f = fixture().await;
     let (url, log) = mock_ntfy().await;
     f.configure(&url, "saffron").await;
     let stored = f
-        .rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50" }))
+        .rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50", "grade": "act" }))
         .await;
-    assert_eq!(stored["push"], json!(true));
+    assert_eq!(stored["grade"], json!("act"));
     let changed = f
         .app
         .call(
@@ -284,16 +285,41 @@ async fn changing_a_rules_push_switch_silences_it() {
             &f.path(&format!("/alerts/rules/{}", stored["id"])),
         )
         .cookie(&f.cookie)
-        .json(json!({ "push": false }))
+        .json(json!({ "grade": "watch" }))
         .send()
         .await;
     assert_eq!(changed.status, StatusCode::OK, "{:?}", changed.json());
-    assert_eq!(changed.json()["push"], json!(false));
+    assert_eq!(changed.json()["grade"], json!("watch"));
 
-    assert_eq!(f.run().await.len(), 1);
+    let fired = f.run().await;
 
+    assert_eq!(fired.len(), 1);
+    assert_eq!(fired[0]["grade"], json!("watch"));
     assert_eq!(f.inbox().await.len(), 1);
     assert_eq!(pushed(&log).len(), 0);
+}
+
+#[tokio::test]
+async fn only_a_news_rule_takes_a_lower_grade() {
+    let f = fixture().await;
+    let reply = f
+        .app
+        .post(&f.path("/alerts/rules"))
+        .cookie(&f.cookie)
+        .json(json!({
+            "kind": "price_above", "instrument_id": f.stock, "threshold": "50",
+            "lower_grade": "info",
+        }))
+        .send()
+        .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{:?}", reply.json());
+    assert_eq!(reply.json()["error"], json!("lower_grade_not_allowed"));
+
+    let news = f
+        .rule(json!({ "kind": "news_impact", "threshold": "4", "lower_grade": "info" }))
+        .await;
+    assert_eq!(news["grade"], json!("act"));
+    assert_eq!(news["lower_grade"], json!("info"));
 }
 
 #[tokio::test]
@@ -435,7 +461,7 @@ async fn a_base_path_and_a_subtopic_reach_the_same_path() {
     let (url, log) = mock_ntfy().await;
     // The URL's path is a prefix; the topic keeps its subtopic.
     f.configure(&format!("{url}/ntfy"), "alerts/phone").await;
-    f.rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50" }))
+    f.rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50", "grade": "act" }))
         .await;
 
     f.run().await;
@@ -465,7 +491,7 @@ async fn a_failed_push_keeps_the_inbox_alert() {
     let f = fixture().await;
     // Nothing listens there.
     f.configure("http://127.0.0.1:1", "saffron").await;
-    f.rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50" }))
+    f.rule(json!({ "kind": "price_above", "instrument_id": f.stock, "threshold": "50", "grade": "act" }))
         .await;
 
     let fired = f.run().await;

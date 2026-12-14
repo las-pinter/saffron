@@ -309,6 +309,7 @@ pub(super) fn fired(
             detail,
             value: decimal::to_text(value),
             threshold: rule.threshold.clone(),
+            grade: rule.grade.clone(),
         },
     }
 }
@@ -374,6 +375,7 @@ async fn store(
             threshold: alert.threshold.clone(),
             fired_at: fired_at.clone(),
             read_at: None,
+            grade: alert.grade.clone(),
         });
     }
     Ok(saved)

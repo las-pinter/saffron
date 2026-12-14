@@ -122,7 +122,8 @@ const RULE = {
   instrument_id: 3,
   threshold: '55',
   enabled: true,
-  push: true,
+  grade: 'act',
+  lower_grade: null,
   created_at: '2026-11-29T09:00:00Z',
   updated_at: '2026-11-29T09:00:00Z',
 }
@@ -140,6 +141,7 @@ const ALERT = {
   threshold: '55',
   fired_at: '2026-11-29T10:00:00Z',
   read_at: null,
+  grade: 'act',
 }
 
 const LINE = 'Nokia is 60 EUR, above 55 EUR'

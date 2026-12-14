@@ -136,10 +136,11 @@ currency. An unavailable value shows its reason.
 A formula with an alert shows a rule in the formula editor. The alert pass runs
 with the other rules after 22:00 in `SAFFRON_TIMEZONE`; a portfolio formula
 raises one alert when it is true, and a holding formula raises one per matching
-instrument. The existing 24-hour cooldown and push setting apply. A formula
-that is missing data, fails, or does not evaluate to true or false is skipped
-and logged; it never fires on a zero substitute. Alert text names the formula
-and, for a holding match, the instrument.
+instrument. The existing 24-hour cooldown applies, and the alert carries the
+rule's grade (`info` unless asked otherwise; a sell-rule template asks
+`act`). A formula that is missing data, fails, or does not evaluate to true
+or false is skipped and logged; it never fires on a zero substitute. Alert text
+names the formula and, for a holding match, the instrument.
 
 A formula can be both a metric and an alert. Deleting it removes its alert rule
 and that rule's alert history.

@@ -16,6 +16,7 @@ bearer token alone.
 - [Market signals](#market-signals)
 - [Formulas and formula alerts](#formulas-and-formula-alerts)
 - [Alert pushes through ntfy](#alert-pushes-through-ntfy)
+- [Alert grades](#alert-grades)
 - [News sources](#news-sources)
 - [News impact](#news-impact)
 - [Finnish tax estimate](#finnish-tax-estimate)
@@ -102,7 +103,8 @@ portfolio's benchmark (its chosen one, or the default) and fires when it has
 fallen at least 7% from its close five trading days earlier. The other watches
 the CBOE volatility index (`^VIX`) and fires when it closes above 30. Both are
 ordinary rules: their thresholds are edited in the alert panel, they can be
-switched off, and they follow the same 24-hour cooldown and push setting.
+switched off, and they follow the same 24-hour cooldown. Both start at grade
+`act`, so a fired signal reaches the phone.
 
 The reading ends at the newest close before today, so a dip that recovers by
 the close is not a fall, and the index is read the same way. A portfolio with no
@@ -123,21 +125,21 @@ portfolio is stored together with its two signals, so it never lacks one.
 
 A formula is a safe expression over one portfolio or one holding. It can show
 as a custom metric on the overview or a holding's page, raise an alert when it
-is true, or do both; a formula alert uses the same inbox, push setting, 22:00
-pass, and 24-hour cooldown as the typed rules. Owners and editors write them;
-every member reads. The editor offers a server-checked preview, the scope's
-field and function reference, and an AI request that fills the expression but
-never saves on its own.
+is true, or do both; a formula alert uses the same inbox, grade, 22:00 pass,
+and 24-hour cooldown as the typed rules, and starts at grade `info`. Owners
+and editors write them; every member reads. The editor offers a server-checked
+preview, the scope's field and function reference, and an AI request that
+fills the expression but never saves on its own.
 
 A new holding formula can start from one of three ready-made sell rules: a
 fall from the peak (20% or more below the highest close in five years), a
 weight cap (more than 10% of the portfolio), and a broken reason. A template
 only fills the form with its name, its description, its format, its line, and
-its alert; saving stores an ordinary formula the owner can change or switch
-off. Saffron warns and never sells. The fall rule skips a holding with no
-stored peak, and the weight cap skips every holding while the portfolio has an
-unpriced one, because the share cannot be measured; the broken-reason rule
-reads no price and fires either way.
+its alert at grade `act`; saving stores an ordinary formula the owner can
+change or switch off. Saffron warns and never sells. The fall rule skips a
+holding with no stored peak, and the weight cap skips every holding while the
+portfolio has an unpriced one, because the share cannot be measured; the
+broken-reason rule reads no price and fires either way.
 
 The full reference — the language, every field and function, the 2,000
 character and 50 formula limits, the one-year performance window, and the API
@@ -159,8 +161,33 @@ curl -X PATCH http://localhost:8640/api/settings \
 
 The token is sealed with `secret.key`, like the two-factor seeds, and never
 comes back from the API. `POST /api/settings/ntfy/test` sends one test message.
-Every rule pushes unless its `push` is turned off; a failed push is logged and
-the alert stays in the inbox.
+Only an alert of grade `act` is pushed (see [Alert grades](#alert-grades)); a
+failed push is logged and the alert stays in the inbox.
+
+## Alert grades
+
+Every rule carries a grade that says how far its alerts travel:
+
+| Grade | Reaches |
+|-------|---------|
+| `info` | the inbox |
+| `watch` | the inbox and the daily digest |
+| `act` | the inbox, the digest, and the phone |
+
+A new rule starts at its kind's default: the two market signals and a news
+impact of 5 are `act`, a news impact below 5 is `watch`, and every other kind,
+custom formulas included, is `info`. A sell-rule template asks for `act`. The
+news-impact rule carries two grades, one for an impact of 5 and one for lower
+impacts; no other kind takes a lower grade. The alert panel and the formula
+editor change a rule's grade, and the API takes `grade` (and `lower_grade` for
+the news rule) on `POST` and `PATCH .../alerts/rules`, and `alert.grade` on a
+formula.
+
+An alert keeps the grade it was raised with, so re-grading a rule does not
+rewrite the inbox; the inbox marks the `watch` and `act` alerts. Rules stored
+before grades existed took their kind's default, except that a market signal or
+news rule whose push was off became `watch`, so nothing started pushing that
+did not push before; rules of the other kinds stopped pushing.
 
 ## News sources
 
@@ -190,7 +217,8 @@ rule has its newest unread items analysed once a local day after 06:00, at most
 twenty per day. The model returns a short summary, a sentiment, an impact from
 1 to 5 on the position, and a confidence; the reading is stored once per item
 and portfolio. An impact at or above the rule's threshold (a whole number from
-1 to 5) raises one alert through the usual inbox and push path. A portfolio
+1 to 5) raises one alert through the usual inbox, graded `act` for an impact of
+5 and `watch` below it unless the rule says otherwise. A portfolio
 carries one news-impact rule; a second is refused with 409 `rule_exists`. The
 prompt carries the position value and weight in the portfolio owner's privacy
 setting, whoever asks for the run. A portfolio without the rule is not

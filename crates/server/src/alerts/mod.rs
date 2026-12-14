@@ -11,11 +11,13 @@
 
 pub mod evaluate;
 mod formula;
+pub mod grade;
 mod market;
 pub mod rules;
 pub mod schedule;
 mod threshold;
 
+pub use grade::{Grade, RuleGrades};
 pub use rules::{CreateRequest, RuleKind, RuleView, UpdateRequest};
 use rules::{create_rule, delete_rule, rules as list_rules, update_rule};
 
@@ -83,6 +85,8 @@ pub struct AlertView {
     pub fired_at: String,
     /// When it was read, if it has been.
     pub read_at: Option<String>,
+    /// The grade it was raised with.
+    pub grade: Grade,
 }
 
 impl TryFrom<Alert> for AlertView {
@@ -91,7 +95,9 @@ impl TryFrom<Alert> for AlertView {
     fn try_from(alert: Alert) -> Result<Self, ApiError> {
         let kind = RuleKind::parse(&alert.kind)
             .ok_or_else(|| ApiError::internal(format!("stored alert kind `{}`", alert.kind)))?;
+        let grade = Grade::stored(&alert.grade)?;
         Ok(Self {
+            grade,
             id: alert.id,
             rule_id: alert.rule_id,
             kind,

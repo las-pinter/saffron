@@ -208,8 +208,8 @@ async fn an_alert_from_last_evening_reaches_the_brief() {
     let f = fixture().await;
     let rule: i64 = sqlx::query_scalar(
         "INSERT INTO alert_rules
-            (portfolio_id, kind, instrument_id, threshold, enabled, push, created_at, updated_at)
-         VALUES (?, 'daily_move', 1, '5', 1, 0, '2026-11-24T20:00:00Z', '2026-11-24T20:00:00Z')
+            (portfolio_id, kind, instrument_id, threshold, enabled, created_at, updated_at)
+         VALUES (?, 'daily_move', 1, '5', 1, '2026-11-24T20:00:00Z', '2026-11-24T20:00:00Z')
          RETURNING id",
     )
     .bind(f.portfolio)

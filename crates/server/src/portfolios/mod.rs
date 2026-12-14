@@ -199,9 +199,13 @@ pub async fn create(
     };
     // The market signals are on from the start, with their default thresholds,
     // and they are stored in the same transaction as the portfolio itself.
-    let rules: Vec<(&str, Option<&str>)> = crate::alerts::MARKET_DEFAULTS
+    let rules: Vec<portfolios::StartingRule<'_>> = crate::alerts::MARKET_DEFAULTS
         .iter()
-        .map(|(kind, threshold)| (kind.as_str(), Some(*threshold)))
+        .map(|(kind, threshold)| portfolios::StartingRule {
+            kind: kind.as_str(),
+            threshold: Some(*threshold),
+            grades: crate::alerts::RuleGrades::default_for(*kind).stored(),
+        })
         .collect();
     let id = portfolios::create_with_rules(&state.pool, new, &rules, state.clock.now())
         .await

@@ -147,7 +147,7 @@ async fn an_editor_creates_reads_changes_and_deletes_a_formula() {
     assert_eq!(changed["name"], json!("Drift"));
     assert_eq!(changed["show_as_metric"], json!(false));
     assert_eq!(changed["alert"]["enabled"], json!(true));
-    assert_eq!(changed["alert"]["push"], json!(true));
+    assert_eq!(changed["alert"]["grade"], json!("info"));
 
     let deleted = f
         .app
@@ -364,12 +364,14 @@ async fn deleting_a_formula_cascades_its_alert_rule_and_alerts() {
         json!({
             "name": "Alert me",
             "expression": "portfolio.total_value > 0",
-            "alert": { "enabled": true, "push": false },
+            "alert": { "enabled": true, "grade": "act" },
         }),
     )
     .await;
     assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.json());
     let created = created.json();
+    // A sell template asks for `act`, and the rule keeps the grade it asked for.
+    assert_eq!(created["alert"]["grade"], json!("act"));
     let id = created["id"].clone();
     let rule = created["alert"]["rule_id"].as_i64().expect("the rule id");
     sqlx::query(
@@ -420,7 +422,7 @@ async fn formula_changes_are_audited() {
     patch(
         &f,
         &id,
-        json!({ "alert": { "enabled": true, "push": false } }),
+        json!({ "alert": { "enabled": true, "grade": "watch" } }),
     )
     .await;
     patch(&f, &id, json!({ "description": "Changed" })).await;
@@ -678,9 +680,12 @@ async fn a_partial_alert_change_keeps_the_enabled_state() {
     assert_eq!(disabled.status, StatusCode::OK, "{:?}", disabled.json());
     assert_eq!(disabled.json()["alert"]["enabled"], json!(false));
 
-    // Changing only the push flag, or sending an empty alert object, must not
+    // Changing only the grade, or sending an empty alert object, must not
     // re-arm a rule the editor turned off.
-    for body in [json!({ "alert": { "push": true } }), json!({ "alert": {} })] {
+    for body in [
+        json!({ "alert": { "grade": "act" } }),
+        json!({ "alert": {} }),
+    ] {
         let changed = patch(&f, &id, body.clone()).await;
         assert_eq!(
             changed.status,
@@ -702,7 +707,7 @@ async fn a_partial_alert_change_keeps_the_enabled_state() {
     let metric_id = metric_only.json()["id"].clone();
     for body in [
         json!({ "alert": {} }),
-        json!({ "alert": { "push": false } }),
+        json!({ "alert": { "grade": "watch" } }),
     ] {
         let changed = patch(&f, &metric_id, body.clone()).await;
         assert_eq!(

@@ -1,20 +1,17 @@
 //! Pushes an alert to the phone through an ntfy server.
 //!
-//! One installation-wide server and topic carry every push; a rule decides whether
-//! its alerts go there. The inbox is written either way, so a failed push costs a
+//! One installation-wide server and topic carry every push; an alert goes there
+//! when its grade is `act`. The inbox is written either way, so a failed push costs a
 //! log line and nothing else.
 
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use saffron_db::{
-    alerts::{self, Alert},
-    settings,
-};
+use saffron_db::{alerts::Alert, settings};
 use url::Url;
 
 use crate::{
-    alerts::RuleKind,
+    alerts::{Grade, RuleKind},
     error::{ApiError, ApiResult},
     secrets::SecretBox,
     state::AppState,
@@ -153,10 +150,14 @@ async fn post(http: &reqwest::Client, ntfy: &Ntfy, title: &str, message: &str) -
     Ok(())
 }
 
-/// Pushes each alert whose rule asks for it; a failure is logged, never returned,
-/// because the alert is already in the inbox.
+/// Pushes each `act` alert; a failure is logged, never returned, because the
+/// alert is already in the inbox.
 pub async fn deliver(state: &AppState, portfolio_name: &str, fired: &[Alert]) {
-    if fired.is_empty() {
+    let acting: Vec<&Alert> = fired
+        .iter()
+        .filter(|alert| Grade::parse(&alert.grade) == Some(Grade::Act))
+        .collect();
+    if acting.is_empty() {
         return;
     }
     let destination = match configured(state).await {
@@ -173,15 +174,12 @@ pub async fn deliver(state: &AppState, portfolio_name: &str, fired: &[Alert]) {
     };
     // A slow or dead server must cost one timeout per pass, not one per alert.
     let mut tasks = tokio::task::JoinSet::new();
-    for alert in fired {
-        let state = state.clone();
+    for alert in acting {
         let destination = destination.clone();
         let http = http.clone();
         let portfolio_name = portfolio_name.to_owned();
         let alert = alert.clone();
-        tasks.spawn(async move {
-            deliver_one(&http, &destination, &state, &portfolio_name, &alert).await
-        });
+        tasks.spawn(async move { deliver_one(&http, &destination, &portfolio_name, &alert).await });
     }
     while let Some(result) = tasks.join_next().await {
         match result {
@@ -192,20 +190,13 @@ pub async fn deliver(state: &AppState, portfolio_name: &str, fired: &[Alert]) {
     }
 }
 
-/// Pushes one alert when its rule asks for a push.
+/// Pushes one alert.
 async fn deliver_one(
     http: &reqwest::Client,
     destination: &Ntfy,
-    state: &AppState,
     portfolio_name: &str,
     alert: &Alert,
 ) -> ApiResult<()> {
-    let Some(rule) = alerts::rule(&state.pool, alert.portfolio_id, alert.rule_id).await? else {
-        return Ok(());
-    };
-    if !rule.push {
-        return Ok(());
-    }
     let instrument = alert
         .instrument_name
         .as_deref()
@@ -337,6 +328,7 @@ mod tests {
             threshold: threshold.map(str::to_owned),
             fired_at: "2026-11-25T12:00:00Z".to_owned(),
             read_at: None,
+            grade: "act".to_owned(),
         }
     }
 

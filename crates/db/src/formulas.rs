@@ -38,8 +38,8 @@ pub struct Formula {
 /// The alert rule a formula is created with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AlertSettings {
-    /// Whether the alert also goes to the phone.
-    pub push: bool,
+    /// The grade of its alerts.
+    pub grade: &'static str,
 }
 
 /// A changed alert setting for an existing formula.
@@ -47,8 +47,8 @@ pub struct AlertSettings {
 pub struct AlertUpdate {
     /// Whether the daily pass considers it.
     pub enabled: bool,
-    /// Whether its alerts also go to the phone.
-    pub push: bool,
+    /// The grade of its alerts.
+    pub grade: &'static str,
 }
 
 /// The fields of a new formula.
@@ -208,7 +208,7 @@ pub async fn create(
     .fetch_one(&mut *tx)
     .await?;
     if let Some(alert) = new.alert {
-        alerts::create_formula_rule_on(&mut tx, new.portfolio_id, id, alert.push, at).await?;
+        alerts::create_formula_rule_on(&mut tx, new.portfolio_id, id, alert.grade, at).await?;
     }
     tx.commit().await?;
     Ok(Formula {
@@ -264,7 +264,7 @@ pub async fn update(
                     portfolio_id,
                     rule.id,
                     update.enabled,
-                    update.push,
+                    update.grade,
                     at,
                 )
                 .await?;
@@ -272,7 +272,7 @@ pub async fn update(
             // A disabled formula still gets no rule: the editor creates it on first
             // enable, and a rule that never existed has no history to keep.
             None if update.enabled => {
-                alerts::create_formula_rule_on(&mut tx, portfolio_id, id, update.push, at).await?;
+                alerts::create_formula_rule_on(&mut tx, portfolio_id, id, update.grade, at).await?;
             }
             None => {}
         }

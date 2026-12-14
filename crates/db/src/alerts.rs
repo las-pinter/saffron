@@ -19,8 +19,10 @@ pub struct Rule {
     pub threshold: Option<String>,
     /// Whether the daily pass considers it.
     pub enabled: bool,
-    /// Whether its alerts also go to the phone.
-    pub push: bool,
+    /// How far its alerts travel: `info`, `watch`, or `act`.
+    pub grade: String,
+    /// The grade of its weaker readings, for the kinds that grade two ways.
+    pub lower_grade: Option<String>,
     /// When it was created, as stored text.
     pub created_at: String,
     /// When it last changed, as stored text.
@@ -54,6 +56,8 @@ pub struct Alert {
     pub fired_at: String,
     /// When it was read, if it has been.
     pub read_at: Option<String>,
+    /// The grade it was raised with.
+    pub grade: String,
 }
 
 /// The fields of an alert about to be stored.
@@ -71,6 +75,8 @@ pub struct NewAlert {
     pub value: String,
     /// The rule's threshold at the time; `None` for a stale-price alert.
     pub threshold: Option<String>,
+    /// The grade it is raised with.
+    pub grade: String,
 }
 
 type RuleRow = (
@@ -81,13 +87,14 @@ type RuleRow = (
     Option<i64>,
     Option<String>,
     i64,
-    i64,
+    String,
+    Option<String>,
     String,
     String,
 );
 
 /// An alert row with its rule's kind: id, rule, kind, portfolio, instrument, detail,
-/// value, threshold, fired at, read at, instrument name, instrument currency.
+/// value, threshold, fired at, read at, instrument name, instrument currency, grade.
 type AlertRow = (
     i64,
     i64,
@@ -101,6 +108,7 @@ type AlertRow = (
     Option<String>,
     String,
     Option<String>,
+    String,
 );
 
 fn alert_of(row: AlertRow) -> Alert {
@@ -117,6 +125,7 @@ fn alert_of(row: AlertRow) -> Alert {
         threshold,
         fired_at,
         read_at,
+        grade,
     ) = row;
     Alert {
         id,
@@ -131,6 +140,7 @@ fn alert_of(row: AlertRow) -> Alert {
         threshold,
         fired_at,
         read_at,
+        grade,
     }
 }
 
@@ -143,7 +153,8 @@ fn rule_of(row: RuleRow) -> Rule {
         formula_id,
         threshold,
         enabled,
-        push,
+        grade,
+        lower_grade,
         created_at,
         updated_at,
     ) = row;
@@ -155,7 +166,8 @@ fn rule_of(row: RuleRow) -> Rule {
         formula_id,
         threshold,
         enabled: enabled != 0,
-        push: push != 0,
+        grade,
+        lower_grade,
         created_at,
         updated_at,
     }
@@ -165,8 +177,8 @@ fn rule_of(row: RuleRow) -> Rule {
 /// managed with its formula, not in this list.
 pub async fn rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sqlx::Error> {
     let rows: Vec<RuleRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, push,
-                created_at, updated_at
+        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, grade,
+                lower_grade, created_at, updated_at
          FROM alert_rules WHERE portfolio_id = ? AND kind <> 'formula' ORDER BY id",
     )
     .bind(portfolio_id)
@@ -178,8 +190,8 @@ pub async fn rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sq
 /// The rules the daily pass considers, by id.
 pub async fn enabled_rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sqlx::Error> {
     let rows: Vec<RuleRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, push,
-                created_at, updated_at
+        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, grade,
+                lower_grade, created_at, updated_at
          FROM alert_rules WHERE portfolio_id = ? AND enabled = 1 ORDER BY id",
     )
     .bind(portfolio_id)
@@ -195,8 +207,8 @@ pub async fn rule(
     id: i64,
 ) -> Result<Option<Rule>, sqlx::Error> {
     let row: Option<RuleRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, push,
-                created_at, updated_at
+        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, grade,
+                lower_grade, created_at, updated_at
          FROM alert_rules WHERE portfolio_id = ? AND id = ?",
     )
     .bind(portfolio_id)
@@ -228,19 +240,21 @@ pub async fn create_rule(
     kind: &str,
     instrument_id: Option<i64>,
     threshold: Option<&str>,
-    push: bool,
+    grades: Grades<'_>,
     at: &str,
 ) -> Result<Rule, sqlx::Error> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO alert_rules
-            (portfolio_id, kind, instrument_id, threshold, enabled, push, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 1, ?, ?, ?) RETURNING id",
+            (portfolio_id, kind, instrument_id, threshold, enabled, grade, lower_grade,
+             created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?) RETURNING id",
     )
     .bind(portfolio_id)
     .bind(kind)
     .bind(instrument_id)
     .bind(threshold)
-    .bind(i64::from(push))
+    .bind(grades.grade)
+    .bind(grades.lower)
     .bind(at)
     .bind(at)
     .fetch_one(pool)
@@ -253,29 +267,42 @@ pub async fn create_rule(
         formula_id: None,
         threshold: threshold.map(str::to_owned),
         enabled: true,
-        push,
+        grade: grades.grade.to_owned(),
+        lower_grade: grades.lower.map(str::to_owned),
         created_at: at.to_owned(),
         updated_at: at.to_owned(),
     })
 }
 
-/// Changes a rule's threshold and enabled state; false when it does not exist.
+/// A rule's grade, and the grade of its weaker readings when its kind has one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Grades<'a> {
+    /// The grade of the rule's alerts.
+    pub grade: &'a str,
+    /// The grade of its weaker readings.
+    pub lower: Option<&'a str>,
+}
+
+/// Changes a rule's threshold, enabled state, and grades; false when it does not
+/// exist.
 pub async fn update_rule(
     pool: &SqlitePool,
     portfolio_id: i64,
     id: i64,
     threshold: Option<&str>,
     enabled: bool,
-    push: bool,
+    grades: Grades<'_>,
     at: &str,
 ) -> Result<bool, sqlx::Error> {
     let changed = sqlx::query(
-        "UPDATE alert_rules SET threshold = ?, enabled = ?, push = ?, updated_at = ?
+        "UPDATE alert_rules SET threshold = ?, enabled = ?, grade = ?, lower_grade = ?,
+                updated_at = ?
          WHERE portfolio_id = ? AND id = ?",
     )
     .bind(threshold)
     .bind(i64::from(enabled))
-    .bind(i64::from(push))
+    .bind(grades.grade)
+    .bind(grades.lower)
     .bind(at)
     .bind(portfolio_id)
     .bind(id)
@@ -301,8 +328,8 @@ pub(crate) async fn formula_rule_on(
     formula_id: i64,
 ) -> Result<Option<Rule>, sqlx::Error> {
     let row: Option<RuleRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, push,
-                created_at, updated_at
+        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, grade,
+                lower_grade, created_at, updated_at
          FROM alert_rules WHERE portfolio_id = ? AND formula_id = ? AND kind = 'formula'",
     )
     .bind(portfolio_id)
@@ -315,8 +342,8 @@ pub(crate) async fn formula_rule_on(
 /// Every formula rule of `portfolio_id`, by rule id.
 pub async fn formula_rules(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Rule>, sqlx::Error> {
     let rows: Vec<RuleRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, push,
-                created_at, updated_at
+        "SELECT id, portfolio_id, kind, instrument_id, formula_id, threshold, enabled, grade,
+                lower_grade, created_at, updated_at
          FROM alert_rules WHERE portfolio_id = ? AND kind = 'formula' ORDER BY id",
     )
     .bind(portfolio_id)
@@ -330,17 +357,17 @@ pub(crate) async fn create_formula_rule_on(
     connection: &mut SqliteConnection,
     portfolio_id: i64,
     formula_id: i64,
-    push: bool,
+    grade: &str,
     at: &str,
 ) -> Result<Rule, sqlx::Error> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO alert_rules
-            (portfolio_id, kind, formula_id, threshold, enabled, push, created_at, updated_at)
+            (portfolio_id, kind, formula_id, threshold, enabled, grade, created_at, updated_at)
          VALUES (?, 'formula', ?, NULL, 1, ?, ?, ?) RETURNING id",
     )
     .bind(portfolio_id)
     .bind(formula_id)
-    .bind(i64::from(push))
+    .bind(grade)
     .bind(at)
     .bind(at)
     .fetch_one(connection)
@@ -353,28 +380,29 @@ pub(crate) async fn create_formula_rule_on(
         formula_id: Some(formula_id),
         threshold: None,
         enabled: true,
-        push,
+        grade: grade.to_owned(),
+        lower_grade: None,
         created_at: at.to_owned(),
         updated_at: at.to_owned(),
     })
 }
 
-/// Sets a formula rule's enabled and push flags on a caller's transaction; false
+/// Sets a formula rule's enabled flag and grade on a caller's transaction; false
 /// when the portfolio has no such formula rule.
 pub(crate) async fn set_rule_enabled_on(
     connection: &mut SqliteConnection,
     portfolio_id: i64,
     id: i64,
     enabled: bool,
-    push: bool,
+    grade: &str,
     at: &str,
 ) -> Result<bool, sqlx::Error> {
     let changed = sqlx::query(
-        "UPDATE alert_rules SET enabled = ?, push = ?, updated_at = ?
+        "UPDATE alert_rules SET enabled = ?, grade = ?, updated_at = ?
          WHERE portfolio_id = ? AND id = ? AND kind = 'formula'",
     )
     .bind(i64::from(enabled))
-    .bind(i64::from(push))
+    .bind(grade)
     .bind(at)
     .bind(portfolio_id)
     .bind(id)
@@ -462,8 +490,8 @@ pub(crate) async fn record_on(
     }
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO alerts
-            (rule_id, portfolio_id, instrument_id, detail, value, threshold, fired_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            (rule_id, portfolio_id, instrument_id, detail, value, threshold, fired_at, grade)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(alert.rule_id)
     .bind(alert.portfolio_id)
@@ -472,6 +500,7 @@ pub(crate) async fn record_on(
     .bind(&alert.value)
     .bind(&alert.threshold)
     .bind(fired_at)
+    .bind(&alert.grade)
     .fetch_one(&mut *tx)
     .await?;
     Ok(Some(id))
@@ -486,7 +515,7 @@ pub async fn recent(
 ) -> Result<Vec<Alert>, sqlx::Error> {
     let rows: Vec<AlertRow> = sqlx::query_as(
         "SELECT a.id, a.rule_id, r.kind, a.portfolio_id, a.instrument_id, a.detail,
-                i.name, i.currency, a.value, a.threshold, a.fired_at, a.read_at
+                i.name, i.currency, a.value, a.threshold, a.fired_at, a.read_at, a.grade
          FROM alerts a
          JOIN alert_rules r ON r.id = a.rule_id
          LEFT JOIN instruments i ON i.id = a.instrument_id

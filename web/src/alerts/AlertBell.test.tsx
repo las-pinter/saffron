@@ -22,6 +22,7 @@ const ALERT: AlertView = {
   threshold: '55',
   fired_at: '2026-11-29T10:00:00Z',
   read_at: null,
+  grade: 'info',
 }
 
 const LINE = 'Nokia is 60 EUR, above 55 EUR'

@@ -16,6 +16,7 @@ const DRIFT: AlertView = {
   threshold: '2',
   fired_at: '2026-11-29T10:30:00Z',
   read_at: null,
+  grade: 'info',
 }
 
 describe('alertLine', () => {
@@ -103,7 +104,8 @@ describe('thresholdText', () => {
     instrument_id: null,
     threshold: '4',
     enabled: true,
-    push: true,
+    grade: 'act',
+    lower_grade: 'watch',
     created_at: '2026-11-29T09:00:00Z',
     updated_at: '2026-11-29T09:00:00Z',
   }

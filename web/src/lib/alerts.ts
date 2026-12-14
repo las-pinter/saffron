@@ -16,15 +16,28 @@ export type RuleKind =
   | 'market_vix'
   | 'formula'
 
+/** How far an alert travels: the inbox, also the digest, also the phone. */
+export type Grade = 'info' | 'watch' | 'act'
+
+/** Every grade, weakest first. */
+export const GRADES: readonly Grade[] = ['info', 'watch', 'act']
+
 export interface RuleView {
   id: number
   kind: RuleKind
   instrument_id: number | null
   threshold: string | null
   enabled: boolean
-  push: boolean
+  grade: Grade
+  /** The grade of weaker readings, for the kinds that grade two ways. */
+  lower_grade: Grade | null
   created_at: string
   updated_at: string
+}
+
+/** Whether a rule of `kind` grades its weaker readings apart. */
+export function hasLowerGrade(kind: RuleKind): boolean {
+  return kind === 'news_impact'
 }
 
 export interface AlertView {
@@ -40,6 +53,7 @@ export interface AlertView {
   threshold: string | null
   fired_at: string
   read_at: string | null
+  grade: Grade
 }
 
 /** The kinds a rule on one instrument can watch. */

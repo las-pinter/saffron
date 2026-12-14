@@ -822,7 +822,9 @@
       "thresholdHint": "A price, or a number of percent or points.",
       "add": "Add rule",
       "enabled": "Active",
-      "push": "Push",
+      "grade": "Reaches",
+      "topGrade": "Impact 5 reaches",
+      "lowerGrade": "Lower impact reaches",
       "removeLabel": "Remove the {{kind}} rule",
       "removeConfirm": "Remove it",
       "instrumentTitle": "Alert rules",
@@ -830,6 +832,15 @@
       "portfolioTitle": "Portfolio rules",
       "portfolioHint": "Drawdown, drift, concentration, stale prices, and news impact.",
       "impactHint": "A whole number from 1 to 5; a reading at or above it alerts."
+    },
+    "grade": {
+      "info": "Inbox",
+      "watch": "Inbox and digest",
+      "act": "Inbox, digest, and phone"
+    },
+    "gradeBadge": {
+      "watch": "Watch",
+      "act": "Act"
     },
     "attention": {
       "none": "Nothing needs your attention",
@@ -1101,7 +1112,6 @@
     "formatCurrency": "Portfolio currency",
     "showAsMetric": "Show as a metric",
     "alertWhenTrue": "Alert when true",
-    "alertPush": "Also send to the phone",
     "preview": "Preview",
     "previewing": "Checking…",
     "previewResult": "Preview: {{value}}",

@@ -149,7 +149,7 @@ const ALERT_FORMULA = {
   description: '',
   format: 'number',
   show_as_metric: false,
-  alert: { rule_id: 9, enabled: true, push: true },
+  alert: { rule_id: 9, enabled: true, grade: 'info' },
   values: [{ account_id: null, kind: 'boolean', text: 'true', unavailable: null }],
   created_at: '2026-12-01T10:05:00Z',
   updated_at: '2026-12-01T10:05:00Z',

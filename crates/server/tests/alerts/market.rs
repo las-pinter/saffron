@@ -92,7 +92,7 @@ async fn a_new_portfolio_watches_both_market_signals() {
         .expect("the fall rule");
     assert_eq!(fall["threshold"], json!("7"));
     assert_eq!(fall["enabled"], json!(true));
-    assert_eq!(fall["push"], json!(true));
+    assert_eq!(fall["grade"], json!("act"));
     let vix = rules
         .iter()
         .find(|rule| rule["kind"] == json!("market_vix"))

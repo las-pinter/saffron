@@ -24,6 +24,7 @@ const ALERT: AlertView = {
   threshold: '55',
   fired_at: '2026-11-29T10:00:00Z',
   read_at: null,
+  grade: 'info',
 }
 
 const READ: AlertView = { ...ALERT, id: 6, read_at: '2026-11-29T11:00:00Z' }
@@ -41,6 +42,7 @@ const DRAW: AlertView = {
   threshold: '10',
   fired_at: '2026-11-29T10:30:00Z',
   read_at: null,
+  grade: 'act',
 }
 
 function draw(routes: Routes) {
@@ -78,6 +80,18 @@ describe('AttentionList', () => {
     const link = band.getByRole('link', { name: 'Nokia is 60 EUR, above 55 EUR' })
     expect(link).toHaveAttribute('href', '/holdings/3')
     expect(band.getAllByRole('link')).toHaveLength(1)
+  })
+
+  it('marks an alert to act on and leaves an informing one plain', async () => {
+    draw({
+      [`GET ${ALERTS}`]: { body: [ALERT, DRAW] },
+      [`GET ${ALERTS}/unread`]: { body: { count: 2 } },
+    })
+
+    const band = within(await screen.findByRole('region', { name: '2 things need your attention' }))
+    const [informing, acting] = band.getAllByRole('listitem')
+    expect(within(acting as HTMLElement).getByText(/Act/)).toBeInTheDocument()
+    expect(within(informing as HTMLElement).queryByText(/Act|Watch/)).toBeNull()
   })
 
   it('asks for four unread alerts', async () => {
