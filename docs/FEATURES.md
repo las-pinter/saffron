@@ -183,6 +183,13 @@ editor change a rule's grade, and the API takes `grade` (and `lower_grade` for
 the news rule) on `POST` and `PATCH .../alerts/rules`, and `alert.grade` on a
 formula.
 
+At most three `act` alerts are pushed in one local day (`SAFFRON_TIMEZONE`),
+counted across every portfolio of the installation, since they share one ntfy
+topic; a fourth stays in the inbox and the digest. A slot is spent when the
+push is attempted, so a push the server refuses still counts, and nothing is
+counted while ntfy is not configured. The daily digest lists the `watch` and
+`act` alerts of the last 24 hours; `info` alerts stay out of it.
+
 An alert keeps the grade it was raised with, so re-grading a rule does not
 rewrite the inbox; the inbox marks the `watch` and `act` alerts. Rules stored
 before grades existed took their kind's default, except that a market signal or
@@ -697,17 +704,16 @@ state.
 
 With `digest_on` enabled through the settings API (the example below) and an AI
 provider configured, every active portfolio gets a morning brief at 07:00 in the
-installation zone: its value, its cash, and its holdings, the alerts that
-fired, the newest news with their readings, and the newest calls. The facts
-name cash when it is non-zero, and say when a cash balance has no rate, so a
-total that differs from the holdings is explained rather than read as a data
-error. The brief is stored (the newest and the last thirty are returned by
-`GET /api/portfolios/{id}/digest` and `/digest/history`) and pushed once when
-ntfy is configured. The job is off until an administrator turns it on, and it
-writes one brief per portfolio per local
-day: a transient failure is retried on the next tick, a permanent one (no
-provider, no budget, a blank brief) marks the day, and a stored day is never
-written twice:
+installation zone: its value, its cash, and its holdings, the `watch` and `act`
+alerts that fired, the newest news with their readings, and the newest calls.
+The facts name cash when it is non-zero, and say when a cash balance has no
+rate, so a total that differs from the holdings is explained rather than read
+as a data error. The brief is stored (the newest and the last thirty are
+returned by `GET /api/portfolios/{id}/digest` and `/digest/history`) and pushed
+once when ntfy is configured. The job is off until an administrator turns it
+on, and it writes one brief per portfolio per local day: a transient failure
+is retried on the next tick, a permanent one (no provider, no budget, a blank
+brief) marks the day, and a stored day is never written twice:
 
 ```sh
 curl -X PATCH http://localhost:8640/api/settings \

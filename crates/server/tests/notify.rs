@@ -300,6 +300,53 @@ async fn lowering_a_rules_grade_from_act_silences_it() {
 }
 
 #[tokio::test]
+async fn a_fourth_act_alert_in_a_day_stays_in_the_inbox() {
+    let f = fixture().await;
+    let (url, log) = mock_ntfy().await;
+    f.configure(&url, "saffron").await;
+    for threshold in ["10", "20", "30", "40"] {
+        f.rule(json!({
+            "kind": "price_above", "instrument_id": f.stock, "threshold": threshold,
+            "grade": "act",
+        }))
+        .await;
+    }
+
+    // 22:00 in Helsinki: the daily pass fires all four.
+    f.app.advance(jiff::SignedDuration::from_hours(8));
+    let tick = saffron_server::alerts::tick;
+    assert_eq!(tick(&f.app.state).await.expect("the pass"), 4);
+
+    assert_eq!(f.inbox().await.len(), 4, "every alert is in the inbox");
+    assert_eq!(pushed(&log).len(), 3, "three act pushes a day at most");
+
+    // The next local day opens three new slots, and the cooldown has passed.
+    f.app.advance(jiff::SignedDuration::from_hours(24));
+    assert_eq!(tick(&f.app.state).await.expect("the next pass"), 4);
+    assert_eq!(pushed(&log).len(), 6);
+}
+
+#[tokio::test]
+async fn an_unconfigured_push_spends_no_slot() {
+    let f = fixture().await;
+    for threshold in ["10", "20", "30"] {
+        f.rule(json!({
+            "kind": "price_above", "instrument_id": f.stock, "threshold": threshold,
+            "grade": "act",
+        }))
+        .await;
+    }
+    assert_eq!(f.run().await.len(), 3);
+
+    let pushed_at: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM alerts WHERE pushed_at IS NOT NULL")
+            .fetch_one(&f.app.state.pool)
+            .await
+            .expect("the pushed count");
+    assert_eq!(pushed_at, 0);
+}
+
+#[tokio::test]
 async fn only_a_news_rule_takes_a_lower_grade() {
     let f = fixture().await;
     let reply = f

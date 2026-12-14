@@ -7,7 +7,10 @@
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use saffron_db::{alerts::Alert, settings};
+use saffron_db::{
+    alerts::{self, Alert},
+    settings,
+};
 use url::Url;
 
 use crate::{
@@ -19,6 +22,10 @@ use crate::{
 
 /// How much of a digest a push carries.
 const PUSH_CHARS: usize = 800;
+
+/// The most `act` alerts pushed in one local day across the installation; the
+/// rest stay in the inbox.
+pub const ACT_PUSHES_PER_DAY: i64 = 3;
 
 /// Where the ntfy server is.
 pub const NTFY_URL: &str = "ntfy.url";
@@ -150,8 +157,8 @@ async fn post(http: &reqwest::Client, ntfy: &Ntfy, title: &str, message: &str) -
     Ok(())
 }
 
-/// Pushes each `act` alert; a failure is logged, never returned, because the
-/// alert is already in the inbox.
+/// Pushes each `act` alert while the day's push cap allows; a failure is
+/// logged, never returned, because the alert is already in the inbox.
 pub async fn deliver(state: &AppState, portfolio_name: &str, fired: &[Alert]) {
     let acting: Vec<&Alert> = fired
         .iter()
@@ -160,6 +167,7 @@ pub async fn deliver(state: &AppState, portfolio_name: &str, fired: &[Alert]) {
     if acting.is_empty() {
         return;
     }
+    // Without a destination nothing is sent, so no slot is spent.
     let destination = match configured(state).await {
         Ok(Some(destination)) => destination,
         Ok(None) => return,
@@ -168,6 +176,21 @@ pub async fn deliver(state: &AppState, portfolio_name: &str, fired: &[Alert]) {
             return;
         }
     };
+    let claimed = match claim(state, &acting).await {
+        Ok(claimed) => claimed,
+        Err(error) => {
+            tracing::warn!(%error, "cannot claim the day's push slots");
+            return;
+        }
+    };
+    let acting: Vec<&Alert> = acting
+        .into_iter()
+        .filter(|alert| claimed.contains(&alert.id))
+        .collect();
+    if acting.is_empty() {
+        tracing::info!("the day's act pushes are spent; the alerts stay in the inbox");
+        return;
+    }
     let Ok(http) = http() else {
         tracing::warn!("cannot build the notification client");
         return;
@@ -188,6 +211,31 @@ pub async fn deliver(state: &AppState, portfolio_name: &str, fired: &[Alert]) {
             Err(error) => tracing::warn!(%error, "an alert push did not finish"),
         }
     }
+}
+
+/// Claims a slot of today's push cap for each of `acting`, returning the ids
+/// that got one. The day is the installation's local day; a slot is spent when
+/// it is claimed, so a push that then fails still counts.
+async fn claim(state: &AppState, acting: &[&Alert]) -> ApiResult<Vec<i64>> {
+    let now = state.clock.now();
+    let today = now
+        .to_zoned_datetime(state.timezone.clone())
+        .start_of_day()
+        .map_err(|error| ApiError::internal(format!("the local day has no start: {error}")))?;
+    let tomorrow = today
+        .tomorrow()
+        .map_err(|error| ApiError::internal(format!("the local day has no end: {error}")))?;
+    let from = saffron_db::time::to_text(today.timestamp());
+    let until = saffron_db::time::to_text(tomorrow.timestamp());
+    let ids: Vec<i64> = acting.iter().map(|alert| alert.id).collect();
+    Ok(alerts::claim_pushes(
+        &state.pool,
+        &ids,
+        (&from, &until),
+        ACT_PUSHES_PER_DAY,
+        &saffron_db::time::to_text(now),
+    )
+    .await?)
 }
 
 /// Pushes one alert.

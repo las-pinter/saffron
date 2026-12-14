@@ -204,7 +204,7 @@ pub(crate) async fn switch_on(f: &Fixture) {
 }
 
 #[tokio::test]
-async fn an_alert_from_last_evening_reaches_the_brief() {
+async fn a_watched_alert_from_last_evening_reaches_the_brief_and_an_informing_one_does_not() {
     let f = fixture().await;
     let rule: i64 = sqlx::query_scalar(
         "INSERT INTO alert_rules
@@ -217,14 +217,16 @@ async fn an_alert_from_last_evening_reaches_the_brief() {
     .await
     .expect("insert the rule");
     sqlx::query(
-        "INSERT INTO alerts (rule_id, portfolio_id, instrument_id, value, threshold, fired_at)
-         VALUES (?, ?, 1, '6.2', '5', '2026-11-24T20:00:00Z')",
+        "INSERT INTO alerts
+            (rule_id, portfolio_id, instrument_id, value, threshold, fired_at, grade)
+         VALUES (?1, ?2, 1, '6.2', '5', '2026-11-24T20:00:00Z', 'watch'),
+                (?1, ?2, 1, '7.4', '5', '2026-11-24T20:30:00Z', 'info')",
     )
     .bind(rule)
     .bind(f.portfolio)
     .execute(&f.app.state.pool)
     .await
-    .expect("insert the alert");
+    .expect("insert the alerts");
     script(&f, vec![answer("A brief.")]);
 
     run_digest(&f).await;
@@ -234,6 +236,7 @@ async fn an_alert_from_last_evening_reaches_the_brief() {
         body.contains("Nokia moved 6.2% today (threshold 5%)"),
         "{body}"
     );
+    assert!(!body.contains("7.4%"), "an info alert stays out: {body}");
     assert!(!body.contains("No alerts fired."), "{body}");
 }
 

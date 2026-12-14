@@ -165,11 +165,11 @@ async fn brief(state: &AppState, portfolio: &Portfolio) -> ApiResult<ChatRequest
     }
     // The daily alert pass runs at 22:00, so the brief looks back a full day,
     // not from local midnight.
+    // Only `watch` and `act` alerts reach the brief; `info` stays in the inbox.
     let since = time::to_text(state.clock.now() - jiff::SignedDuration::from_hours(24));
-    let alerts = alerts::recent(&state.pool, portfolio.id, ALERT_ITEMS, false).await?;
+    let alerts = alerts::graded_since(&state.pool, portfolio.id, &since, ALERT_ITEMS).await?;
     let alerts: Vec<String> = alerts
         .iter()
-        .filter(|alert| alert.fired_at >= since)
         .map(|alert| alert_line(&portfolio.name, alert))
         .collect();
     let news = crate::news::read::for_portfolio(state, portfolio.id, NEWS_ITEMS, None).await?;

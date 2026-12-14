@@ -530,6 +530,70 @@ pub async fn recent(
     Ok(rows.into_iter().map(alert_of).collect())
 }
 
+/// The alerts of `portfolio_id` graded `watch` or `act` that fired at or after
+/// `since`, newest first: the ones a digest carries.
+pub async fn graded_since(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    since: &str,
+    limit: i64,
+) -> Result<Vec<Alert>, sqlx::Error> {
+    let rows: Vec<AlertRow> = sqlx::query_as(
+        "SELECT a.id, a.rule_id, r.kind, a.portfolio_id, a.instrument_id, a.detail,
+                i.name, i.currency, a.value, a.threshold, a.fired_at, a.read_at, a.grade
+         FROM alerts a
+         JOIN alert_rules r ON r.id = a.rule_id
+         LEFT JOIN instruments i ON i.id = a.instrument_id
+         WHERE a.portfolio_id = ? AND a.grade IN ('watch', 'act') AND a.fired_at >= ?
+         ORDER BY a.fired_at DESC, a.id DESC LIMIT ?",
+    )
+    .bind(portfolio_id)
+    .bind(since)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(alert_of).collect())
+}
+
+/// Claims push slots for `ids` and returns the ids that got one, lowest first.
+///
+/// At most `cap` alerts carry a `pushed_at` in `[from, until)`; a claimed alert
+/// is stamped `at`. One statement counts and stamps, so two passes at once
+/// cannot both take the last slot. An alert already pushed is not claimed again.
+pub async fn claim_pushes(
+    pool: &SqlitePool,
+    ids: &[i64],
+    window: (&str, &str),
+    cap: i64,
+    at: &str,
+) -> Result<Vec<i64>, sqlx::Error> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (from, until) = window;
+    let list = serde_json::to_string(ids).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+    let mut claimed: Vec<i64> = sqlx::query_scalar(
+        "UPDATE alerts SET pushed_at = ?
+         WHERE id IN (
+             SELECT id FROM alerts
+             WHERE id IN (SELECT value FROM json_each(?)) AND pushed_at IS NULL
+             ORDER BY id
+             LIMIT max(0, ? - (SELECT count(*) FROM alerts
+                               WHERE pushed_at >= ? AND pushed_at < ?))
+         )
+         RETURNING id",
+    )
+    .bind(at)
+    .bind(list)
+    .bind(cap)
+    .bind(from)
+    .bind(until)
+    .fetch_all(pool)
+    .await?;
+    claimed.sort_unstable();
+    Ok(claimed)
+}
+
 /// Marks one alert read; false when the portfolio has no such alert.
 pub async fn mark_read(
     pool: &SqlitePool,
