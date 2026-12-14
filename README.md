@@ -51,8 +51,9 @@ providers are configuration.
   position.
 - **AI that shows its work.** A daily digest, a buy/hold/sell/watch opinion with
   a measured track record, a risk outlook scored against the data once its
-  horizon passes, an ask box that answers from your own data, and an on-demand
-  scan of world events matched to what you hold.
+  horizon passes, an ask box that answers from your own data, an on-demand
+  scan of world events matched to what you hold, and a weekly risk review that
+  sets each risk figure beside last week's.
   Works with Anthropic, OpenAI, a local Ollama, or OpenCode Go.
 - **Discovery.** A curated, editable universe and a daily scan ranked by fit to
   your portfolio.

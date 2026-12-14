@@ -172,6 +172,8 @@
       "newsHint": "Fetched for the instruments your portfolios hold. Google News is used as a personal, non-commercial feed.",
       "discoveryReview": "AI review of the discovery list",
       "discoveryHint": "Writes a short note on the ten best-fitting candidates of each portfolio, once a day at 08:00. Off until you turn it on.",
+      "weeklyReview": "Weekly risk review",
+      "weeklyReviewHint": "Each Sunday after 22:30, stores every portfolio's risk figures and exposure beside last week's, with a short AI note, and pushes it once. Off until you turn it on.",
       "saved": "Saved.",
       "ntfyTitle": "Alert pushes (ntfy)",
       "ntfyDescription": "Sends alerts to a phone through an ntfy server. The inbox keeps every alert either way.",
@@ -251,7 +253,8 @@
       "scheduledSearchHint": "The daily brief, the news reading, an instrument outlook, and a world-event scan. The ask box has its own switch. The brief and the news reading search through Exa; the outlook and the scan use the provider's own search when it has one.",
       "endpointRefused": "The stored AI endpoint cannot be used: it needs https unless it is local, and it must not carry a user name or password. Correct it below.",
       "budgetOutlook": "Outlook budget",
-      "budgetScan": "World scan budget"
+      "budgetScan": "World scan budget",
+      "budgetReview": "Weekly review budget"
     }
   },
   "portfolio": {
@@ -699,6 +702,37 @@
       "volatility": "The last year's volatility of the portfolio's value, annualised from the daily series with deposits and withdrawals taken out.",
       "drawdown": "The largest fall from a peak in the last five years, deposits and withdrawals taken out."
     }
+  },
+  "review": {
+    "title": "Weekly review",
+    "description": "Each Sunday evening: the risk figures and exposure beside last week's, the week's alerts, and a short AI note.",
+    "empty": "No review yet. Once an administrator turns the weekly review on, one is written each Sunday evening.",
+    "week": "Week ending {{date}}",
+    "first": "This is the first review; next week's compares with it.",
+    "figures": "Risk figures this week",
+    "lastWeek": "last week {{value}}, {{level}}",
+    "moved": "Exposure that moved",
+    "noMove": "No share moved by a point or more.",
+    "share": "{{dimension}} {{key}}: {{percent}}, last week {{before}}",
+    "dimension": {
+      "asset_class": "Asset class",
+      "region": "Region",
+      "sector": "Sector",
+      "currency": "Currency"
+    },
+    "alerts_one": "One alert this week",
+    "alerts_other": "{{count}} alerts this week",
+    "alertCount": "{{kind}}, {{grade}}: {{count}}",
+    "grade": {
+      "info": "info",
+      "watch": "watch",
+      "act": "act"
+    },
+    "noNote": "No AI note: no provider wrote one this week.",
+    "noteBy": "Written by {{model}}. Speculation, not a forecast.",
+    "earlier": "Earlier reviews",
+    "summary_one": "Week ending {{date}}: {{red}} red, {{amber}} amber, one alert",
+    "summary_other": "Week ending {{date}}: {{red}} red, {{amber}} amber, {{count}} alerts"
   },
   "stress": {
     "title": "Stress tests",

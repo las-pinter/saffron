@@ -136,6 +136,7 @@ describe('AiSection', () => {
       ai_reply_budget_formula: '',
       ai_reply_budget_outlook: '',
       ai_reply_budget_scan: '',
+      ai_reply_budget_review: '',
     })
   })
 
@@ -157,8 +158,10 @@ describe('AiSection', () => {
     expect(panel.getByLabelText('Formula suggestion budget')).toHaveAttribute('placeholder', '800')
     expect(panel.getByLabelText('Outlook budget')).toHaveAttribute('placeholder', '1500')
     expect(panel.getByLabelText('World scan budget')).toHaveAttribute('placeholder', '2000')
+    expect(panel.getByLabelText('Weekly review budget')).toHaveAttribute('placeholder', '800')
 
     await userEvent.type(digest, '2500')
+    await userEvent.type(panel.getByLabelText('Weekly review budget'), '650')
     await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
 
     expect(await panel.findByText('AI settings saved.')).toBeInTheDocument()
@@ -167,6 +170,7 @@ describe('AiSection', () => {
     ).toMatchObject({
       ai_reply_budget_digest: '2500',
       ai_reply_budget_call: '',
+      ai_reply_budget_review: '650',
     })
   })
 

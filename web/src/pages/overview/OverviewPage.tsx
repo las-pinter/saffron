@@ -15,6 +15,7 @@ import { AttentionList } from '@/alerts/AttentionList'
 import { usePortfolio } from '@/portfolio/context'
 import { FormulasSection } from '@/pages/formulas/FormulasSection'
 import { ExposureSection } from './ExposureSection'
+import { ReviewSection } from './ReviewSection'
 import { RiskSection } from './RiskSection'
 import { ScanSection } from './ScanSection'
 import { StressSection } from './StressSection'
@@ -214,6 +215,10 @@ function OverviewView({ portfolio }: ViewProps) {
             portfolioId={portfolio.id}
           />
           <RiskSection
+            key={`${portfolio.id.toString()}-${overview.version.toString()}`}
+            portfolioId={portfolio.id}
+          />
+          <ReviewSection
             key={`${portfolio.id.toString()}-${overview.version.toString()}`}
             portfolioId={portfolio.id}
           />

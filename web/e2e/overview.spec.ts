@@ -18,6 +18,30 @@ import {
   stubApi,
 } from './support'
 
+/** One weekly review: the largest holding turned red and one alert fired. */
+const REVIEW = {
+  week: '2026-11-22',
+  facts: {
+    as_of: '2026-11-22',
+    since: '2026-11-15',
+    figures: [
+      {
+        key: 'largest_holding',
+        unit: 'percent',
+        value: '50',
+        level: 'red',
+        before_value: '25',
+        before_level: 'amber',
+      },
+    ],
+    exposure: [{ dimension: 'region', key: 'europe', percent: '80', before_percent: '70' }],
+    alerts: [{ kind: 'market_fall', grade: 'act', count: 1 }],
+  },
+  note: 'The largest holding grew past its red line.',
+  model: 'mock-model',
+  created_at: '2026-11-22T20:30:00Z',
+}
+
 const PORTFOLIO = {
   id: 9,
   name: 'Household',
@@ -247,6 +271,7 @@ function overviewStubs() {
     '/portfolios/9/risk': { body: RISK },
     '/portfolios/9/stress': { body: STRESS },
     '/portfolios/9/scan': { body: SCAN },
+    '/portfolios/9/reviews': { body: [REVIEW] },
   }
 }
 
@@ -323,6 +348,17 @@ test('every overview figure equals the API value', async ({ page }) => {
   await risk.getByRole('button', { name: 'About Equity above target' }).click()
   await expect(risk.getByRole('note')).toContainText('Amber from 5 pp, red from 10 pp.')
   await page.keyboard.press('Escape')
+
+  // The weekly review compares each figure with last week and carries its note.
+  const review = page.getByRole('region', { name: 'Weekly review' })
+  await expect(review.getByText(`Week ending ${formatDate(REVIEW.week)}`)).toBeVisible()
+  await expect(
+    review.getByText(`last week ${formatShare('25', 4)}, Amber`, { exact: true }),
+  ).toBeVisible()
+  await expect(review.getByText('Market fall, act: 1')).toBeVisible()
+  await expect(
+    review.getByText('Written by mock-model. Speculation, not a forecast.'),
+  ).toBeVisible()
 
   // The stress tests give each crisis's change and the labels its figures rest on.
   const stress = page.getByRole('region', { name: 'Stress tests' })

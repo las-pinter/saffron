@@ -93,6 +93,7 @@ export function aiView(overrides: Partial<SettingsView['ai']> = {}): SettingsVie
     reply_budget_formula: '',
     reply_budget_outlook: '',
     reply_budget_scan: '',
+    reply_budget_review: '',
     reply_budget_defaults: {
       digest: 2000,
       call: 1200,
@@ -102,6 +103,7 @@ export function aiView(overrides: Partial<SettingsView['ai']> = {}): SettingsVie
       formula: 800,
       outlook: 1500,
       scan: 2000,
+      review: 800,
     },
     reply_budget_max: 8000,
     ...overrides,
@@ -115,6 +117,7 @@ export function settingsView(ai: Partial<SettingsView['ai']> = {}): SettingsView
     op_funds: true,
     digest_on: false,
     discovery_on: false,
+    review_on: false,
     ntfy: { url: '', topic: '', token_set: false, ready: false },
     news: { nasdaq: true, google: true },
     ai: aiView(ai),

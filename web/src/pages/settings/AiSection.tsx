@@ -44,6 +44,7 @@ export function AiSection() {
   const [budgetFormula, setBudgetFormula] = useState('')
   const [budgetOutlook, setBudgetOutlook] = useState('')
   const [budgetScan, setBudgetScan] = useState('')
+  const [budgetReview, setBudgetReview] = useState('')
   const [budgetErrors, setBudgetErrors] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -78,6 +79,7 @@ export function AiSection() {
         setBudgetFormula(loadedSettings.ai.reply_budget_formula)
         setBudgetOutlook(loadedSettings.ai.reply_budget_outlook)
         setBudgetScan(loadedSettings.ai.reply_budget_scan)
+        setBudgetReview(loadedSettings.ai.reply_budget_review)
       })
       .catch((failure: unknown) => {
         if (live) setError(messageOf(failure))
@@ -131,6 +133,7 @@ export function AiSection() {
       ['formula', budgetFormula],
       ['outlook', budgetOutlook],
       ['scan', budgetScan],
+      ['review', budgetReview],
     ]
     const errors: Record<string, boolean> = {}
     for (const [name, value] of budgets) {
@@ -166,6 +169,7 @@ export function AiSection() {
         ai_reply_budget_formula: budgetFormula,
         ai_reply_budget_outlook: budgetOutlook,
         ai_reply_budget_scan: budgetScan,
+        ai_reply_budget_review: budgetReview,
       }
       if (anthropicKey !== '') body.ai_anthropic_key = anthropicKey
       if (openaiKey !== '') body.ai_openai_key = openaiKey
@@ -193,6 +197,7 @@ export function AiSection() {
       setBudgetFormula(updated.ai.reply_budget_formula)
       setBudgetOutlook(updated.ai.reply_budget_outlook)
       setBudgetScan(updated.ai.reply_budget_scan)
+      setBudgetReview(updated.ai.reply_budget_review)
       // The stored endpoint may now be usable (or not), so the shared status is
       // read again rather than patched from the settings reply.
       await refresh()
@@ -457,6 +462,15 @@ export function AiSection() {
                     invalid={budgetErrors.scan === true}
                     disabled={busy}
                     onChange={changeBudget('scan', setBudgetScan)}
+                  />
+                  <ReplyBudgetField
+                    label={t('settings.ai.budgetReview')}
+                    value={budgetReview}
+                    fallback={settings.ai.reply_budget_defaults.review}
+                    max={settings.ai.reply_budget_max}
+                    invalid={budgetErrors.review === true}
+                    disabled={busy}
+                    onChange={changeBudget('review', setBudgetReview)}
                   />
                 </div>
               </fieldset>

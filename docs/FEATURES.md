@@ -26,6 +26,7 @@ bearer token alone.
 - [Fund breakdowns](#fund-breakdowns)
 - [Exposure map](#exposure-map)
 - [Risk figures](#risk-figures)
+- [Weekly risk review](#weekly-risk-review)
 - [Stress tests](#stress-tests)
 - [Holding reasons](#holding-reasons)
 - [World events](#world-events)
@@ -499,6 +500,48 @@ info note with what the figure measures and the lines in force, saying whether
 they are this portfolio's own or the defaults. A figure with nothing to measure
 shows a dash and reads green.
 
+## Weekly risk review
+
+With the weekly review turned on (Settings → Installation, or `review_on`
+through the settings API; it is off until an administrator turns it on), every
+active portfolio gets a review each Sunday after 22:30 in the installation zone,
+after the 22:00 alert pass, so that pass's alerts count in the week. A review
+stores:
+
+- the seven [risk figures](#risk-figures) with their colours, each beside its
+  value and colour in the previous review;
+- every [exposure](#exposure-map) share by asset class, region, sector, and
+  currency, beside the previous review's;
+- the week's alerts, counted by kind and grade;
+- a short AI note, when a provider answers.
+
+```sh
+curl -X PATCH http://localhost:8640/api/settings \
+  -H 'Origin: http://localhost:8640' -H 'Content-Type: application/json' \
+  -b cookies.txt -d '{"review_on": true}'
+curl http://localhost:8640/api/portfolios/1/reviews -b cookies.txt
+```
+
+The note is written from those percent figures and counts alone, so no amount
+reaches the prompt whatever a user's privacy mode. It names what changed and
+never says to buy or sell. A first review has nothing to compare with: its note
+reads the largest share of each kind, and later ones read the shares that moved
+by a percentage point or more. With no provider configured, or when the call
+fails, the review keeps the figures only. A review is stored once per portfolio
+and Sunday, so a repeated pass neither writes nor pays again, and a Sunday the
+server was down is not made up on Monday.
+
+Each new review is pushed once through [ntfy](#alert-pushes-through-ntfy), as
+the daily brief is: the number of red and amber figures, the figures whose
+colour changed, the week's alert count, and the note. It is not an alert, so it
+spends none of the three `act` pushes a day.
+
+The overview shows the newest review in a Weekly review card below the risk
+figures: each figure with last week's value and colour, the exposure that moved
+a point or more, the week's alerts by kind and grade, and the note labelled with
+its model as speculation, not a forecast. Earlier reviews fold into one line
+each.
+
 ## Stress tests
 
 The overview answers what a past crisis and a custom shock would cost: the
@@ -898,8 +941,8 @@ AI prompts and leaves only weights.
 
 Each job has its own reply budget, in output tokens: the daily brief 2,000, an
 instrument call 1,200, a news reading 1,000, the ask box 2,000, the discovery
-review 2,000, a formula suggestion 800, an instrument outlook 1,500, and a
-world-event scan 2,000. The matching field under
+review 2,000, a formula suggestion 800, an instrument outlook 1,500, a
+world-event scan 2,000, and a weekly review note 800. The matching field under
 Settings → AI assistant (or the `ai_reply_budget_*` settings) overrides it; an
 empty field uses the default, and a value outside 1 to 8,000 is refused as
 `invalid_reply_budget`. A reply

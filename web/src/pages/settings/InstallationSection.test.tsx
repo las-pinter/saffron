@@ -31,6 +31,7 @@ function settingsApi(ftFallback = false, destination = ntfy()) {
         op_funds: true,
         digest_on: false,
         discovery_on: false,
+        review_on: false,
         ntfy: destination,
         news: news(),
         ai: aiView(),
@@ -120,6 +121,7 @@ describe('InstallationSection', () => {
       op_funds: true,
       digest_on: false,
       discovery_on: true,
+      review_on: false,
       ntfy: ntfy(),
       news: news(),
       ai: aiView(),
@@ -137,6 +139,33 @@ describe('InstallationSection', () => {
     expect(toggle).toBeChecked()
     expect(calls.filter((call) => call.method === 'PATCH')[0]?.body).toEqual({
       discovery_on: true,
+    })
+  })
+
+  it('turns the weekly risk review on', async () => {
+    const saved: SettingsView = {
+      ft_fallback: false,
+      op_funds: true,
+      digest_on: false,
+      discovery_on: false,
+      review_on: true,
+      ntfy: ntfy(),
+      news: news(),
+      ai: aiView(),
+    }
+    const calls = fakeApi({ ...settingsApi(), 'PATCH /settings': { body: saved } })
+    renderApp('/settings')
+    const section = within(await screen.findByRole('region', { name: 'Installation' }))
+
+    const toggle = await section.findByLabelText('Weekly risk review')
+    expect(toggle).not.toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(/Each Sunday after 22:30/)
+    await userEvent.click(toggle)
+
+    expect(await section.findByText('Saved.')).toBeInTheDocument()
+    expect(toggle).toBeChecked()
+    expect(calls.filter((call) => call.method === 'PATCH')[0]?.body).toEqual({
+      review_on: true,
     })
   })
 
