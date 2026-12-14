@@ -111,6 +111,12 @@ async fn fixture() -> Fixture {
         &[("2026-11-24", "55"), ("2026-11-25", "60")],
     )
     .await;
+    // A one-stock portfolio is red on most risk figures; these tests count the
+    // price rules' alerts and pushes only.
+    sqlx::query("UPDATE alert_rules SET enabled = 0 WHERE kind = 'risk_level'")
+        .execute(&app.state.pool)
+        .await
+        .expect("the risk-level rule");
     Fixture {
         app,
         cookie,

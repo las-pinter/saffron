@@ -246,6 +246,48 @@ async fn an_outlook_stores_nine_probabilities() {
     assert_eq!(shown.json()["id"], outlook["id"]);
 }
 
+/// An answer whose 1-year chance of a 20% fall is `falls_20`; the longer
+/// horizons stay high, so only the 1-year figure decides.
+fn falling_answer(falls_20: f64) -> String {
+    let mut answer: Value = serde_json::from_str(&outlook_answer()).expect("the answer");
+    answer["probabilities"][0]["falls_20"] = json!(falls_20);
+    answer["probabilities"][1]["falls_20"] = json!(0.9);
+    answer["probabilities"][2]["falls_20"] = json!(0.95);
+    answer.to_string()
+}
+
+/// The outlook-fall alerts stored, with their grade, value, and instrument.
+async fn outlook_alerts(fixture: &Fixture) -> Vec<(String, String, Option<i64>)> {
+    sqlx::query_as(
+        "SELECT a.grade, a.value, a.instrument_id FROM alerts a
+         JOIN alert_rules r ON r.id = a.rule_id WHERE r.kind = 'outlook_fall'",
+    )
+    .fetch_all(&fixture.app.state.pool)
+    .await
+    .expect("the outlook alerts")
+}
+
+#[tokio::test]
+async fn a_likely_one_year_fall_raises_a_watched_alert() {
+    let fixture = fixture_with(&[falling_answer(0.62)], json!({})).await;
+
+    ask(&fixture).await;
+
+    assert_eq!(
+        outlook_alerts(&fixture).await,
+        [("watch".to_owned(), "62".to_owned(), Some(fixture.nokia))]
+    );
+}
+
+#[tokio::test]
+async fn a_one_year_fall_at_or_below_the_threshold_raises_nothing() {
+    let fixture = fixture_with(&[falling_answer(0.5)], json!({})).await;
+
+    ask(&fixture).await;
+
+    assert_eq!(outlook_alerts(&fixture).await, []);
+}
+
 #[tokio::test]
 async fn an_instrument_without_an_outlook_answers_not_found() {
     let fixture = fixture_with(&[outlook_answer()], json!({})).await;

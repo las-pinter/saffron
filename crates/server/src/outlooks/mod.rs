@@ -250,6 +250,7 @@ async fn ask(
         },
     )
     .await;
+    crate::alerts::outlook::raise_for(&state, portfolio, &outlook).await;
     Ok((StatusCode::CREATED, Json(OutlookView::of(outlook, scores))))
 }
 

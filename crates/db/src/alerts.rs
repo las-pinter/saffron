@@ -594,6 +594,38 @@ pub async fn claim_pushes(
     Ok(claimed)
 }
 
+/// The level each risk figure was last seen at by a risk-level rule.
+pub async fn risk_levels(
+    pool: &SqlitePool,
+    rule_id: i64,
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT figure, level FROM alert_risk_levels WHERE rule_id = ? ORDER BY figure")
+        .bind(rule_id)
+        .fetch_all(pool)
+        .await
+}
+
+/// Stores the levels a risk-level rule saw, replacing what it saw before.
+pub async fn store_risk_levels(
+    pool: &SqlitePool,
+    rule_id: i64,
+    levels: &[(&str, &str)],
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    for (figure, level) in levels {
+        sqlx::query(
+            "INSERT INTO alert_risk_levels (rule_id, figure, level) VALUES (?, ?, ?)
+             ON CONFLICT (rule_id, figure) DO UPDATE SET level = excluded.level",
+        )
+        .bind(rule_id)
+        .bind(figure)
+        .bind(level)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
+}
+
 /// Marks one alert read; false when the portfolio has no such alert.
 pub async fn mark_read(
     pool: &SqlitePool,

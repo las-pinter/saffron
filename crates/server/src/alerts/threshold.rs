@@ -44,6 +44,12 @@ pub(super) fn check_threshold(kind: RuleKind, text: Option<&str>) -> ApiResult<O
             "a news-impact threshold is a whole number from 1 to 5",
         ));
     }
+    if kind == RuleKind::OutlookFall && value >= Decimal::ONE_HUNDRED {
+        return Err(ApiError::bad_request(
+            "invalid_threshold",
+            "an outlook-fall threshold is a chance below 100 percent",
+        ));
+    }
     Ok(Some(decimal::to_text(value)))
 }
 

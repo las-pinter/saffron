@@ -43,6 +43,11 @@ pub enum RuleKind {
     MarketVix,
     /// A stored formula evaluates to true; such a rule belongs to its formula.
     Formula,
+    /// One of the portfolio's risk figures entered amber or red.
+    RiskLevel,
+    /// A stored outlook's 1-year chance of a 20% fall is above the threshold,
+    /// in percent.
+    OutlookFall,
 }
 
 impl RuleKind {
@@ -61,6 +66,8 @@ impl RuleKind {
             Self::MarketFall => "market_fall",
             Self::MarketVix => "market_vix",
             Self::Formula => "formula",
+            Self::RiskLevel => "risk_level",
+            Self::OutlookFall => "outlook_fall",
         }
     }
 
@@ -77,6 +84,8 @@ impl RuleKind {
             "market_fall" => Some(Self::MarketFall),
             "market_vix" => Some(Self::MarketVix),
             "formula" => Some(Self::Formula),
+            "risk_level" => Some(Self::RiskLevel),
+            "outlook_fall" => Some(Self::OutlookFall),
             _ => None,
         }
     }
@@ -90,13 +99,17 @@ impl RuleKind {
     /// Whether the rule compares against a threshold number.
     #[must_use]
     pub const fn has_threshold(self) -> bool {
-        !matches!(self, Self::StalePrice | Self::Formula)
+        !matches!(self, Self::StalePrice | Self::Formula | Self::RiskLevel)
     }
 
-    /// Whether the rule watches a market signal, one of each per portfolio.
+    /// Whether a portfolio watches the kind with one rule at most: a market
+    /// signal, its risk levels, or its outlooks.
     #[must_use]
-    pub const fn is_market(self) -> bool {
-        matches!(self, Self::MarketFall | Self::MarketVix)
+    pub const fn is_single(self) -> bool {
+        matches!(
+            self,
+            Self::MarketFall | Self::MarketVix | Self::RiskLevel | Self::OutlookFall
+        )
     }
 }
 
@@ -183,7 +196,7 @@ fn grades_of(
     if lower.is_some() && !has_lower(kind) {
         return Err(ApiError::bad_request(
             "lower_grade_not_allowed",
-            "only a news-impact rule grades its weaker readings apart",
+            "only a news-impact or risk-level rule grades its weaker readings apart",
         ));
     }
     Ok(RuleGrades {
@@ -214,11 +227,13 @@ fn rule_exists() -> ApiError {
     )
 }
 
-/// The refusal of a second market-signal rule of the same kind.
-fn market_rule_exists(kind: RuleKind) -> ApiError {
+/// The refusal of a second rule of a kind a portfolio holds once.
+fn single_rule_exists(kind: RuleKind) -> ApiError {
     let signal = match kind {
         RuleKind::MarketFall => "market fall",
         RuleKind::MarketVix => "volatility index",
+        RuleKind::RiskLevel => "risk level",
+        RuleKind::OutlookFall => "outlook fall",
         _ => "market",
     };
     ApiError::conflict(
@@ -245,10 +260,10 @@ pub async fn create_rule(
     if request.kind == RuleKind::Formula {
         return Err(formula_rule_managed());
     }
-    if request.kind.is_market()
+    if request.kind.is_single()
         && alerts::has_kind(&state.pool, access.0.portfolio.id, request.kind.as_str()).await?
     {
-        return Err(market_rule_exists(request.kind));
+        return Err(single_rule_exists(request.kind));
     }
     let threshold = check_threshold(request.kind, request.threshold.as_deref())?;
     let grades = grades_of(
@@ -299,8 +314,8 @@ pub async fn create_rule(
         }
         // A race past the check above meets the partial index; the message
         // names the signal it was about.
-        if request.kind.is_market() {
-            market_rule_exists(request.kind)
+        if request.kind.is_single() {
+            single_rule_exists(request.kind)
         } else {
             rule_exists()
         }

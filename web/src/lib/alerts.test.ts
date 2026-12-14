@@ -51,6 +51,32 @@ describe('alertLine', () => {
     ).toBe('Nokia wins an order — impact 5/5')
   })
 
+  it('names the risk figure that turned and its level', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(
+      alertLine({ ...DRIFT, kind: 'risk_level', detail: 'largest_holding:red', value: '42.5' }, t),
+    ).toBe('Largest holding turned red at 42.5')
+  })
+
+  it('names the instrument a falling outlook is about', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(
+      alertLine(
+        {
+          ...DRIFT,
+          kind: 'outlook_fall',
+          detail: null,
+          instrument_id: 3,
+          instrument_name: 'Nokia',
+          value: '62',
+        },
+        t,
+      ),
+    ).toBe('The outlook for Nokia gives a 62% chance of a 20% fall within a year')
+  })
+
   it('names the formula a portfolio alert matched', () => {
     const t = i18n.getFixedT('en')
 

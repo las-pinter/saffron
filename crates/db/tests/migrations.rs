@@ -623,3 +623,100 @@ async fn the_grade_migration_grades_the_stored_rules_and_alerts() {
     .expect("the columns");
     assert_eq!(push, 0, "the grade replaces the push flag");
 }
+
+#[tokio::test]
+async fn the_risk_and_outlook_migration_keeps_the_rules_and_seeds_the_sources() {
+    let pool = upgrade_pool().await;
+    apply_before(&pool, "0030").await;
+    for statement in [
+        "INSERT INTO users (id, username, display_name, created_at)
+         VALUES (1, 'u', 'U', '2026-01-01T00:00:00Z')",
+        "INSERT INTO portfolios (id, owner_id, name, base_currency, created_at)
+         VALUES (1, 1, 'Main', 'EUR', '2026-01-01T00:00:00Z')",
+        "INSERT INTO alert_rules
+            (id, portfolio_id, kind, threshold, enabled, grade, lower_grade, created_at,
+             updated_at)
+         VALUES (1, 1, 'news_impact', '4', 0, 'watch', 'info', '2026-01-01T00:00:00Z',
+                 '2026-01-02T00:00:00Z')",
+        "INSERT INTO alerts (id, rule_id, portfolio_id, value, threshold, fired_at, grade)
+         VALUES (1, 1, 1, '5', '4', '2026-01-02T00:00:00Z', 'watch')",
+    ] {
+        sqlx::query(statement)
+            .execute(&pool)
+            .await
+            .expect("a fixture row");
+    }
+    let migration = include_str!("../migrations/0030_risk_and_outlook_rules.sql");
+
+    sqlx::raw_sql(migration)
+        .execute(&pool)
+        .await
+        .expect("the risk and outlook migration");
+
+    let kept: (String, i64, String, Option<String>) =
+        sqlx::query_as("SELECT kind, enabled, grade, lower_grade FROM alert_rules WHERE id = 1")
+            .fetch_one(&pool)
+            .await
+            .expect("the stored rule survived");
+    assert_eq!(
+        kept,
+        (
+            "news_impact".to_owned(),
+            0,
+            "watch".to_owned(),
+            Some("info".to_owned())
+        )
+    );
+    let alerts: i64 = sqlx::query_scalar("SELECT count(*) FROM alerts WHERE rule_id = 1")
+        .fetch_one(&pool)
+        .await
+        .expect("the alert");
+    assert_eq!(alerts, 1, "the alert survived the rebuild");
+
+    let seeded: Vec<(String, Option<String>, String, Option<String>)> = sqlx::query_as(
+        "SELECT kind, threshold, grade, lower_grade FROM alert_rules
+         WHERE kind IN ('risk_level', 'outlook_fall') ORDER BY kind",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("the seeded sources");
+    assert_eq!(
+        seeded,
+        vec![
+            (
+                "outlook_fall".to_owned(),
+                Some("50".to_owned()),
+                "watch".to_owned(),
+                None
+            ),
+            (
+                "risk_level".to_owned(),
+                None,
+                "watch".to_owned(),
+                Some("info".to_owned())
+            ),
+        ]
+    );
+
+    // A risk-level rule always carries its amber grade.
+    let ungraded = sqlx::query(
+        "INSERT INTO alert_rules (portfolio_id, kind, grade, created_at, updated_at)
+         VALUES (1, 'risk_level', 'watch', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await;
+    assert!(ungraded.is_err(), "a risk rule without a lower grade");
+
+    // A crash between the file's COMMIT and its migration record re-runs it.
+    sqlx::raw_sql(migration)
+        .execute(&pool)
+        .await
+        .expect("the migration is re-runnable");
+    let sources: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM alert_rules WHERE kind IN ('risk_level', 'outlook_fall')",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("the sources after a second apply");
+    assert_eq!(sources, 2);
+}

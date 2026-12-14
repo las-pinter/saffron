@@ -271,6 +271,8 @@ pub fn text_of(
         Some(RuleKind::MarketFall) => "Market fall",
         Some(RuleKind::MarketVix) => "Volatility index",
         Some(RuleKind::Formula) => "Formula alert",
+        Some(RuleKind::RiskLevel) => "Risk level",
+        Some(RuleKind::OutlookFall) => "Outlook",
         None => "Alert",
     };
     let target = instrument
@@ -325,6 +327,18 @@ pub fn text_of(
         Some(RuleKind::MarketVix) => {
             format!(
                 "{portfolio_name}: the volatility index closed at {value} (threshold {threshold})"
+            )
+        }
+        Some(RuleKind::RiskLevel) => {
+            // The detail is `figure:level`, as the risk-level source writes it.
+            let detail = alert.detail.as_deref().unwrap_or_default();
+            let (figure, level) = detail.split_once(':').unwrap_or((detail, ""));
+            let figure = figure.replace('_', " ");
+            format!("{portfolio_name}: {figure} turned {level} at {value} (line {threshold})")
+        }
+        Some(RuleKind::OutlookFall) => {
+            format!(
+                "{portfolio_name}: the outlook for {target} gives a {value}% chance of a 20% fall within a year (threshold {threshold}%)"
             )
         }
         Some(RuleKind::Formula) => {
@@ -504,6 +518,37 @@ mod tests {
                 false,
                 "Saffron: Volatility index",
                 "Home: the volatility index closed at 35 (threshold 30)",
+            ),
+        ] {
+            let mut alert = alert(kind, value, threshold);
+            alert.detail = detail.map(str::to_owned);
+            let instrument = named.then_some(("Nokia", "EUR"));
+            let (got_title, got_body) = text_of("Home", &alert, instrument);
+            assert_eq!(got_title, title, "{kind}");
+            assert_eq!(got_body, body, "{kind}");
+        }
+    }
+
+    #[test]
+    fn the_risk_and_outlook_sources_have_their_push_text() {
+        for (kind, value, threshold, detail, named, title, body) in [
+            (
+                "risk_level",
+                "42.5",
+                Some("40"),
+                Some("largest_holding:red"),
+                false,
+                "Saffron: Risk level",
+                "Home: largest holding turned red at 42.5 (line 40)",
+            ),
+            (
+                "outlook_fall",
+                "62",
+                Some("50"),
+                None,
+                true,
+                "Saffron: Outlook",
+                "Home: the outlook for Nokia gives a 62% chance of a 20% fall within a year (threshold 50%)",
             ),
         ] {
             let mut alert = alert(kind, value, threshold);

@@ -51,8 +51,8 @@ impl Grade {
 pub struct RuleGrades {
     /// The grade of the rule's alerts.
     pub grade: Grade,
-    /// The grade of its weaker readings: a news impact below 5 or on an
-    /// instrument the portfolio does not hold.
+    /// The grade of its weaker readings: a news impact below 5, or a risk
+    /// figure at amber rather than red.
     pub lower: Option<Grade>,
 }
 
@@ -70,6 +70,15 @@ impl RuleGrades {
             RuleKind::NewsImpact => Self {
                 grade: Grade::Act,
                 lower: Some(Grade::Watch),
+            },
+            // A red figure is watched and an amber one informs.
+            RuleKind::RiskLevel => Self {
+                grade: Grade::Watch,
+                lower: Some(Grade::Info),
+            },
+            RuleKind::OutlookFall => Self {
+                grade: Grade::Watch,
+                lower: None,
             },
             _ => Self {
                 grade: Grade::Info,
@@ -94,7 +103,7 @@ impl RuleGrades {
 /// Whether a rule of `kind` grades its weaker readings apart.
 #[must_use]
 pub const fn has_lower(kind: RuleKind) -> bool {
-    matches!(kind, RuleKind::NewsImpact)
+    matches!(kind, RuleKind::NewsImpact | RuleKind::RiskLevel)
 }
 
 #[cfg(test)]
@@ -119,5 +128,9 @@ mod tests {
         assert_eq!((price.grade, price.lower), (Grade::Info, None));
         let formula = RuleGrades::default_for(RuleKind::Formula);
         assert_eq!((formula.grade, formula.lower), (Grade::Info, None));
+        let risk = RuleGrades::default_for(RuleKind::RiskLevel);
+        assert_eq!((risk.grade, risk.lower), (Grade::Watch, Some(Grade::Info)));
+        let outlook = RuleGrades::default_for(RuleKind::OutlookFall);
+        assert_eq!((outlook.grade, outlook.lower), (Grade::Watch, None));
     }
 }

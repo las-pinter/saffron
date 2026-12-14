@@ -17,6 +17,7 @@ bearer token alone.
 - [Formulas and formula alerts](#formulas-and-formula-alerts)
 - [Alert pushes through ntfy](#alert-pushes-through-ntfy)
 - [Alert grades](#alert-grades)
+- [Risk-level and outlook alerts](#risk-level-and-outlook-alerts)
 - [News sources](#news-sources)
 - [News impact](#news-impact)
 - [Finnish tax estimate](#finnish-tax-estimate)
@@ -175,13 +176,35 @@ Every rule carries a grade that says how far its alerts travel:
 | `act` | the inbox, the digest, and the phone |
 
 A new rule starts at its kind's default: the two market signals and a news
-impact of 5 are `act`, a news impact below 5 is `watch`, and every other kind,
-custom formulas included, is `info`. A sell-rule template asks for `act`. The
-news-impact rule carries two grades, one for an impact of 5 and one for lower
-impacts; no other kind takes a lower grade. The alert panel and the formula
-editor change a rule's grade, and the API takes `grade` (and `lower_grade` for
-the news rule) on `POST` and `PATCH .../alerts/rules`, and `alert.grade` on a
-formula.
+impact of 5 are `act`; a news impact below 5, a risk figure turning red, and a
+falling outlook are `watch`; a risk figure turning amber and every other kind,
+custom formulas included, are `info`. A sell-rule template asks for `act`. Two
+kinds carry a second grade: the news-impact rule (impact 5, and lower
+impacts) and the risk-level rule (red, and amber); no other kind takes a lower
+grade. The alert panel and the formula editor change a rule's grade, and the
+API takes `grade` (and `lower_grade` for those two kinds) on `POST` and `PATCH
+.../alerts/rules`, and `alert.grade` on a formula.
+
+## Risk-level and outlook alerts
+
+Every portfolio also starts with two more rules, one of each per portfolio.
+
+The risk-level rule watches the [risk figures](#risk-figures) against the
+portfolio's own amber and red lines and takes no threshold of its own. The
+22:00 pass raises an alert when a figure enters a worse level than the rule
+last saw it at: green to amber, amber to red, or green straight to red. A
+figure that stays at its level stays quiet, and one that recovers and turns
+again alerts again. On its first pass the rule has seen no level yet, so a
+figure already amber or red alerts then. The alert names the figure and the
+level, carries the figure's value and the line it crossed, and is graded
+`watch` for red and `info` for amber unless the rule says otherwise.
+
+The outlook-fall rule is raised when an [AI outlook](#ai-outlooks) is stored,
+not by the daily pass, since outlooks are asked for on demand. It reads only
+the 1-year chance of a 20% fall, because the longer horizons carry higher odds
+by their length alone, and alerts when that chance, in percent, is above the
+rule's threshold (50 by default, below 100). The alert names the instrument,
+is graded `watch`, and is raised in the portfolio the outlook was asked from.
 
 At most three `act` alerts are pushed in one local day (`SAFFRON_TIMEZONE`),
 counted across every portfolio of the installation, since they share one ntfy

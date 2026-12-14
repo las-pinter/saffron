@@ -786,7 +786,9 @@
       "news_impact": "News impact",
       "formula": "Formula",
       "market_fall": "Market fall",
-      "market_vix": "Volatility index"
+      "market_vix": "Volatility index",
+      "risk_level": "Risk level",
+      "outlook_fall": "Outlook fall"
     },
     "kindHint": {
       "price_above": "fires when the price closes above the threshold",
@@ -798,7 +800,9 @@
       "stale_price": "fires when a held price goes stale",
       "news_impact": "fires when a news item's impact on your position reaches the threshold",
       "market_fall": "fires when the benchmark falls that much in five trading days",
-      "market_vix": "fires when the volatility index closes above the threshold"
+      "market_vix": "fires when the volatility index closes above the threshold",
+      "risk_level": "fires when a risk figure turns amber or red",
+      "outlook_fall": "fires when an outlook's 1-year chance of a 20% fall passes the threshold"
     },
     "line": {
       "price_above": "{{name}} is {{value}}, above {{threshold}}",
@@ -812,7 +816,9 @@
       "formula": "The formula {{formula}} matched",
       "formula_holding": "{{name}} matched the formula {{formula}}",
       "market_fall": "The benchmark {{name}} fell {{value}} over five trading days",
-      "market_vix": "The volatility index closed at {{value}}"
+      "market_vix": "The volatility index closed at {{value}}",
+      "risk_level": "{{figure}} turned {{level}} at {{value}}",
+      "outlook_fall": "The outlook for {{name}} gives a {{value}} chance of a 20% fall within a year"
     },
     "rules": {
       "empty": "No rules here yet.",
@@ -825,6 +831,8 @@
       "grade": "Reaches",
       "topGrade": "Impact 5 reaches",
       "lowerGrade": "Lower impact reaches",
+      "redGrade": "Red reaches",
+      "amberGrade": "Amber reaches",
       "removeLabel": "Remove the {{kind}} rule",
       "removeConfirm": "Remove it",
       "instrumentTitle": "Alert rules",

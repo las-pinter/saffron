@@ -13,6 +13,8 @@ pub mod evaluate;
 mod formula;
 pub mod grade;
 mod market;
+pub mod outlook;
+mod risk_level;
 pub mod rules;
 pub mod schedule;
 mod threshold;
@@ -44,12 +46,18 @@ use crate::{
 /// How long a rule stays quiet after firing for the same target.
 pub const COOLDOWN_HOURS: i64 = 24;
 
-/// The market-signal rules every portfolio starts with and their default
-/// thresholds: the benchmark falling 7% over five trading days, and the
-/// volatility index closing above 30. The migration `0027_market_rules.sql`
-/// carries the same two numbers for the portfolios stored before it.
-pub(crate) const MARKET_DEFAULTS: [(RuleKind, &str); 2] =
-    [(RuleKind::MarketFall, "7"), (RuleKind::MarketVix, "30")];
+/// The rules every portfolio starts with and their default thresholds: the
+/// benchmark falling 7% over five trading days, the volatility index closing
+/// above 30, its risk figures entering amber or red, and an outlook's 1-year
+/// chance of a 20% fall above 50%. The migrations `0027_market_rules.sql` and
+/// `0030_risk_and_outlook_rules.sql` carry the same values for the portfolios
+/// stored before them.
+pub(crate) const STARTING_RULES: [(RuleKind, Option<&str>); 4] = [
+    (RuleKind::MarketFall, Some("7")),
+    (RuleKind::MarketVix, Some("30")),
+    (RuleKind::RiskLevel, None),
+    (RuleKind::OutlookFall, Some("50")),
+];
 
 /// The smallest impact a new `news_impact` rule alerts on when none is given.
 pub const DEFAULT_IMPACT: i64 = 4;

@@ -15,6 +15,8 @@ export type RuleKind =
   | 'market_fall'
   | 'market_vix'
   | 'formula'
+  | 'risk_level'
+  | 'outlook_fall'
 
 /** How far an alert travels: the inbox, also the digest, also the phone. */
 export type Grade = 'info' | 'watch' | 'act'
@@ -37,7 +39,7 @@ export interface RuleView {
 
 /** Whether a rule of `kind` grades its weaker readings apart. */
 export function hasLowerGrade(kind: RuleKind): boolean {
-  return kind === 'news_impact'
+  return kind === 'news_impact' || kind === 'risk_level'
 }
 
 export interface AlertView {
@@ -68,11 +70,13 @@ export const PORTFOLIO_KINDS: readonly RuleKind[] = [
   'news_impact',
   'market_fall',
   'market_vix',
+  'risk_level',
+  'outlook_fall',
 ]
 
 /** Whether the kind compares against a number. */
 export function needsThreshold(kind: RuleKind): boolean {
-  return kind !== 'stale_price' && kind !== 'formula'
+  return kind !== 'stale_price' && kind !== 'formula' && kind !== 'risk_level'
 }
 
 /** The translation key naming a kind. */
@@ -110,6 +114,7 @@ export function thresholdText(rule: RuleView, currency: string | null, t: TFunct
     case 'drawdown':
     case 'concentration':
     case 'market_fall':
+    case 'outlook_fall':
       return formatShare(rule.threshold)
     case 'drift':
       return formatPoints(rule.threshold)
@@ -166,6 +171,17 @@ export function alertLine(alert: AlertView, t: TFunction): string {
       return t('alerts.line.market_fall', { name, value: formatShare(alert.value) })
     case 'market_vix':
       return t('alerts.line.market_vix', { value: formatDecimal(alert.value) })
+    case 'risk_level': {
+      // The detail is `figure:level`, as the server writes it.
+      const [figure = '', level = ''] = (alert.detail ?? '').split(':')
+      return t('alerts.line.risk_level', {
+        figure: t(`risk.figure.${figure}`, { defaultValue: figure }),
+        level: t(`risk.level.${level}`, { defaultValue: level }).toLowerCase(),
+        value: formatDecimal(alert.value),
+      })
+    }
+    case 'outlook_fall':
+      return t('alerts.line.outlook_fall', { name, value: formatShare(alert.value) })
     case 'formula':
       return alert.instrument_name === null
         ? t('alerts.line.formula', { formula: alert.detail ?? '' })

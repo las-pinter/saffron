@@ -192,6 +192,17 @@ function RuleRow({ rule, currency, editable, busy, onChange, onRemove }: RuleRow
   const [threshold, setThreshold] = useState(rule.threshold ?? '')
   const limited = needsThreshold(rule.kind)
 
+  /** The labels of a rule's grade pickers: one, or the strong and weak readings. */
+  function gradeLabels(kind: RuleKind): { upper: string; lower: string } {
+    if (kind === 'risk_level') {
+      return { upper: t('alerts.rules.redGrade'), lower: t('alerts.rules.amberGrade') }
+    }
+    if (kind === 'news_impact') {
+      return { upper: t('alerts.rules.topGrade'), lower: t('alerts.rules.lowerGrade') }
+    }
+    return { upper: t('alerts.rules.grade'), lower: t('alerts.rules.grade') }
+  }
+
   function save() {
     if (!limited || threshold.trim() === '') return
     const text = threshold.trim()
@@ -232,14 +243,14 @@ function RuleRow({ rule, currency, editable, busy, onChange, onRemove }: RuleRow
           onChange={(event) => void onChange({ enabled: event.target.checked })}
         />
         <GradePicker
-          label={hasLowerGrade(rule.kind) ? t('alerts.rules.topGrade') : t('alerts.rules.grade')}
+          label={gradeLabels(rule.kind).upper}
           value={rule.grade}
           disabled={!editable || busy}
           onChange={(grade) => void onChange({ grade })}
         />
         {hasLowerGrade(rule.kind) && rule.lower_grade !== null ? (
           <GradePicker
-            label={t('alerts.rules.lowerGrade')}
+            label={gradeLabels(rule.kind).lower}
             value={rule.lower_grade}
             disabled={!editable || busy}
             onChange={(grade) => void onChange({ lower_grade: grade })}

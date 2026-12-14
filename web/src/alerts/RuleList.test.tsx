@@ -194,6 +194,23 @@ describe('RuleList', () => {
     expect(amount(calls, `${RULES}/1`, 'PATCH')[0]?.body).toEqual({ grade: 'act' })
   })
 
+  it('grades a risk-level rule by red and amber, with no threshold', async () => {
+    const risk: RuleView = {
+      ...PRICE_RULE,
+      id: 3,
+      kind: 'risk_level',
+      instrument_id: null,
+      threshold: null,
+      grade: 'watch',
+      lower_grade: 'info',
+    }
+    draw({ [`GET ${RULES}`]: { body: [risk] } }, { scope: 'portfolio', kinds: ['risk_level'] })
+
+    expect(await screen.findByLabelText('Red reaches')).toHaveValue('watch')
+    expect(screen.getByLabelText('Amber reaches')).toHaveValue('info')
+    expect(screen.queryByLabelText('Threshold')).toBeNull()
+  })
+
   it('grades a news rule twice, by impact', async () => {
     const news: RuleView = {
       ...PRICE_RULE,
