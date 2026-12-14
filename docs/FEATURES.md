@@ -268,6 +268,16 @@ the year's estimate would leave out answers 409 `outside_estimate`: a sale
 inside an equity savings account, and one of a bond, a cryptocurrency, or
 another kind the estimate does not cover.
 
+Each holding page shows these figures in a "What would selling cost?" card,
+prefilled with the account's holding and, when the latest close is in the
+account's currency, that close, and priced again as the units, price, or fee
+change; a holding in several accounts picks the account first. The transaction
+form shows the same figures below its fields while a new sale is entered,
+priced for today and saying so when the form's day differs from the day the
+engine priced, and withholds them while the row is entered in a currency other
+than the account's. Editing a stored sale shows no preview, since the book
+already holds that sale and the engine would price a second sale on top of it.
+
 ## Data odds
 
 An instrument's page shows how its price behaved in the past, over periods of

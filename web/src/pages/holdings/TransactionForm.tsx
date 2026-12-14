@@ -21,6 +21,7 @@ import {
 import { useErrorMessage } from '@/lib/errors'
 import { todayIso } from '@/lib/format'
 import { InstrumentPicker, type PickedInstrument } from './InstrumentPicker'
+import { SellCostPreview } from './SellCostPreview'
 
 /** Seeds a new row from the surface that opened the form. */
 export interface TransactionPreset {
@@ -280,6 +281,20 @@ export function TransactionForm({
         value={note}
         onChange={(event) => setNote(event.target.value)}
       />
+      {/* A stored sale is already in the book, so the engine would price a second
+          sale on top of it; only a sale being entered shows the preview. */}
+      {initial === null && kind === 'sell' && instrument !== null ? (
+        <SellCostPreview
+          portfolioId={portfolioId}
+          instrumentId={instrument.id}
+          accountId={accountId}
+          quantity={quantity}
+          price={price}
+          fee={fee}
+          day={date}
+          otherCurrency={anotherCurrency}
+        />
+      ) : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" className="h-10" disabled={busy}>
