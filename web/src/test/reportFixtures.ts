@@ -7,6 +7,8 @@ import type { Reason } from '@/lib/reasons'
 import type { Risk } from '@/lib/risk'
 import type { Stress } from '@/lib/stress'
 import type { Outlook } from '@/lib/outlook'
+import type { SellCost } from '@/lib/sellCost'
+import { todayIso } from '@/lib/format'
 import { ACCOUNT, BUY, DIVIDEND, NOKIA, PORTFOLIO, STATE } from '@/test/bookFixtures'
 import type { Routes } from '@/test/fakeApi'
 import { LAS, signedIn } from '@/test/fixtures'
@@ -47,6 +49,25 @@ export const NO_REASON: Reason = {
   reason: null,
   broken_at: null,
   updated_at: null,
+}
+
+/** What selling six units would cost: under the room, so nothing is taxed. */
+export const SELL_COST: SellCost = {
+  currency: 'EUR',
+  day: todayIso(),
+  quantity: '6',
+  price: '100',
+  fee: '1',
+  gross: '600',
+  actual_cost: '300',
+  deemed_cost: '120',
+  gain: '299',
+  rule: 'actual',
+  tax: '0',
+  room_before: '1000',
+  room_after: '400',
+  excluded: true,
+  lots: [{ acquired: '2025-01-10', quantity: '6', unit_cost: '50' }],
 }
 
 /** The overview's risk figures: one of each colour, one line of its own. */
@@ -377,5 +398,6 @@ export function report(): Routes {
     'GET /portfolios/7/instruments/3/odds': { body: ODDS },
     'GET /portfolios/7/instruments/3/outlook': { body: OUTLOOK },
     'GET /portfolios/7/instruments/3/reason': { body: REASON },
+    'GET /portfolios/7/instruments/3/sell-cost': { body: SELL_COST },
   }
 }

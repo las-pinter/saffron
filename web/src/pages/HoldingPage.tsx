@@ -20,6 +20,7 @@ import { NewsSection } from './holding/NewsSection'
 import { OutlookSection } from './holding/OutlookSection'
 import { PriceChart } from './holding/PriceChart'
 import { ReasonSection } from './holding/ReasonSection'
+import { SellCostSection } from './holding/SellCostSection'
 import { useHolding } from './holding/useHolding'
 
 /** A gain or loss colour; a missing figure stays muted. */
@@ -39,8 +40,8 @@ interface BodyProps {
 function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
   const { t } = useTranslation()
   const holding = useHolding(portfolio.id, instrumentId, range)
-  // A save on this page changes the figures above and the formula values, so
-  // one counter tells the formula panel to read again.
+  // A save on this page changes the figures above, the sell-cost prefill, and
+  // the formula values, so one counter tells those panels to start again.
   const [version, setVersion] = useState(0)
 
   async function reload() {
@@ -240,32 +241,44 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
               })
             )}
           </Card>
+          <SellCostSection
+            key={`sell-cost:${instrumentId.toString()}:${version.toString()}`}
+            portfolioId={portfolio.id}
+            instrumentId={instrumentId}
+            accounts={accounts}
+            lots={lots}
+            latest={price === null ? null : { close: price.close, currency: price.currency }}
+          />
           <ReasonSection
-            key={instrumentId}
+            key={`reason:${instrumentId.toString()}`}
             portfolioId={portfolio.id}
             instrumentId={instrumentId}
             canWrite={canWrite}
           />
           <DataOddsSection
-            key={instrumentId}
+            key={`odds:${instrumentId.toString()}`}
             portfolioId={portfolio.id}
             instrumentId={instrumentId}
             standIn={instrument.stand_in}
             canWrite={canWrite}
           />
           <OutlookSection
-            key={instrumentId}
+            key={`outlook:${instrumentId.toString()}`}
             portfolioId={portfolio.id}
             instrumentId={instrumentId}
             canWrite={canWrite}
           />
           <AiSection
-            key={instrumentId}
+            key={`ai:${instrumentId.toString()}`}
             portfolioId={portfolio.id}
             instrumentId={instrumentId}
             canWrite={canWrite}
           />
-          <NewsSection key={instrumentId} portfolioId={portfolio.id} instrumentId={instrumentId} />
+          <NewsSection
+            key={`news:${instrumentId.toString()}`}
+            portfolioId={portfolio.id}
+            instrumentId={instrumentId}
+          />
           <Card title={t('holding.statsTitle')} description={t('holding.statsDescription')}>
             {rows.length === 0 ? (
               <p className="text-sm text-sf-text-muted">
@@ -316,7 +329,7 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
                 ))}
           </Card>
           <FormulasSection
-            key={`${instrumentId.toString()}:${version.toString()}`}
+            key={`formulas:${instrumentId.toString()}:${version.toString()}`}
             portfolio={portfolio}
             scope="holding"
             instrumentId={instrumentId}
@@ -356,7 +369,14 @@ function HoldingView({ portfolio, instrumentId }: { portfolio: Portfolio; instru
   return (
     <>
       <RangePicker value={range} onChange={setRange} />
-      <HoldingBody portfolio={portfolio} instrumentId={instrumentId} range={range} />
+      {/* Keyed by instrument: moving to another holding starts with its own data,
+          never with the previous instrument's figures or lots. */}
+      <HoldingBody
+        key={`${portfolio.id.toString()}:${instrumentId.toString()}`}
+        portfolio={portfolio}
+        instrumentId={instrumentId}
+        range={range}
+      />
     </>
   )
 }

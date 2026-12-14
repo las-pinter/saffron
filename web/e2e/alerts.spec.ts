@@ -5,6 +5,7 @@ import {
   NO_REASON,
   NO_RISK,
   NO_STRESS,
+  SELL_COST,
   expectNoSeriousViolations,
   signedIn,
   stubApi,
@@ -172,6 +173,7 @@ test('a rule created on the holding page fires into the inbox', async ({ page })
     '/instruments/3/prices': { body: PRICES },
     'GET /portfolios/9/instruments/3/odds': { body: NO_ODDS },
     'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
+    'GET /portfolios/9/instruments/3/sell-cost': { body: SELL_COST },
   })
 
   await page.goto('/holdings/3')

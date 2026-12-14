@@ -363,7 +363,10 @@
       "actions": "Actions",
       "accountNeeded": "Choose an account.",
       "instrumentNeeded": "Choose an instrument.",
-      "fxRateNeeded": "A transaction moved to an account in another currency needs the FX rate."
+      "fxRateNeeded": "A transaction moved to an account in another currency needs the FX rate.",
+      "sellCostTitle": "What this sale would cost",
+      "sellCostPrompt": "Enter the units and a price to see the tax and the fee.",
+      "sellCostCurrency": "The estimate prices a sale in the account's currency; this row is in another currency."
     }
   },
   "accountKind": {
@@ -511,6 +514,37 @@
     "lotsTitle": "Purchase lots",
     "lotsDescription": "The lots the book still holds.",
     "noLots": "Nothing is held here.",
+    "sellCost": {
+      "title": "What would selling cost?",
+      "description": "The tax and the fee a sale on the run day would add, estimated from your book. Saffron never sells.",
+      "notHeld": "This instrument is not held, so there is nothing to sell.",
+      "account": "Account",
+      "inAccount": "In {{account}}.",
+      "quantity": "Units to sell",
+      "price": "Price per unit ({{currency}})",
+      "feeField": "Fee ({{currency}})",
+      "prompt": "Enter the units and a price to see the cost.",
+      "pricedFor": "Priced for today, {{date}}.",
+      "pricedOnAnotherDay": "Priced for today, {{priced}}, not for {{date}}.",
+      "gross": "Proceeds before the fee",
+      "fee": "Fee",
+      "actualCost": "Actual cost",
+      "deemedCost": "Deemed cost",
+      "gain": "Gain",
+      "rule": "Deduction",
+      "ruleName": {
+        "actual": "Actual cost",
+        "deemed": "Deemed cost",
+        "mixed": "Both"
+      },
+      "addsTax": "Tax it adds to the year",
+      "lowersTax": "Tax it lowers the year by",
+      "roomBefore": "1,000 euro room before",
+      "roomAfter": "Room left",
+      "excluded": "The 1,000 euro small-disposal tests leave this sale out of the year.",
+      "lotsTitle": "Lots it would use",
+      "lot": "{{quantity}} units bought {{date}} at {{cost}}"
+    },
     "bought": "Bought",
     "units": "Units",
     "unitCost": "Unit cost",

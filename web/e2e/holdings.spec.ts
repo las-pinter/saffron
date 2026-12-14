@@ -1,13 +1,20 @@
 import { expect, test } from '@playwright/test'
+import { formatMoney } from '../src/lib/book'
 import {
   EMPTY_EXPOSURE,
   NO_REASON,
   NO_RISK,
   NO_STRESS,
+  SELL_COST,
   expectNoSeriousViolations,
   signedIn,
   stubApi,
 } from './support'
+
+/** A figure as the page prints it. */
+function money(value: string) {
+  return new RegExp(formatMoney(value, 'EUR').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+}
 
 const PORTFOLIO = {
   id: 9,
@@ -261,6 +268,7 @@ test('a buy is added from the holding page with the instrument filled in', async
     '/instruments/3/prices': { body: [] },
     'GET /portfolios/9/instruments/3/odds': { body: ODDS },
     'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
+    'GET /portfolios/9/instruments/3/sell-cost': { body: SELL_COST },
   })
   await page.goto('/holdings/3')
 
@@ -269,12 +277,56 @@ test('a buy is added from the holding page with the instrument filled in', async
   await expect(page.getByRole('button', { name: 'Change' })).toBeVisible()
   await expect(page.getByLabel('Account')).toHaveValue('11')
 
-  await page.getByRole('textbox', { name: 'Units' }).fill('2')
-  await page.getByRole('textbox', { name: 'Price' }).fill('60')
+  await page.getByRole('textbox', { name: 'Units', exact: true }).fill('2')
+  await page.getByRole('textbox', { name: 'Price', exact: true }).fill('60')
   await page.getByRole('button', { name: 'Save' }).click()
 
   await expect(page.getByText('Transaction recorded.')).toBeVisible()
   await expect(transactions.getByRole('cell', { name: '2', exact: true })).toBeVisible()
+  await expectNoSeriousViolations(page)
+})
+
+test('the holding page shows what selling would cost', async ({ page }) => {
+  await stubApi(page, {
+    ...signedIn(),
+    '/portfolios': { body: [PORTFOLIO] },
+    '/portfolios/9/accounts': { body: [ACCOUNT] },
+    '/portfolios/9/transactions': { body: [BUY] },
+    '/portfolios/9/holdings': { body: [FILLED] },
+    '/portfolios/9/positions': { body: POSITIONS },
+    '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
+    '/portfolios/9/alerts/rules': { body: [] },
+    '/portfolios/9/alerts': { body: [] },
+    '/portfolios/9/alerts/unread': { body: { count: 0 } },
+    '/portfolios/9/calls': { body: { calls: [], calibration: [] } },
+    '/portfolios/9/news': { body: [] },
+    '/instruments/3': { body: NOKIA },
+    '/instruments/3/prices': { body: [] },
+    'GET /portfolios/9/instruments/3/odds': { body: ODDS },
+    'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
+    'GET /portfolios/9/instruments/3/sell-cost': { body: SELL_COST },
+  })
+  await page.goto('/holdings/3')
+
+  const card = page.getByRole('region', { name: 'What would selling cost?' })
+  await expect(card.getByText(money('600'))).toBeVisible()
+  await expect(card.getByText(money('300'))).toBeVisible()
+  await expect(card.getByText(money('299'))).toBeVisible()
+  await expect(card.getByText('Tax it adds to the year')).toBeVisible()
+  await expect(
+    card.getByText('The 1,000 euro small-disposal tests leave this sale out of the year.'),
+  ).toBeVisible()
+  await expect(card.getByText('Priced for today, 25/11/2026.')).toBeVisible()
+  await expectNoSeriousViolations(page)
+
+  // The sale form's live preview passes the same accessibility check.
+  const transactions = page.getByRole('region', { name: 'Transactions' })
+  await transactions.getByRole('button', { name: 'Add transaction' }).click()
+  await page.getByLabel('Kind').selectOption('sell')
+  await page.getByRole('textbox', { name: 'Units', exact: true }).fill('6')
+  await page.getByRole('textbox', { name: 'Price', exact: true }).fill('100')
+  const preview = page.getByRole('region', { name: 'What this sale would cost' })
+  await expect(preview.getByText(money('600'))).toBeVisible()
   await expectNoSeriousViolations(page)
 })
 
@@ -296,6 +348,7 @@ test('the holding page shows data odds and the stand-in label', async ({ page })
     '/instruments/3/prices': { body: [] },
     'GET /portfolios/9/instruments/3/odds': { body: ODDS },
     'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
+    'GET /portfolios/9/instruments/3/sell-cost': { body: SELL_COST },
   })
   await page.goto('/holdings/3')
 
@@ -332,6 +385,7 @@ test('the holding page shows the outlook with its scored chances', async ({ page
     '/instruments/3/prices': { body: [] },
     'GET /portfolios/9/instruments/3/odds': { body: ODDS },
     'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
+    'GET /portfolios/9/instruments/3/sell-cost': { body: SELL_COST },
     'GET /portfolios/9/instruments/3/outlook': { body: OUTLOOK },
   })
   await page.goto('/holdings/3')

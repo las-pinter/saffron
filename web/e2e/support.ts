@@ -315,6 +315,25 @@ export const NO_REASON = {
   updated_at: null,
 }
 
+/** What selling six units would cost: under the room, so nothing is taxed. */
+export const SELL_COST = {
+  currency: 'EUR',
+  day: '2026-11-25',
+  quantity: '6',
+  price: '100',
+  fee: '1',
+  gross: '600',
+  actual_cost: '300',
+  deemed_cost: '120',
+  gain: '299',
+  rule: 'actual',
+  tax: '0',
+  room_before: '1000',
+  room_after: '400',
+  excluded: true,
+  lots: [{ acquired: '2025-01-10', quantity: '6', unit_cost: '50' }],
+}
+
 /** Data odds with no measured history in any horizon, for pages that only show
  * the section. */
 export const NO_ODDS = {

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatMoney, formatQuantity, type Instrument } from '@/lib/book'
@@ -8,7 +8,7 @@ import { rangeQuery } from '@/lib/performance'
 import { ACCOUNT, BUY, DIVIDEND, NOKIA, PORTFOLIO, STATE, amount } from '@/test/bookFixtures'
 import { fakeApi } from '@/test/fakeApi'
 import { renderApp } from '@/test/renderApp'
-import { OUTLOOK, POSITIONS, report } from '@/test/reportFixtures'
+import { ODDS, OUTLOOK, POSITIONS, PRICES, REASON, SELL_COST, report } from '@/test/reportFixtures'
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -36,6 +36,92 @@ describe('HoldingPage', () => {
     expect(stats.getByText(formatMoney(row.value, POSITIONS.base_currency))).toBeInTheDocument()
     expect(stats.getByText(formatShare(row.weight_percent))).toBeInTheDocument()
     expect(stats.getByText(/▲ .*100\.00/)).toBeInTheDocument()
+  })
+
+  it('refreshes the sell-cost card after a sale is recorded', async () => {
+    let sold = false
+    const after = {
+      ...STATE,
+      holdings: [
+        {
+          ...STATE.holdings[0]!,
+          quantity: '6',
+          lots: [{ ...STATE.holdings[0]!.lots[0]!, quantity: '6' }],
+        },
+      ],
+    }
+    fakeApi({
+      ...report(),
+      'POST /portfolios/7/transactions': () => {
+        sold = true
+        return { body: { ...BUY, id: 31, kind: 'sell', quantity: '4', price: '60' } }
+      },
+      'GET /portfolios/7/holdings': () => ({ body: [sold ? after : STATE] }),
+    })
+    renderApp('/holdings/3')
+
+    const card = within(await screen.findByRole('region', { name: 'What would selling cost?' }))
+    await waitFor(() => expect(card.getByLabelText('Units to sell')).toHaveValue('10'))
+
+    const transactions = within(await screen.findByRole('region', { name: 'Transactions' }))
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    await userEvent.selectOptions(form.getByLabelText('Kind'), 'sell')
+    await userEvent.type(form.getByLabelText('Units'), '4')
+    await userEvent.type(form.getByLabelText('Price'), '60')
+    await userEvent.click(form.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      const refreshed = within(screen.getByRole('region', { name: 'What would selling cost?' }))
+      expect(refreshed.getByLabelText('Units to sell')).toHaveValue('6')
+    })
+  })
+
+  it('prefills the sell-cost card from the instrument the page moved to', async () => {
+    const other: Instrument = {
+      ...NOKIA,
+      id: 4,
+      name: 'Other Co',
+      latest_price: { ...NOKIA.latest_price!, close: '25' },
+    }
+    const state = {
+      ...STATE,
+      holdings: [
+        ...STATE.holdings,
+        {
+          ...STATE.holdings[0]!,
+          instrument_id: 4,
+          quantity: '20',
+          cost_basis: '400',
+          average_cost: '20',
+          lots: [{ acquired: '2026-10-01', quantity: '20', unit_cost: '20' }],
+        },
+      ],
+    }
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/holdings': { body: [state] },
+      'GET /instruments/4': { body: other },
+      'GET /instruments/4/prices': { body: PRICES },
+      'GET /portfolios/7/instruments/4/odds': { body: ODDS },
+      'GET /portfolios/7/instruments/4/outlook': { body: { ...OUTLOOK, instrument_id: 4 } },
+      'GET /portfolios/7/instruments/4/reason': { body: { ...REASON, instrument_id: 4 } },
+      'GET /portfolios/7/instruments/4/sell-cost': { body: SELL_COST },
+    })
+    const router = renderApp('/holdings/3')
+
+    const card = within(await screen.findByRole('region', { name: 'What would selling cost?' }))
+    await waitFor(() => expect(card.getByLabelText('Units to sell')).toHaveValue('10'))
+
+    await act(async () => {
+      await router.navigate('/holdings/4')
+    })
+
+    await waitFor(() => {
+      const next = within(screen.getByRole('region', { name: 'What would selling cost?' }))
+      expect(next.getByLabelText('Units to sell')).toHaveValue('20')
+      expect(next.getByLabelText('Price per unit (EUR)')).toHaveValue('25')
+    })
   })
 
   it('shows the data odds and the index filling a short horizon', async () => {

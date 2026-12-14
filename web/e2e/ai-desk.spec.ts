@@ -5,6 +5,7 @@ import {
   NO_REASON,
   NO_RISK,
   NO_STRESS,
+  SELL_COST,
   expectNoSeriousViolations,
   signedIn,
   stubApi,
@@ -253,6 +254,7 @@ test('the holding page shows the AI card and asks for a call', async ({ page }) 
     '/instruments/3/prices': { body: [] },
     'GET /portfolios/9/instruments/3/odds': { body: NO_ODDS },
     'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
+    'GET /portfolios/9/instruments/3/sell-cost': { body: SELL_COST },
   })
 
   await page.goto('/holdings/3')
@@ -260,7 +262,7 @@ test('the holding page shows the AI card and asks for a call', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Buy' })).toBeVisible()
   await page.getByRole('button', { name: 'Ask AI for a call' }).click()
 
-  await expect(page.getByRole('heading', { name: 'Sell' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Sell', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Nokia wins an order' })).toBeVisible()
   await expect(page.getByText('The order lifts the outlook.')).toBeVisible()
   await expectNoSeriousViolations(page)
