@@ -19,6 +19,7 @@ bearer token alone.
 - [News sources](#news-sources)
 - [News impact](#news-impact)
 - [Finnish tax estimate](#finnish-tax-estimate)
+- [What selling would cost](#what-selling-would-cost)
 - [Data odds](#data-odds)
 - [Fund breakdowns](#fund-breakdowns)
 - [Exposure map](#exposure-map)
@@ -225,6 +226,47 @@ with 409 `fx_missing`.
 
 The estimate applies the 2026 rules and says so in its notices when it answers
 for another year.
+
+## What selling would cost
+
+`GET /api/portfolios/{id}/instruments/{instrument_id}/sell-cost` answers what
+selling a number of units of one holding on the run day would cost in tax and
+fees.
+
+```sh
+curl 'http://localhost:8640/api/portfolios/1/instruments/5/sell-cost?account_id=3&quantity=10&price=20&fee=5' \
+  -b cookies.txt
+```
+
+The answer gives the proceeds before the fee, the actual and the deemed
+acquisition cost of the units, the gain under the better deduction, which
+deduction it takes (`actual`, `deemed`, or `mixed`), the tax the sale would add
+to the year, the 1,000 euro small-disposal room before and after it, whether
+the small-disposal tests leave the sale out of the year, and the lots it would
+consume, oldest first. The tax is the marginal one: the year is estimated
+twice, with and without the sale, so the bands and the carried losses count,
+and it is negative when the sale lowers the year's tax. The sale is not stored,
+so the year's other sales decide the room — the sales the estimate covers:
+a stored sale of a bond, a cryptocurrency, or another kind outside the estimate
+leaves the room as it is.
+
+The request's price and fee are in the account's currency. The units come from
+the account's own FIFO lots, and the sale converts at the day's ECB rate, while
+each lot's cost converts at its own acquisition day's rate, exactly as a stored
+sale is. Every figure in the answer is in euro; its price is one unit in euro,
+rounded to cents, so the quantity times it is the proceeds before the fee to
+within rounding. The quantity must be positive and the price and fee not
+negative; the fee is optional and counts as zero when absent. An optional
+`other_capital_income` places the year's other income in the bands, as it does
+for the estimate. The account is required and must be an id; a run day outside
+the estimate's rule years answers 400 `invalid_year`, and a missing or
+malformed `account_id` answers 400 `invalid_sale`. An account the portfolio
+does not have answers 404; a quantity past the account's holding answers 409
+`not_enough_units`, a sale of an instrument the account holds none of answers
+409 `not_held`, and a day without an ECB rate answers 409 `fx_missing`. A sale
+the year's estimate would leave out answers 409 `outside_estimate`: a sale
+inside an equity savings account, and one of a bond, a cryptocurrency, or
+another kind the estimate does not cover.
 
 ## Data odds
 

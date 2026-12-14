@@ -6,6 +6,9 @@
 //! account to the day's closes and refuses the estimate when a price is missing.
 
 mod build;
+mod sell_cost;
+
+pub use sell_cost::{SellCostView, sell_cost};
 
 use std::collections::BTreeMap;
 
@@ -166,21 +169,10 @@ async fn report_view(
         .to_zoned_datetime(state.timezone.clone())
         .date();
     let year = match year_text {
-        Some(text) => text
-            .parse::<i32>()
-            .ok()
-            .filter(|year| (build::RULES_YEAR..=build::LAST_YEAR).contains(year))
-            .ok_or_else(|| {
-                ApiError::bad_request(
-                    "invalid_year",
-                    format!(
-                        "the estimate applies the {} rules; the year must be {} through {}",
-                        build::RULES_YEAR,
-                        build::RULES_YEAR,
-                        build::LAST_YEAR
-                    ),
-                )
-            })?,
+        Some(text) => build::accepted_year(
+            text.parse::<i32>()
+                .map_err(|_| build::year_outside_rules())?,
+        )?,
         None => i32::from(today.year()).clamp(build::RULES_YEAR, build::LAST_YEAR),
     };
     let other = match other_text {
@@ -233,6 +225,15 @@ async fn report_view(
     Ok(view(&report, build::TAX_CURRENCY, &notices, &names))
 }
 
+/// The API name of a sale's deduction.
+fn rule_name(rule: tax::Rule) -> &'static str {
+    match rule {
+        tax::Rule::Actual => "actual",
+        tax::Rule::Deemed => "deemed",
+        tax::Rule::Mixed => "mixed",
+    }
+}
+
 /// The report as the API shows it.
 fn view(
     report: &tax::Report,
@@ -259,12 +260,7 @@ fn view(
                 actual_cost: decimal::to_text(sale.actual_cost),
                 deemed_cost: decimal::to_text(sale.deemed_cost),
                 gain: decimal::to_text(sale.gain),
-                rule: match sale.rule {
-                    tax::Rule::Actual => "actual",
-                    tax::Rule::Deemed => "deemed",
-                    tax::Rule::Mixed => "mixed",
-                }
-                .to_owned(),
+                rule: rule_name(sale.rule).to_owned(),
                 applied: decimal::to_text(sale.applied),
             })
             .collect(),

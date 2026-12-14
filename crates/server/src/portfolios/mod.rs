@@ -74,6 +74,10 @@ pub fn one_portfolio(state: AppState) -> Router<AppState> {
         )
         .route("/performance", get(performance::show))
         .route("/tax", get(crate::tax::show))
+        .route(
+            "/instruments/{instrument_id}/sell-cost",
+            get(crate::tax::sell_cost),
+        )
         .route("/positions", get(crate::positions::show))
         .route("/exposure", get(crate::exposure::show))
         .route("/risk", get(risk::show))
