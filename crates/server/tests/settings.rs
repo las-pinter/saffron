@@ -126,6 +126,7 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
                     "reply_budget_formula": "",
                     "reply_budget_outlook": "",
                     "reply_budget_scan": "",
+                    "reply_budget_review": "",
                     "reply_budget_defaults": {
                         "digest": 2000,
                         "call": 1200,
@@ -135,6 +136,7 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
                         "formula": 800,
                         "outlook": 1500,
                         "scan": 2000,
+                        "review": 800,
                     },
                     "reply_budget_max": 8000,
     });
@@ -147,6 +149,7 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
                 "op_funds": true,
                 "digest_on": false,
                 "discovery_on": false,
+                "review_on": false,
                 "ntfy": { "url": "", "topic": "", "token_set": false, "ready": false },
                 "news": { "nasdaq": true, "google": true },
                 "ai": ai,
@@ -355,10 +358,12 @@ async fn the_reply_budgets_are_stored_per_job_and_defaulted_when_empty() {
             "ai_reply_budget_call": " 1500 ",
             "ai_reply_budget_formula": "900",
             "ai_reply_budget_scan": "1800",
+            "ai_reply_budget_review": "650",
         }))
         .send()
         .await;
     assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    assert_eq!(saved.json()["ai"]["reply_budget_review"], json!("650"));
     assert_eq!(saved.json()["ai"]["reply_budget_digest"], json!("2500"));
     assert_eq!(saved.json()["ai"]["reply_budget_call"], json!("1500"));
     assert_eq!(saved.json()["ai"]["reply_budget_formula"], json!("900"));

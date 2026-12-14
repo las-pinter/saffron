@@ -90,6 +90,7 @@ pub fn one_portfolio(state: AppState) -> Router<AppState> {
         .merge(crate::outlooks::routes())
         .merge(crate::scan::routes())
         .merge(crate::digest::routes())
+        .merge(crate::review::routes())
         .merge(crate::discovery::routes())
         .merge(crate::alerts::routes())
         .merge(crate::formulas::routes())

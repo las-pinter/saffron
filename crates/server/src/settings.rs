@@ -44,6 +44,8 @@ pub struct SettingsView {
     pub digest_on: bool,
     /// Whether the daily discovery review runs.
     pub discovery_on: bool,
+    /// Whether the weekly risk review runs.
+    pub review_on: bool,
 }
 
 /// Whether each news source is fetched.
@@ -128,6 +130,8 @@ pub struct SettingsPatch {
     #[serde(default)]
     pub(crate) ai_reply_budget_scan: Option<String>,
     #[serde(default)]
+    pub(crate) ai_reply_budget_review: Option<String>,
+    #[serde(default)]
     pub(crate) ai_exa_key: Option<String>,
     #[serde(default)]
     pub(crate) ai_exa_base: Option<String>,
@@ -139,6 +143,8 @@ pub struct SettingsPatch {
     digest_on: Option<bool>,
     #[serde(default)]
     discovery_on: Option<bool>,
+    #[serde(default)]
+    review_on: Option<bool>,
 }
 
 /// Whether the FT fund fallback is on.
@@ -195,6 +201,7 @@ pub async fn update(
     for (key, name, on) in [
         (crate::digest::ON, "digest_on", patch.digest_on),
         (crate::discovery::ON, "discovery_on", patch.discovery_on),
+        (crate::review::ON, "review_on", patch.review_on),
         (FT_FALLBACK, "ft_fallback", patch.ft_fallback),
         (OP_FUNDS, "op_funds", patch.op_funds),
     ] {
@@ -271,6 +278,7 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
         ai: ai::settings::view(state).await?,
         digest_on: crate::digest::enabled(state).await?,
         discovery_on: crate::discovery::enabled(state).await?,
+        review_on: crate::review::enabled(state).await?,
     })
 }
 

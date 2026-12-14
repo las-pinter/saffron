@@ -22,6 +22,7 @@ pub mod passkeys;
 pub mod portfolios;
 pub mod prices;
 pub mod reasons;
+pub mod reviews;
 pub mod risk;
 pub mod scan;
 pub mod sessions;

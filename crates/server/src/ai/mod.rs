@@ -16,7 +16,7 @@ pub(crate) use budget::parse_reply_budget;
 pub use budget::{
     Job, MAX_REPLY_TOKENS, REPLY_BUDGET_ASK, REPLY_BUDGET_CALL, REPLY_BUDGET_DIGEST,
     REPLY_BUDGET_DISCOVERY, REPLY_BUDGET_FORMULA, REPLY_BUDGET_NEWS, REPLY_BUDGET_OUTLOOK,
-    REPLY_BUDGET_SCAN, reply_budget,
+    REPLY_BUDGET_REVIEW, REPLY_BUDGET_SCAN, reply_budget,
 };
 pub use call::{Call, check_search_cap, complete, log_search, note_unreadable};
 pub use saffron_ai::prompt::HoldingLine;

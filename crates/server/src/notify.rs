@@ -100,6 +100,13 @@ pub async fn send(state: &AppState, title: &str, message: &str) -> ApiResult<()>
 /// Pushes one digest when ntfy is configured; a failure is logged, never
 /// returned, because the digest is already stored.
 pub async fn push_digest(state: &AppState, portfolio_name: &str, text: &str) {
+    push_text(state, &format!("Saffron: {portfolio_name} brief"), text).await;
+}
+
+/// Pushes one stored text, cut to [`PUSH_CHARS`], when ntfy is configured. It
+/// is not an alert, so it spends none of the day's `act` pushes; a failure is
+/// logged, never returned.
+pub async fn push_text(state: &AppState, title: &str, text: &str) {
     let destination = match configured(state).await {
         Ok(Some(destination)) => destination,
         Ok(None) => return,
@@ -112,13 +119,12 @@ pub async fn push_digest(state: &AppState, portfolio_name: &str, text: &str) {
         tracing::warn!("cannot build the notification client");
         return;
     };
-    let title = format!("Saffron: {portfolio_name} brief");
     let body = match text.char_indices().nth(PUSH_CHARS) {
         Some((end, _)) => &text[..end],
         None => text,
     };
-    if let Err(error) = post(&http, &destination, &title, body).await {
-        tracing::warn!(%error, "the digest push failed");
+    if let Err(error) = post(&http, &destination, title, body).await {
+        tracing::warn!(%error, %title, "the push failed");
     }
 }
 

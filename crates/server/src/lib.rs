@@ -34,6 +34,7 @@ pub mod prices;
 pub mod reasons;
 pub mod refresh;
 pub mod request;
+pub mod review;
 pub mod risk;
 pub mod scan;
 pub mod search;

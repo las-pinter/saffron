@@ -555,6 +555,25 @@ pub async fn graded_since(
     Ok(rows.into_iter().map(alert_of).collect())
 }
 
+/// How many alerts of `portfolio_id` fired at or after `since`, by rule kind
+/// and grade, in kind then grade order.
+pub async fn counts_since(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    since: &str,
+) -> Result<Vec<(String, String, i64)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT r.kind, a.grade, count(*) FROM alerts a
+         JOIN alert_rules r ON r.id = a.rule_id
+         WHERE a.portfolio_id = ? AND a.fired_at >= ?
+         GROUP BY r.kind, a.grade ORDER BY r.kind, a.grade",
+    )
+    .bind(portfolio_id)
+    .bind(since)
+    .fetch_all(pool)
+    .await
+}
+
 /// Claims push slots for `ids` and returns the ids that got one, lowest first.
 ///
 /// At most `cap` alerts carry a `pushed_at` in `[from, until)`; a claimed alert
