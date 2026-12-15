@@ -33,9 +33,9 @@ pub(crate) struct Client {
 impl Client {
     /// A client for the endpoints at `base`, spacing requests `gap` apart.
     pub(crate) fn new(base: &str, gap: Duration) -> Result<Self, MarketError> {
-        // reqwest is built without a TLS provider so that aws-lc stays out of the
-        // build; ring is installed here. A second install fails harmlessly.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // reqwest is built without a TLS provider; aws-lc is installed here, as
+        // every HTTP client does. A second install fails harmlessly.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let base = Url::parse(base).map_err(|error| {
             MarketError::Unavailable(format!("bad provider URL {base}: {error}"))
         })?;
