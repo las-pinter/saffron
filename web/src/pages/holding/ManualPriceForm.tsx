@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DateField } from '@/components/DateField'
 import { ErrorText, NoticeText } from '@/components/Feedback'
 import { Field } from '@/components/Field'
 import { Button } from '@/components/ui/button'
@@ -44,13 +45,12 @@ export function ManualPriceForm({ instrumentId, currency, onSaved }: ManualPrice
     <div className="mt-4 space-y-3 border-t border-sf-divider pt-4">
       <p className="text-sm text-sf-text-muted">{t('holding.manualPriceHint')}</p>
       <div className="flex flex-wrap items-end gap-2">
-        <Field
+        <DateField
           label={t('holding.manualPriceDate')}
           name="manual_price_date"
-          type="date"
           value={date}
-          onChange={(event) => {
-            setDate(event.target.value)
+          onChange={(day) => {
+            setDate(day)
             setSaved(false)
           }}
         />

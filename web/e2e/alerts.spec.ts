@@ -1,5 +1,15 @@
 import { expect, test } from '@playwright/test'
-import { expectNoSeriousViolations, signedIn, stubApi } from './support'
+import {
+  EMPTY_EXPOSURE,
+  NO_ODDS,
+  NO_REASON,
+  NO_RISK,
+  NO_STRESS,
+  SELL_COST,
+  expectNoSeriousViolations,
+  signedIn,
+  stubApi,
+} from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -112,7 +122,8 @@ const RULE = {
   instrument_id: 3,
   threshold: '55',
   enabled: true,
-  push: true,
+  grade: 'act',
+  lower_grade: null,
   created_at: '2026-11-29T09:00:00Z',
   updated_at: '2026-11-29T09:00:00Z',
 }
@@ -130,6 +141,7 @@ const ALERT = {
   threshold: '55',
   fired_at: '2026-11-29T10:00:00Z',
   read_at: null,
+  grade: 'act',
 }
 
 const LINE = 'Nokia is 60 EUR, above 55 EUR'
@@ -144,6 +156,9 @@ test('a rule created on the holding page fires into the inbox', async ({ page })
     '/portfolios/9/holdings': { body: [STATE] },
     '/portfolios/9/transactions': { body: [BUY] },
     '/portfolios/9/positions': { body: POSITIONS },
+    '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
+    '/portfolios/9/risk': { body: NO_RISK },
+    '/portfolios/9/stress': { body: NO_STRESS },
     'GET /portfolios/9/alerts/rules': () => ({ body: rules }),
     'POST /portfolios/9/alerts/rules': () => {
       rules = [RULE]
@@ -158,6 +173,9 @@ test('a rule created on the holding page fires into the inbox', async ({ page })
     },
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: PRICES },
+    'GET /portfolios/9/instruments/3/odds': { body: NO_ODDS },
+    'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
+    'GET /portfolios/9/instruments/3/sell-cost': { body: SELL_COST },
   })
 
   await page.goto('/holdings/3')

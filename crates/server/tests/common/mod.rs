@@ -65,6 +65,13 @@ impl TestApp {
         Self::with_pool(pool, LOCAL_ORIGIN, "", NO_YAHOO)
     }
 
+    /// An app over the database file at `path` that looks instruments up at
+    /// `yahoo_url`, for a second process over the same data.
+    pub async fn with_database_and_yahoo(path: &std::path::Path, yahoo_url: &str) -> Self {
+        let pool = saffron_db::open(path).await.expect("database");
+        Self::with_pool(pool, LOCAL_ORIGIN, "", yahoo_url)
+    }
+
     async fn build(origin: &str, proxies: &str, yahoo_url: &str) -> Self {
         let pool = saffron_db::open_in_memory().await.expect("database");
         Self::with_pool(pool, origin, proxies, yahoo_url)

@@ -14,6 +14,11 @@ import { NoPortfolioCard } from '@/portfolio/NoPortfolioCard'
 import { AttentionList } from '@/alerts/AttentionList'
 import { usePortfolio } from '@/portfolio/context'
 import { FormulasSection } from '@/pages/formulas/FormulasSection'
+import { ExposureSection } from './ExposureSection'
+import { ReviewSection } from './ReviewSection'
+import { RiskSection } from './RiskSection'
+import { ScanSection } from './ScanSection'
+import { StressSection } from './StressSection'
 import { Holdings } from './Holdings'
 import { NetWorth } from './NetWorth'
 import { RangePicker } from '@/components/RangePicker'
@@ -205,6 +210,23 @@ function OverviewView({ portfolio }: ViewProps) {
           <Holdings positions={overview.positions} accounts={overview.accounts} />
           <FormulasSection portfolio={portfolio} scope="portfolio" />
           <Allocation performance={overview.performance} />
+          <ExposureSection
+            key={`${portfolio.id.toString()}-${overview.version.toString()}`}
+            portfolioId={portfolio.id}
+          />
+          <RiskSection
+            key={`${portfolio.id.toString()}-${overview.version.toString()}`}
+            portfolioId={portfolio.id}
+          />
+          <ReviewSection
+            key={`${portfolio.id.toString()}-${overview.version.toString()}`}
+            portfolioId={portfolio.id}
+          />
+          <StressSection
+            key={`${portfolio.id.toString()}-${overview.version.toString()}`}
+            portfolioId={portfolio.id}
+          />
+          <ScanSection portfolio={portfolio} canWrite={portfolio.role !== 'viewer'} />
           <Gaps performance={overview.performance} positions={overview.positions} />
         </>
       ) : null}

@@ -23,10 +23,11 @@ use crate::{
     auth::extract::CurrentUser,
     book,
     error::{ApiError, ApiResult},
-    exports, imports, performance,
+    exports, imports, performance, reasons,
     request::JsonBody,
+    risk,
     state::AppState,
-    targets,
+    stress, targets,
     users::record_audit,
 };
 
@@ -66,13 +67,30 @@ pub fn one_portfolio(state: AppState) -> Router<AppState> {
             axum::routing::delete(book::transactions::delete).patch(book::transactions::update),
         )
         .route("/holdings", get(book::holdings::show))
+        .route("/instruments/{instrument_id}/odds", get(crate::odds::show))
+        .route(
+            "/instruments/{instrument_id}/reason",
+            get(reasons::show).put(reasons::save).delete(reasons::clear),
+        )
         .route("/performance", get(performance::show))
         .route("/tax", get(crate::tax::show))
+        .route(
+            "/instruments/{instrument_id}/sell-cost",
+            get(crate::tax::sell_cost),
+        )
         .route("/positions", get(crate::positions::show))
+        .route("/exposure", get(crate::exposure::show))
+        .route("/risk", get(risk::show))
+        .route("/risk/thresholds/{figure}", put(risk::set_threshold))
+        .route("/stress", get(stress::show))
+        .route("/stress/shock", post(stress::shock))
         .route("/targets", get(targets::show).put(targets::replace))
         .merge(crate::ask::routes())
         .merge(crate::calls::routes())
+        .merge(crate::outlooks::routes())
+        .merge(crate::scan::routes())
         .merge(crate::digest::routes())
+        .merge(crate::review::routes())
         .merge(crate::discovery::routes())
         .merge(crate::alerts::routes())
         .merge(crate::formulas::routes())
@@ -180,7 +198,17 @@ pub async fn create(
         name,
         base_currency: &currency,
     };
-    let id = portfolios::create(&state.pool, new, state.clock.now())
+    // The starting rules are on from the start, with their default thresholds
+    // and grades, and they are stored in the same transaction as the portfolio.
+    let rules: Vec<portfolios::StartingRule<'_>> = crate::alerts::STARTING_RULES
+        .iter()
+        .map(|(kind, threshold)| portfolios::StartingRule {
+            kind: kind.as_str(),
+            threshold: *threshold,
+            grades: crate::alerts::RuleGrades::default_for(*kind).stored(),
+        })
+        .collect();
+    let id = portfolios::create_with_rules(&state.pool, new, &rules, state.clock.now())
         .await
         .map_err(name_taken)?;
     let access = portfolios::access(&state.pool, user.id, id)

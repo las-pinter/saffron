@@ -20,6 +20,15 @@ pub(super) fn alert_for(
     let rule = rules
         .iter()
         .find(|rule| threshold(rule).is_some_and(|limit| impact >= limit))?;
+    // Only news about held instruments is read, so the impact alone picks the
+    // grade: the top impact takes the rule's grade, a lesser one its lower grade.
+    let grade = if impact >= Decimal::from(TOP_IMPACT) {
+        rule.grade.clone()
+    } else {
+        rule.lower_grade
+            .clone()
+            .unwrap_or_else(|| rule.grade.clone())
+    };
     Some(NewAlert {
         rule_id: rule.id,
         portfolio_id: portfolio.id,
@@ -27,8 +36,12 @@ pub(super) fn alert_for(
         detail: Some(title.to_owned()),
         value: decimal::to_text(impact),
         threshold: rule.threshold.clone(),
+        grade,
     })
 }
+
+/// The highest impact a reading gives, the one a rule's upper grade is for.
+const TOP_IMPACT: i64 = 5;
 
 /// The alert as the API shows it, once its row is stored.
 pub(super) fn stored_alert(id: i64, alert: NewAlert, fired_at: String) -> Alert {
@@ -45,6 +58,7 @@ pub(super) fn stored_alert(id: i64, alert: NewAlert, fired_at: String) -> Alert 
         threshold: alert.threshold,
         fired_at,
         read_at: None,
+        grade: alert.grade,
     }
 }
 

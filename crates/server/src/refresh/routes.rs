@@ -23,6 +23,7 @@ async fn refresh_now(
         "quotes": done.quotes,
         "history": done.history,
         "fx": done.fx,
+        "breakdowns": done.breakdowns,
         "failed": done.failed,
     })
     .to_string();

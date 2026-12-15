@@ -19,6 +19,9 @@ export function NetWorth({
   const trend =
     way === 'up' ? 'text-sf-gain' : way === 'down' ? 'text-sf-loss' : 'text-sf-text-muted'
   const gap = percentagePointGap(performance.twr_percent, performance.benchmark_percent)
+  const cash = positions.cash_value == null ? null : Number(positions.cash_value)
+  const cashKnown = cash !== null && Number.isFinite(cash) && cash !== 0
+  const holdings = cashKnown ? Number(positions.total) - cash : null
 
   return (
     <Card title={t('overview.netWorth')}>
@@ -30,6 +33,17 @@ export function NetWorth({
             </p>
             <FigureInfo label={t('overview.netWorth')}>{t('overview.info.netWorth')}</FigureInfo>
           </div>
+          {cashKnown && holdings !== null ? (
+            <p className="mt-1 text-sm text-sf-text-muted">
+              {t('overview.netWorthBreakdown', {
+                holdings: formatMoney(String(holdings), positions.base_currency),
+                cash: formatMoney(positions.cash_value, positions.base_currency),
+              })}
+            </p>
+          ) : null}
+          {cashKnown && cash < 0 ? (
+            <p className="mt-1 text-sm text-sf-loss">{t('overview.cashOverdrawn')}</p>
+          ) : null}
           {performance.day_change_value === null ? null : (
             <div className="mt-2 flex items-center gap-2">
               <p className={`text-sm font-semibold ${trend}`}>

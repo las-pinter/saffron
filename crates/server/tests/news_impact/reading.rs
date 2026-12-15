@@ -188,6 +188,22 @@ async fn a_high_impact_item_is_read_once_and_alerts_once() {
     assert_eq!(alerts[0]["kind"], "news_impact");
     assert_eq!(alerts[0]["detail"], "Nokia wins a network order");
     assert_eq!(alerts[0]["value"], "5");
+    assert_eq!(alerts[0]["grade"], "act", "impact 5 takes the rule's grade");
+}
+
+#[tokio::test]
+async fn an_impact_below_five_takes_the_rules_lower_grade() {
+    let f = fixture().await;
+    *f.reply.lock().unwrap_or_else(PoisonError::into_inner) = reading("negative", 4);
+    story(&f, "Nokia loses a large order").await;
+    add_rule(&f, "4").await;
+
+    run(&f).await;
+
+    let alerts = inbox(&f).await;
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    assert_eq!(alerts[0]["value"], "4");
+    assert_eq!(alerts[0]["grade"], "watch");
 }
 
 #[tokio::test]

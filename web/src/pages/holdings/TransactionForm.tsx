@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DateField } from '@/components/DateField'
 import { ErrorText } from '@/components/Feedback'
 import { Field, SelectField } from '@/components/Field'
 import { Button } from '@/components/ui/button'
@@ -18,8 +19,9 @@ import {
   type TransactionKind,
 } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
-import { formatDate, todayIso } from '@/lib/format'
+import { todayIso } from '@/lib/format'
 import { InstrumentPicker, type PickedInstrument } from './InstrumentPicker'
+import { SellCostPreview } from './SellCostPreview'
 
 /** Seeds a new row from the surface that opened the form. */
 export interface TransactionPreset {
@@ -89,6 +91,7 @@ export function TransactionForm({
   const [note, setNote] = useState(initial?.note ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [dateAttempted, setDateAttempted] = useState(false)
 
   const account = accounts.find((row) => row.id === accountId)
   const effectiveCurrency = currency.trim() === '' ? (account?.currency ?? '') : currency
@@ -117,6 +120,11 @@ export function TransactionForm({
     setError(null)
     if (accountId === 0) {
       setError(t('holdings.transactions.accountNeeded'))
+      return
+    }
+    // The field shows the format error once this form asks it to.
+    if (date === '') {
+      setDateAttempted(true)
       return
     }
     if (kindNeedsInstrument(kind) && instrument === null) {
@@ -191,14 +199,13 @@ export function TransactionForm({
             </option>
           ))}
         </SelectField>
-        <Field
+        <DateField
           label={t('holdings.transactions.date')}
           name="date"
-          type="date"
           required
-          hint={formatDate(date)}
+          revealInvalid={dateAttempted}
           value={date}
-          onChange={(event) => setDate(event.target.value)}
+          onChange={setDate}
         />
         {kindNeedsQuantity(kind) ? (
           <Field
@@ -274,6 +281,20 @@ export function TransactionForm({
         value={note}
         onChange={(event) => setNote(event.target.value)}
       />
+      {/* A stored sale is already in the book, so the engine would price a second
+          sale on top of it; only a sale being entered shows the preview. */}
+      {initial === null && kind === 'sell' && instrument !== null ? (
+        <SellCostPreview
+          portfolioId={portfolioId}
+          instrumentId={instrument.id}
+          accountId={accountId}
+          quantity={quantity}
+          price={price}
+          fee={fee}
+          day={date}
+          otherCurrency={anotherCurrency}
+        />
+      ) : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" className="h-10" disabled={busy}>

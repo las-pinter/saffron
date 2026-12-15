@@ -157,14 +157,18 @@ async fn migrations_create_every_table() {
         [
             "accounts",
             "ai_calls",
+            "alert_risk_levels",
             "alert_rules",
             "alerts",
             "audit_log",
+            "breakdown_attempts",
             "calls",
             "digests",
             "discovery_notes",
             "formulas",
             "fx_rates",
+            "holding_reasons",
+            "instrument_breakdown",
             "instrument_listings",
             "instruments",
             "login_failures",
@@ -175,7 +179,10 @@ async fn migrations_create_every_table() {
             "news_analysis",
             "news_analysis_attempts",
             "news_instruments",
+            "outlook_horizons",
+            "outlooks",
             "passkeys",
+            "portfolio_risk_thresholds",
             "portfolio_shares",
             "portfolio_targets",
             "portfolios",
@@ -188,6 +195,10 @@ async fn migrations_create_every_table() {
             "user_settings",
             "users",
             "watchlist",
+            "weekly_reviews",
+            "world_scan_confirmations",
+            "world_scan_findings",
+            "world_scans",
         ]
     );
 }
@@ -581,33 +592,37 @@ async fn an_alert_rule_checks_its_instrument_and_threshold() {
 }
 
 #[tokio::test]
-async fn an_alert_rule_pushes_by_default_and_its_flag_is_a_boolean() {
+async fn an_alert_rule_is_info_by_default_and_its_grades_are_named() {
     let pool = db().await;
     let user = insert_user(&pool, "owner").await;
     let portfolio = insert_portfolio(&pool, user).await.expect("portfolio");
 
-    // A rule stored without a flag pushes: existing rules keep working.
     let rule = insert_rule(&pool, portfolio, "drawdown", None, Some("10"))
         .await
         .expect("rule");
-    let push: i64 = sqlx::query_scalar("SELECT push FROM alert_rules WHERE id = ?")
+    let grade: String = sqlx::query_scalar("SELECT grade FROM alert_rules WHERE id = ?")
         .bind(rule)
         .fetch_one(&pool)
         .await
-        .expect("push");
-    assert_eq!(push, 1);
+        .expect("grade");
+    assert_eq!(grade, "info");
 
-    let bad = sqlx::query(
-        "INSERT INTO alert_rules (portfolio_id, kind, threshold, push, created_at, updated_at)
-         VALUES (?, 'drawdown', '10', 2, ?, ?)",
-    )
-    .bind(portfolio)
-    .bind(NOW)
-    .bind(NOW)
-    .execute(&pool)
-    .await
-    .map(|done| done.rows_affected().cast_signed());
-    assert!(is_constraint_violation(&bad), "push = 2 was accepted");
+    for column in ["grade", "lower_grade"] {
+        let bad = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO alert_rules (portfolio_id, kind, threshold, {column}, created_at, updated_at)
+             VALUES (?, 'drawdown', '10', 'urgent', ?, ?)"
+        )))
+        .bind(portfolio)
+        .bind(NOW)
+        .bind(NOW)
+        .execute(&pool)
+        .await
+        .map(|done| done.rows_affected().cast_signed());
+        assert!(
+            is_constraint_violation(&bad),
+            "{column} 'urgent' was accepted"
+        );
+    }
 }
 
 #[tokio::test]

@@ -55,6 +55,7 @@ pub(crate) async fn fixture(closes: &[(&str, &str)]) -> Fixture {
     )
     .await;
     add_prices(&app, stock, "EUR", closes).await;
+    quiet_risk_levels(&app).await;
     Fixture {
         app,
         cookie,
@@ -62,6 +63,22 @@ pub(crate) async fn fixture(closes: &[(&str, &str)]) -> Fixture {
         account,
         stock,
     }
+}
+
+/// Switches off the risk-level rule every portfolio starts with: a one-stock
+/// portfolio is red on most figures, and these tests count other rules' alerts.
+/// The risk-level tests switch it back on.
+pub(crate) async fn quiet_risk_levels(app: &TestApp) {
+    set_risk_levels(app, false).await;
+}
+
+/// Switches the starting risk-level rules on or off.
+pub(crate) async fn set_risk_levels(app: &TestApp, enabled: bool) {
+    sqlx::query("UPDATE alert_rules SET enabled = ? WHERE kind = 'risk_level'")
+        .bind(i64::from(enabled))
+        .execute(&app.state.pool)
+        .await
+        .expect("the risk-level rules");
 }
 
 /// Ten shares that held 1000 euro on the 24th and 600 on the 25th.

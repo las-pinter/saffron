@@ -16,6 +16,7 @@ const DRIFT: AlertView = {
   threshold: '2',
   fired_at: '2026-11-29T10:30:00Z',
   read_at: null,
+  grade: 'info',
 }
 
 describe('alertLine', () => {
@@ -48,6 +49,32 @@ describe('alertLine', () => {
     expect(
       alertLine({ ...DRIFT, kind: 'news_impact', detail: 'Nokia wins an order', value: '5' }, t),
     ).toBe('Nokia wins an order — impact 5/5')
+  })
+
+  it('names the risk figure that turned and its level', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(
+      alertLine({ ...DRIFT, kind: 'risk_level', detail: 'largest_holding:red', value: '42.5' }, t),
+    ).toBe('Largest holding turned red at 42.5')
+  })
+
+  it('names the instrument a falling outlook is about', () => {
+    const t = i18n.getFixedT('en')
+
+    expect(
+      alertLine(
+        {
+          ...DRIFT,
+          kind: 'outlook_fall',
+          detail: null,
+          instrument_id: 3,
+          instrument_name: 'Nokia',
+          value: '62',
+        },
+        t,
+      ),
+    ).toBe('The outlook for Nokia gives a 62% chance of a 20% fall within a year')
   })
 
   it('names the formula a portfolio alert matched', () => {
@@ -103,7 +130,8 @@ describe('thresholdText', () => {
     instrument_id: null,
     threshold: '4',
     enabled: true,
-    push: true,
+    grade: 'act',
+    lower_grade: 'watch',
     created_at: '2026-11-29T09:00:00Z',
     updated_at: '2026-11-29T09:00:00Z',
   }

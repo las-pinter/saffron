@@ -1,7 +1,7 @@
 //! Pushes an alert to the phone through an ntfy server.
 //!
-//! One installation-wide server and topic carry every push; a rule decides whether
-//! its alerts go there. The inbox is written either way, so a failed push costs a
+//! One installation-wide server and topic carry every push; an alert goes there
+//! when its grade is `act`. The inbox is written either way, so a failed push costs a
 //! log line and nothing else.
 
 use std::time::Duration;
@@ -14,7 +14,7 @@ use saffron_db::{
 use url::Url;
 
 use crate::{
-    alerts::RuleKind,
+    alerts::{Grade, RuleKind},
     error::{ApiError, ApiResult},
     secrets::SecretBox,
     state::AppState,
@@ -22,6 +22,10 @@ use crate::{
 
 /// How much of a digest a push carries.
 const PUSH_CHARS: usize = 800;
+
+/// The most `act` alerts pushed in one local day across the installation; the
+/// rest stay in the inbox.
+pub const ACT_PUSHES_PER_DAY: i64 = 3;
 
 /// Where the ntfy server is.
 pub const NTFY_URL: &str = "ntfy.url";
@@ -96,6 +100,13 @@ pub async fn send(state: &AppState, title: &str, message: &str) -> ApiResult<()>
 /// Pushes one digest when ntfy is configured; a failure is logged, never
 /// returned, because the digest is already stored.
 pub async fn push_digest(state: &AppState, portfolio_name: &str, text: &str) {
+    push_text(state, &format!("Saffron: {portfolio_name} brief"), text).await;
+}
+
+/// Pushes one stored text, cut to [`PUSH_CHARS`], when ntfy is configured. It
+/// is not an alert, so it spends none of the day's `act` pushes; a failure is
+/// logged, never returned.
+pub async fn push_text(state: &AppState, title: &str, text: &str) {
     let destination = match configured(state).await {
         Ok(Some(destination)) => destination,
         Ok(None) => return,
@@ -108,13 +119,12 @@ pub async fn push_digest(state: &AppState, portfolio_name: &str, text: &str) {
         tracing::warn!("cannot build the notification client");
         return;
     };
-    let title = format!("Saffron: {portfolio_name} brief");
     let body = match text.char_indices().nth(PUSH_CHARS) {
         Some((end, _)) => &text[..end],
         None => text,
     };
-    if let Err(error) = post(&http, &destination, &title, body).await {
-        tracing::warn!(%error, "the digest push failed");
+    if let Err(error) = post(&http, &destination, title, body).await {
+        tracing::warn!(%error, %title, "the push failed");
     }
 }
 
@@ -153,12 +163,17 @@ async fn post(http: &reqwest::Client, ntfy: &Ntfy, title: &str, message: &str) -
     Ok(())
 }
 
-/// Pushes each alert whose rule asks for it; a failure is logged, never returned,
-/// because the alert is already in the inbox.
+/// Pushes each `act` alert while the day's push cap allows; a failure is
+/// logged, never returned, because the alert is already in the inbox.
 pub async fn deliver(state: &AppState, portfolio_name: &str, fired: &[Alert]) {
-    if fired.is_empty() {
+    let acting: Vec<&Alert> = fired
+        .iter()
+        .filter(|alert| Grade::parse(&alert.grade) == Some(Grade::Act))
+        .collect();
+    if acting.is_empty() {
         return;
     }
+    // Without a destination nothing is sent, so no slot is spent.
     let destination = match configured(state).await {
         Ok(Some(destination)) => destination,
         Ok(None) => return,
@@ -167,21 +182,33 @@ pub async fn deliver(state: &AppState, portfolio_name: &str, fired: &[Alert]) {
             return;
         }
     };
+    let claimed = match claim(state, &acting).await {
+        Ok(claimed) => claimed,
+        Err(error) => {
+            tracing::warn!(%error, "cannot claim the day's push slots");
+            return;
+        }
+    };
+    let acting: Vec<&Alert> = acting
+        .into_iter()
+        .filter(|alert| claimed.contains(&alert.id))
+        .collect();
+    if acting.is_empty() {
+        tracing::info!("the day's act pushes are spent; the alerts stay in the inbox");
+        return;
+    }
     let Ok(http) = http() else {
         tracing::warn!("cannot build the notification client");
         return;
     };
     // A slow or dead server must cost one timeout per pass, not one per alert.
     let mut tasks = tokio::task::JoinSet::new();
-    for alert in fired {
-        let state = state.clone();
+    for alert in acting {
         let destination = destination.clone();
         let http = http.clone();
         let portfolio_name = portfolio_name.to_owned();
         let alert = alert.clone();
-        tasks.spawn(async move {
-            deliver_one(&http, &destination, &state, &portfolio_name, &alert).await
-        });
+        tasks.spawn(async move { deliver_one(&http, &destination, &portfolio_name, &alert).await });
     }
     while let Some(result) = tasks.join_next().await {
         match result {
@@ -192,20 +219,38 @@ pub async fn deliver(state: &AppState, portfolio_name: &str, fired: &[Alert]) {
     }
 }
 
-/// Pushes one alert when its rule asks for a push.
+/// Claims a slot of today's push cap for each of `acting`, returning the ids
+/// that got one. The day is the installation's local day; a slot is spent when
+/// it is claimed, so a push that then fails still counts.
+async fn claim(state: &AppState, acting: &[&Alert]) -> ApiResult<Vec<i64>> {
+    let now = state.clock.now();
+    let today = now
+        .to_zoned_datetime(state.timezone.clone())
+        .start_of_day()
+        .map_err(|error| ApiError::internal(format!("the local day has no start: {error}")))?;
+    let tomorrow = today
+        .tomorrow()
+        .map_err(|error| ApiError::internal(format!("the local day has no end: {error}")))?;
+    let from = saffron_db::time::to_text(today.timestamp());
+    let until = saffron_db::time::to_text(tomorrow.timestamp());
+    let ids: Vec<i64> = acting.iter().map(|alert| alert.id).collect();
+    Ok(alerts::claim_pushes(
+        &state.pool,
+        &ids,
+        (&from, &until),
+        ACT_PUSHES_PER_DAY,
+        &saffron_db::time::to_text(now),
+    )
+    .await?)
+}
+
+/// Pushes one alert.
 async fn deliver_one(
     http: &reqwest::Client,
     destination: &Ntfy,
-    state: &AppState,
     portfolio_name: &str,
     alert: &Alert,
 ) -> ApiResult<()> {
-    let Some(rule) = alerts::rule(&state.pool, alert.portfolio_id, alert.rule_id).await? else {
-        return Ok(());
-    };
-    if !rule.push {
-        return Ok(());
-    }
     let instrument = alert
         .instrument_name
         .as_deref()
@@ -229,7 +274,11 @@ pub fn text_of(
         Some(RuleKind::Concentration) => "Concentration",
         Some(RuleKind::StalePrice) => "Stale price",
         Some(RuleKind::NewsImpact) => "News impact",
+        Some(RuleKind::MarketFall) => "Market fall",
+        Some(RuleKind::MarketVix) => "Volatility index",
         Some(RuleKind::Formula) => "Formula alert",
+        Some(RuleKind::RiskLevel) => "Risk level",
+        Some(RuleKind::OutlookFall) => "Outlook",
         None => "Alert",
     };
     let target = instrument
@@ -275,6 +324,28 @@ pub fn text_of(
         }
         Some(RuleKind::NewsImpact) => {
             format!("{portfolio_name}: {target} (impact {value}/5)")
+        }
+        Some(RuleKind::MarketFall) => {
+            format!(
+                "{portfolio_name}: {target} fell {value}% over five trading days (threshold {threshold}%)"
+            )
+        }
+        Some(RuleKind::MarketVix) => {
+            format!(
+                "{portfolio_name}: the volatility index closed at {value} (threshold {threshold})"
+            )
+        }
+        Some(RuleKind::RiskLevel) => {
+            // The detail is `figure:level`, as the risk-level source writes it.
+            let detail = alert.detail.as_deref().unwrap_or_default();
+            let (figure, level) = detail.split_once(':').unwrap_or((detail, ""));
+            let figure = figure.replace('_', " ");
+            format!("{portfolio_name}: {figure} turned {level} at {value} (line {threshold})")
+        }
+        Some(RuleKind::OutlookFall) => {
+            format!(
+                "{portfolio_name}: the outlook for {target} gives a {value}% chance of a 20% fall within a year (threshold {threshold}%)"
+            )
         }
         Some(RuleKind::Formula) => {
             let formula = alert.detail.as_deref().unwrap_or("formula");
@@ -325,6 +396,7 @@ mod tests {
             threshold: threshold.map(str::to_owned),
             fired_at: "2026-11-25T12:00:00Z".to_owned(),
             read_at: None,
+            grade: "act".to_owned(),
         }
     }
 
@@ -423,6 +495,68 @@ mod tests {
             ),
         ];
         for (kind, value, threshold, detail, named, title, body) in cases {
+            let mut alert = alert(kind, value, threshold);
+            alert.detail = detail.map(str::to_owned);
+            let instrument = named.then_some(("Nokia", "EUR"));
+            let (got_title, got_body) = text_of("Home", &alert, instrument);
+            assert_eq!(got_title, title, "{kind}");
+            assert_eq!(got_body, body, "{kind}");
+        }
+    }
+
+    #[test]
+    fn the_market_signals_have_their_push_text() {
+        for (kind, value, threshold, detail, named, title, body) in [
+            (
+                "market_fall",
+                "8.4",
+                Some("7"),
+                None,
+                true,
+                "Saffron: Market fall",
+                "Home: Nokia fell 8.4% over five trading days (threshold 7%)",
+            ),
+            (
+                "market_vix",
+                "35",
+                Some("30"),
+                Some("^VIX"),
+                false,
+                "Saffron: Volatility index",
+                "Home: the volatility index closed at 35 (threshold 30)",
+            ),
+        ] {
+            let mut alert = alert(kind, value, threshold);
+            alert.detail = detail.map(str::to_owned);
+            let instrument = named.then_some(("Nokia", "EUR"));
+            let (got_title, got_body) = text_of("Home", &alert, instrument);
+            assert_eq!(got_title, title, "{kind}");
+            assert_eq!(got_body, body, "{kind}");
+        }
+    }
+
+    #[test]
+    fn the_risk_and_outlook_sources_have_their_push_text() {
+        for (kind, value, threshold, detail, named, title, body) in [
+            (
+                "risk_level",
+                "42.5",
+                Some("40"),
+                Some("largest_holding:red"),
+                false,
+                "Saffron: Risk level",
+                "Home: largest holding turned red at 42.5 (line 40)",
+            ),
+            (
+                "outlook_fall",
+                "62",
+                Some("50"),
+                None,
+                true,
+                "Saffron: Outlook",
+                "Home: the outlook for Nokia gives a 62% chance of a 20% fall within a year (threshold 50%)",
+            ),
+        ] {
             let mut alert = alert(kind, value, threshold);
             alert.detail = detail.map(str::to_owned);
             let instrument = named.then_some(("Nokia", "EUR"));

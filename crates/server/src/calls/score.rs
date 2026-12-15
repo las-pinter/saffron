@@ -3,6 +3,7 @@
 
 use jiff::{ToSpan, civil::Date};
 use rust_decimal::Decimal;
+use saffron_core::performance::Close;
 use saffron_db::{
     calls::{Call, Direction},
     news_analysis::Confidence,
@@ -128,17 +129,29 @@ pub fn calibration(calls: &[(Call, Vec<Score>)]) -> Vec<Band> {
         .collect()
 }
 
+/// The nearest item whose date is on or before `target`, at most
+/// [`STALE_DAYS`] old.
+fn nearest<T>(points: &[T], target: Date, date: impl Fn(&T) -> Date) -> Option<&T> {
+    let floor = target.checked_sub(STALE_DAYS.days()).ok()?;
+    points.iter().rev().find(|item| {
+        let day = date(item);
+        day <= target && day >= floor
+    })
+}
+
 /// The nearest price on or before `target`, at most [`STALE_DAYS`] old.
 pub(super) fn point_at(points: &[Price], target: Date) -> Option<&Price> {
-    let floor = target.checked_sub(STALE_DAYS.days()).ok()?;
-    points
-        .iter()
-        .rev()
-        .find(|point| point.date <= target && point.date >= floor)
+    nearest(points, target, |point| point.date)
+}
+
+/// The nearest base-currency close on or before `target`, at most
+/// [`STALE_DAYS`] old.
+pub(crate) fn close_at(points: &[Close], target: Date) -> Option<&Close> {
+    nearest(points, target, |point| point.date)
 }
 
 /// `close` against `base` in percent, unrounded.
-pub(super) fn percent(close: Decimal, base: Decimal) -> Option<Decimal> {
+pub(crate) fn percent(close: Decimal, base: Decimal) -> Option<Decimal> {
     if base.is_zero() {
         return None;
     }

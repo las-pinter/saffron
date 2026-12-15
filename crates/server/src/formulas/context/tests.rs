@@ -1,5 +1,7 @@
 //! Context tests over the API views.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use rust_decimal::Decimal;
 use saffron_core::formula::{Context, EvalError, Formula, Scope, Value};
 
@@ -7,7 +9,7 @@ use crate::performance::{AllocationView, PerformanceView, ShareView};
 use crate::positions::{PositionView, PositionsView};
 use crate::prices::PriceView;
 
-use super::{HoldingValues, PortfolioValues};
+use super::{Classification, HoldingValues, Marks, PortfolioValues};
 
 fn price(close: &str) -> PriceView {
     PriceView {
@@ -378,8 +380,18 @@ fn an_unpriced_holding_has_only_the_book_fields() {
         average_cost: Some("10".to_owned()),
         lots: Vec::new(),
     };
-    let context =
-        HoldingValues::unpriced(&holding, "USD", "GBP", "stock", "equity", "europe", None);
+    let context = HoldingValues::unpriced(
+        &holding,
+        "USD",
+        "GBP",
+        Classification {
+            kind: "stock",
+            asset_class: "equity",
+            region: "europe",
+        },
+        None,
+        Some(&Marks::default()),
+    );
 
     assert_eq!(
         value(Scope::Holding, "holding.quantity", &context),
@@ -411,9 +423,12 @@ fn a_holding_weight_is_unavailable_when_the_total_is_partial() {
     let context = HoldingValues::new(
         &view,
         &position(1, 1, "300", "30", "10"),
-        "stock",
-        "equity",
-        "europe",
+        Classification {
+            kind: "stock",
+            asset_class: "equity",
+            region: "europe",
+        },
+        Some(&Marks::default()),
     );
 
     assert_eq!(
@@ -430,9 +445,12 @@ fn holding() -> HoldingValues {
     HoldingValues::new(
         &positions(),
         &position(1, 1, "300", "30", "10"),
-        "stock",
-        "equity",
-        "europe",
+        Classification {
+            kind: "stock",
+            asset_class: "equity",
+            region: "europe",
+        },
+        Some(&Marks::default()),
     )
 }
 
@@ -477,7 +495,16 @@ fn holding_fields_match_the_position() {
 fn a_holding_without_a_cost_basis_has_no_unrealised_percent() {
     let mut position = position(1, 1, "300", "30", "10");
     position.cost_basis = "0".to_owned();
-    let context = HoldingValues::new(&positions(), &position, "stock", "equity", "europe");
+    let context = HoldingValues::new(
+        &positions(),
+        &position,
+        Classification {
+            kind: "stock",
+            asset_class: "equity",
+            region: "europe",
+        },
+        Some(&Marks::default()),
+    );
 
     assert_eq!(
         evaluate(Scope::Holding, "holding.unrealised_percent", &context)
@@ -494,7 +521,16 @@ fn a_missing_price_is_unavailable() {
     position.latest_price = None;
     position.day_change_value = None;
     position.day_change_percent = None;
-    let context = HoldingValues::new(&positions(), &position, "stock", "equity", "europe");
+    let context = HoldingValues::new(
+        &positions(),
+        &position,
+        Classification {
+            kind: "stock",
+            asset_class: "equity",
+            region: "europe",
+        },
+        Some(&Marks::default()),
+    );
 
     for expression in [
         "holding.latest_price",
@@ -507,6 +543,75 @@ fn a_missing_price_is_unavailable() {
                 Err(EvalError::Unavailable { .. })
             ),
             "{expression}"
+        );
+    }
+}
+
+#[test]
+fn a_holding_reads_its_peak_fall_and_a_broken_reason() {
+    let marks = Marks {
+        fall: BTreeMap::from([(1, Decimal::from(25))]),
+        broken: BTreeSet::from([1]),
+    };
+    let context = HoldingValues::new(
+        &positions(),
+        &position(1, 1, "300", "30", "10"),
+        Classification {
+            kind: "stock",
+            asset_class: "equity",
+            region: "europe",
+        },
+        Some(&marks),
+    );
+
+    assert_eq!(
+        value(Scope::Holding, "holding.fall_from_peak_percent", &context),
+        Value::Number(Decimal::from(25))
+    );
+    assert_eq!(
+        value(Scope::Holding, "holding.reason_broken", &context),
+        Value::Boolean(true)
+    );
+}
+
+#[test]
+fn a_holding_with_no_fall_and_a_whole_reason_reads_zero_levels() {
+    let context = holding();
+
+    assert!(
+        matches!(
+            evaluate(Scope::Holding, "holding.fall_from_peak_percent", &context),
+            Err(EvalError::Unavailable { .. })
+        ),
+        "an instrument with no stored peak has no fall, not a zero one"
+    );
+    assert_eq!(
+        value(Scope::Holding, "holding.reason_broken", &context),
+        Value::Boolean(false),
+        "a holding with no reason is not broken"
+    );
+}
+
+#[test]
+fn an_unread_marks_batch_leaves_both_fields_unavailable() {
+    let context = HoldingValues::new(
+        &positions(),
+        &position(1, 1, "300", "30", "10"),
+        Classification {
+            kind: "stock",
+            asset_class: "equity",
+            region: "europe",
+        },
+        None,
+    );
+
+    for expression in ["holding.fall_from_peak_percent", "holding.reason_broken"] {
+        assert!(
+            matches!(
+                evaluate(Scope::Holding, expression, &context),
+                Err(EvalError::Unavailable { .. })
+            ),
+            "an unread mark is unknown, not a zero or a false: {expression}"
         );
     }
 }

@@ -7,6 +7,7 @@ import { api } from '@/lib/api'
 import { alertLine, firedAt, type AlertView } from '@/lib/alerts'
 import { useErrorMessage } from '@/lib/errors'
 import { useLatestRead } from '@/lib/latestRead'
+import { GradeBadge } from './GradePicker'
 import { publishUnread, subscribeChange, useUnreadCount } from './unread'
 
 /** How many alerts the attention band lists. */
@@ -93,7 +94,10 @@ export function AttentionList({ portfolioId }: { portfolioId: number }) {
                 {alertLine(alert, t)}
               </Link>
             )}
-            <p className="mt-0.5 text-xs text-sf-text-muted">{firedAt(alert)}</p>
+            <p className="mt-0.5 text-xs text-sf-text-muted">
+              {firedAt(alert)}
+              <GradeBadge grade={alert.grade} />
+            </p>
           </li>
         ))}
       </ul>

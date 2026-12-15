@@ -2,6 +2,8 @@
 //! replaces the earlier one, except that a price entered by hand is never replaced
 //! by a provider.
 
+use std::collections::HashMap;
+
 use jiff::{Timestamp, civil::Date};
 use rust_decimal::Decimal;
 use sqlx::SqlitePool;
@@ -86,6 +88,29 @@ pub async fn latest(pool: &SqlitePool, instrument_id: i64) -> Result<Option<Pric
     .fetch_optional(pool)
     .await?;
     row.map(from_row).transpose()
+}
+
+/// The oldest price of every instrument at `provider`, with hand-entered
+/// prices left out: a backfill cannot extend history from a manual row.
+pub async fn earliest_by_instrument(
+    pool: &SqlitePool,
+    provider: &str,
+) -> Result<HashMap<i64, Date>, sqlx::Error> {
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT instrument_id, MIN(date) FROM prices WHERE source = ? GROUP BY instrument_id",
+    )
+    .bind(provider)
+    .fetch_all(pool)
+    .await?;
+    let decode = |error: String| sqlx::Error::Decode(error.into());
+    let mut earliest = HashMap::with_capacity(rows.len());
+    for (instrument_id, date) in rows {
+        let date = date
+            .parse()
+            .map_err(|error| decode(format!("bad price date `{date}`: {error}")))?;
+        earliest.insert(instrument_id, date);
+    }
+    Ok(earliest)
 }
 
 /// The prices of `instrument_id` from `from` on, oldest first.

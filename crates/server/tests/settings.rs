@@ -97,18 +97,9 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
     let member_shown = market.app.get("/api/settings").cookie(&member).send().await;
 
     assert_eq!(member_shown.status, StatusCode::FORBIDDEN);
-    assert_eq!(
-        (refused.status, shown.json()),
-        (
-            StatusCode::FORBIDDEN,
-            json!({
-                "ft_fallback": false,
-                "op_funds": true,
-                "digest_on": false,
-                "discovery_on": false,
-                "ntfy": { "url": "", "topic": "", "token_set": false, "ready": false },
-                "news": { "nasdaq": true, "google": true },
-                "ai": {
+    // The AI block is built apart: one json! literal this deep overruns the
+    // macro's recursion limit.
+    let ai = json!({
                     "provider": "anthropic",
                     "anthropic_model": "claude-sonnet-5-5",
                     "anthropic_base": "https://api.anthropic.com",
@@ -133,6 +124,9 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
                     "reply_budget_ask": "",
                     "reply_budget_discovery": "",
                     "reply_budget_formula": "",
+                    "reply_budget_outlook": "",
+                    "reply_budget_scan": "",
+                    "reply_budget_review": "",
                     "reply_budget_defaults": {
                         "digest": 2000,
                         "call": 1200,
@@ -140,9 +134,25 @@ async fn a_fallback_price_needs_the_setting_and_an_administrator() {
                         "ask": 2000,
                         "discovery": 2000,
                         "formula": 800,
+                        "outlook": 1500,
+                        "scan": 2000,
+                        "review": 800,
                     },
                     "reply_budget_max": 8000,
-                },
+    });
+    assert_eq!(
+        (refused.status, shown.json()),
+        (
+            StatusCode::FORBIDDEN,
+            json!({
+                "ft_fallback": false,
+                "op_funds": true,
+                "digest_on": false,
+                "discovery_on": false,
+                "review_on": false,
+                "ntfy": { "url": "", "topic": "", "token_set": false, "ready": false },
+                "news": { "nasdaq": true, "google": true },
+                "ai": ai,
             })
         )
     );
@@ -328,12 +338,16 @@ async fn the_reply_budgets_are_stored_per_job_and_defaulted_when_empty() {
     assert_eq!(ai["reply_budget_ask"], json!(""));
     assert_eq!(ai["reply_budget_discovery"], json!(""));
     assert_eq!(ai["reply_budget_formula"], json!(""));
+    assert_eq!(ai["reply_budget_outlook"], json!(""));
+    assert_eq!(ai["reply_budget_scan"], json!(""));
     assert_eq!(ai["reply_budget_defaults"]["digest"], json!(2000));
     assert_eq!(ai["reply_budget_defaults"]["call"], json!(1200));
     assert_eq!(ai["reply_budget_defaults"]["news"], json!(1000));
     assert_eq!(ai["reply_budget_defaults"]["ask"], json!(2000));
     assert_eq!(ai["reply_budget_defaults"]["discovery"], json!(2000));
     assert_eq!(ai["reply_budget_defaults"]["formula"], json!(800));
+    assert_eq!(ai["reply_budget_defaults"]["outlook"], json!(1500));
+    assert_eq!(ai["reply_budget_defaults"]["scan"], json!(2000));
 
     let saved = market
         .app
@@ -343,13 +357,17 @@ async fn the_reply_budgets_are_stored_per_job_and_defaulted_when_empty() {
             "ai_reply_budget_digest": "2500",
             "ai_reply_budget_call": " 1500 ",
             "ai_reply_budget_formula": "900",
+            "ai_reply_budget_scan": "1800",
+            "ai_reply_budget_review": "650",
         }))
         .send()
         .await;
     assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    assert_eq!(saved.json()["ai"]["reply_budget_review"], json!("650"));
     assert_eq!(saved.json()["ai"]["reply_budget_digest"], json!("2500"));
     assert_eq!(saved.json()["ai"]["reply_budget_call"], json!("1500"));
     assert_eq!(saved.json()["ai"]["reply_budget_formula"], json!("900"));
+    assert_eq!(saved.json()["ai"]["reply_budget_scan"], json!("1800"));
 
     let cleared = market
         .app

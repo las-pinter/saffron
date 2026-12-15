@@ -1,5 +1,6 @@
 /** The formula API's shapes, and how a metric value reads. */
 
+import type { Grade } from './alerts'
 import { accountName, formatMoney, type Account } from './book'
 
 export type FormulaScope = 'portfolio' | 'holding'
@@ -10,7 +11,7 @@ export type FormulaFormat = 'number' | 'percent' | 'currency'
 export interface FormulaAlert {
   rule_id: number
   enabled: boolean
-  push: boolean
+  grade: Grade
 }
 
 /** One value a formula read, or why it has none. */

@@ -5,6 +5,8 @@
   "common": {
     "about": "About {{label}}",
     "cancel": "Cancel",
+    "dateInvalid": "Enter the day as DD/MM/YYYY.",
+    "datePlaceholder": "DD/MM/YYYY",
     "error": "Something went wrong. Try again.",
     "loading": "Loading…",
     "remove": "Remove",
@@ -161,8 +163,8 @@
     "installation": {
       "title": "Installation",
       "description": "Settings for the whole server.",
-      "ftFallback": "Use FT markets for fund prices",
-      "ftFallbackHint": "Asks FT for a fund NAV when Yahoo has none. Keep it off until FT's terms are reviewed.",
+      "ftFallback": "Use FT markets for fund prices and breakdowns",
+      "ftFallbackHint": "Asks FT for a fund NAV when Yahoo has none, and once a day for each fund's and ETF's region, sector, and holding weights. Keep it off until FT's terms are reviewed.",
       "opFunds": "Use OP fund data",
       "opFundsHint": "Finds OP funds that Yahoo does not list and reads their NAVs from OP's public fund list; a fund already added through Yahoo takes OP's NAV when OP lists it.",
       "newsNasdaq": "Company announcements from Nasdaq",
@@ -170,6 +172,8 @@
       "newsHint": "Fetched for the instruments your portfolios hold. Google News is used as a personal, non-commercial feed.",
       "discoveryReview": "AI review of the discovery list",
       "discoveryHint": "Writes a short note on the ten best-fitting candidates of each portfolio, once a day at 08:00. Off until you turn it on.",
+      "weeklyReview": "Weekly risk review",
+      "weeklyReviewHint": "Each Sunday after 22:30, stores every portfolio's risk figures and exposure beside last week's, with a short AI note, and pushes it once. Off until you turn it on.",
       "saved": "Saved.",
       "ntfyTitle": "Alert pushes (ntfy)",
       "ntfyDescription": "Sends alerts to a phone through an ntfy server. The inbox keeps every alert either way.",
@@ -245,9 +249,12 @@
       "searchPrice": "Price per search (EUR)",
       "searchPriceHint": "Counts against the monthly budget. Empty uses the default of {{default}}; the most is {{max}}.",
       "searchPriceInvalid": "The search price is an amount in EUR from 0 to {{max}}.",
-      "scheduledSearch": "Let the scheduled AI jobs search the web",
-      "scheduledSearchHint": "The daily brief and the news reading. The ask box has its own switch. Queries go to Exa; page text returns as untrusted data.",
-      "endpointRefused": "The stored AI endpoint cannot be used: it needs https unless it is local, and it must not carry a user name or password. Correct it below."
+      "scheduledSearch": "Let the AI jobs search the web",
+      "scheduledSearchHint": "The daily brief, the news reading, an instrument outlook, and a world-event scan. The ask box has its own switch. The brief and the news reading search through Exa; the outlook and the scan use the provider's own search when it has one.",
+      "endpointRefused": "The stored AI endpoint cannot be used: it needs https unless it is local, and it must not carry a user name or password. Correct it below.",
+      "budgetOutlook": "Outlook budget",
+      "budgetScan": "World scan budget",
+      "budgetReview": "Weekly review budget"
     }
   },
   "portfolio": {
@@ -359,7 +366,10 @@
       "actions": "Actions",
       "accountNeeded": "Choose an account.",
       "instrumentNeeded": "Choose an instrument.",
-      "fxRateNeeded": "A transaction moved to an account in another currency needs the FX rate."
+      "fxRateNeeded": "A transaction moved to an account in another currency needs the FX rate.",
+      "sellCostTitle": "What this sale would cost",
+      "sellCostPrompt": "Enter the units and a price to see the tax and the fee.",
+      "sellCostCurrency": "The estimate prices a sale in the account's currency; this row is in another currency."
     }
   },
   "accountKind": {
@@ -407,6 +417,8 @@
     "subtitleEmpty": "Choose or create a portfolio to start.",
     "range": "Chart range",
     "netWorth": "Net worth",
+    "netWorthBreakdown": "Holdings {{holdings}} · Cash {{cash}}",
+    "cashOverdrawn": "Cash is overdrawn. Record the deposits that funded these purchases.",
     "today": "{{change}} ({{percent}}) today",
     "todayValue": "{{change}} today",
     "todayName": "Today's change",
@@ -422,8 +434,8 @@
     "info": {
       "netWorth": "Everything the portfolio holds at the latest close, in its own currency. Cash and savings count; a holding with no price counts as zero.",
       "today": "How much the net worth moved since the previous close, in money and in percent.",
-      "twr": "Time-weighted return over the selected range. It removes deposits and withdrawals, so it measures how the investments did, not the timing of cash.",
-      "xirr": "Money-weighted annual return over the selected range. It counts when money went in and out, so a well-timed deposit lifts it.",
+      "twr": "Time-weighted return over the selected range. It removes deposits, withdrawals, and units transferred in or out of the portfolio, so it measures how the investments did, not the timing of money.",
+      "xirr": "Money-weighted annual return over the selected range. It counts when money went in and out, including units transferred in or out, so a well-timed deposit lifts it.",
       "benchmark": "The gap in percentage points between the portfolio's TWR and the benchmark's return over the same range.",
       "chart": "The portfolio and the benchmark, each indexed to 100 on the first valued day of the range, so their paths compare directly. The dashed line is the benchmark.",
       "value": "The holding's value in the portfolio currency, using the latest price and exchange rate.",
@@ -475,12 +487,67 @@
     "manualPriceSave": "Add price",
     "manualPriceSaving": "Saving…",
     "manualPriceSaved": "Price added.",
+    "odds": {
+      "title": "Data odds",
+      "description": "How this price behaved over past periods of the same length. Price return, before dividends. Past periods, not a forecast.",
+      "horizon_one": "{{count}} year",
+      "horizon_other": "{{count}} years",
+      "periods": "Periods",
+      "positive": "Ended positive",
+      "beat": "Beat the benchmark",
+      "beatValue": "{{percent}} ({{periods}} periods)",
+      "fell": "Fell 20%+ inside",
+      "returns": "Best / median / worst",
+      "notEnough": "Not enough history for this horizon yet.",
+      "basedOn": "Based on {{symbol}}, not this instrument.",
+      "benchmark": "Benchmark: {{name}}",
+      "standIn": "Stand-in index",
+      "standInHint": "Used when this instrument's own history is shorter than the horizon.",
+      "save": "Set stand-in",
+      "saving": "Saving…",
+      "default": "Use default",
+      "current": "Current: {{symbol}} {{state}}",
+      "chosen": "(chosen)",
+      "isDefault": "(default)",
+      "saved": "Stand-in saved."
+    },
     "priceLabel_one": "{{name}} price from {{from}} to {{to}}, with {{count}} buy marker",
     "priceLabel_other": "{{name}} price from {{from}} to {{to}}, with {{count}} buy markers",
     "averageCostLine": "Your average cost {{cost}}",
     "lotsTitle": "Purchase lots",
     "lotsDescription": "The lots the book still holds.",
     "noLots": "Nothing is held here.",
+    "sellCost": {
+      "title": "What would selling cost?",
+      "description": "The tax and the fee a sale on the run day would add, estimated from your book. Saffron never sells.",
+      "notHeld": "This instrument is not held, so there is nothing to sell.",
+      "account": "Account",
+      "inAccount": "In {{account}}.",
+      "quantity": "Units to sell",
+      "price": "Price per unit ({{currency}})",
+      "feeField": "Fee ({{currency}})",
+      "prompt": "Enter the units and a price to see the cost.",
+      "pricedFor": "Priced for today, {{date}}.",
+      "pricedOnAnotherDay": "Priced for today, {{priced}}, not for {{date}}.",
+      "gross": "Proceeds before the fee",
+      "fee": "Fee",
+      "actualCost": "Actual cost",
+      "deemedCost": "Deemed cost",
+      "gain": "Gain",
+      "rule": "Deduction",
+      "ruleName": {
+        "actual": "Actual cost",
+        "deemed": "Deemed cost",
+        "mixed": "Both"
+      },
+      "addsTax": "Tax it adds to the year",
+      "lowersTax": "Tax it lowers the year by",
+      "roomBefore": "1,000 euro room before",
+      "roomAfter": "Room left",
+      "excluded": "The 1,000 euro small-disposal tests leave this sale out of the year.",
+      "lotsTitle": "Lots it would use",
+      "lot": "{{quantity}} units bought {{date}} at {{cost}}"
+    },
     "bought": "Bought",
     "units": "Units",
     "unitCost": "Unit cost",
@@ -536,6 +603,38 @@
         "nasdaq": "Nasdaq Helsinki",
         "google": "Google News"
       }
+    },
+    "outlook": {
+      "title": "Outlook",
+      "description": "The model's risks, scenarios, and its own chances for the coming years, from the data odds and the news.",
+      "empty": "No outlook yet for this instrument.",
+      "ask": "Ask for an outlook",
+      "askAgain": "Ask again",
+      "asking": "Asking…",
+      "noneYet": "No outlook has been asked for this instrument.",
+      "asked": "Asked {{date}} · {{model}}",
+      "priceDay": "Price {{price}} on {{date}}",
+      "speculation": "Speculation, not a forecast.",
+      "notAForecast": "The odds come from past periods and the model's own estimate. Neither is a forecast, and this is not a buy or sell call.",
+      "scenario": {
+        "bull": "Bull",
+        "base": "Base",
+        "bear": "Bear"
+      },
+      "risks": "Risks",
+      "chances": "Chances",
+      "horizon_one": "{{count}} year",
+      "horizon_other": "{{count}} years",
+      "positive": "Ends above zero",
+      "beats": "Beats the benchmark",
+      "falls": "Falls 20%+ inside",
+      "unscored": "Unscored: this horizon has not passed, or no close near its end was found.",
+      "result": "Return {{instrument}} against {{benchmark}} by {{date}}.",
+      "aiScore": "Model Brier: {{positive}} above zero, {{beats}} beats, {{falls}} falls.",
+      "dataScore": "Data odds Brier: {{positive}} above zero, {{beats}} beats, {{falls}} falls.",
+      "standIn": "A horizon the instrument's own history cannot reach rests on {{symbol}}, not this instrument.",
+      "todayLimit": "One outlook per instrument and day. Ask again tomorrow.",
+      "noDataScore": "No data odds to score for this horizon."
     }
   },
   "assetClass": {
@@ -554,6 +653,151 @@
     "emerging": "Emerging markets",
     "global": "Global",
     "other": "Other"
+  },
+  "exposure": {
+    "title": "Exposure",
+    "description": "Where the portfolio's money sits, through its funds as well.",
+    "info": "Each holding's value is spread by its region, sector, and currency weights. A fund with no breakdown counts whole in its own asset class and region and is listed below. A dimension with no weights reads unknown.",
+    "empty": "No holdings to map yet.",
+    "assetClasses": "By asset class",
+    "regions": "By region",
+    "sectors": "By sector",
+    "currencies": "By currency",
+    "companies": "Largest companies held through funds",
+    "notBrokenDown": "Not broken down: {{funds}}.",
+    "unpricedCash": "No exchange rate is known for {{currencies}}, so some cash is left out of the map.",
+    "key": {
+      "unknown": "Unknown"
+    }
+  },
+  "risk": {
+    "title": "Risk",
+    "description": "How concentrated, lopsided, and jumpy the portfolio is. Each figure is measured against its own amber and red lines.",
+    "lines": "Amber from {{amber}}, red from {{red}}.",
+    "custom": "These are this portfolio's own lines.",
+    "default": "These are the default lines.",
+    "noValue": "There is nothing to measure yet.",
+    "empty": "No figures to show yet.",
+    "level": {
+      "green": "Green",
+      "amber": "Amber",
+      "red": "Red",
+      "unknown": "No reading"
+    },
+    "figure": {
+      "largest_holding": "Largest holding",
+      "largest_region": "Largest region",
+      "largest_sector": "Largest sector",
+      "outside_base_currency": "Outside the base currency",
+      "equity_above_target": "Equity above target",
+      "volatility": "One-year volatility",
+      "drawdown": "Fall from a peak, five years"
+    },
+    "about": {
+      "largest_holding": "The largest share one instrument holds, summed over every account that holds it.",
+      "largest_region": "The largest named region's share. Global, where cash and a world-wide fund sit, is left out.",
+      "largest_sector": "The largest sector's share, from funds whose breakdown names sectors and from stocks with a sector entered. A holding with no sector weights is left out.",
+      "outside_base_currency": "The weight in currencies other than the portfolio's own; an unknown currency counts as outside.",
+      "equity_above_target": "How far the equity share sits above its target. With no target set, or no equity held, there is nothing to measure.",
+      "volatility": "The last year's volatility of the portfolio's value, annualised from the daily series with deposits and withdrawals taken out.",
+      "drawdown": "The largest fall from a peak in the last five years, deposits and withdrawals taken out."
+    }
+  },
+  "review": {
+    "title": "Weekly review",
+    "description": "Each Sunday evening: the risk figures and exposure beside last week's, the week's alerts, and a short AI note.",
+    "empty": "No review yet. Once an administrator turns the weekly review on, one is written each Sunday evening.",
+    "week": "Week ending {{date}}",
+    "first": "This is the first review; next week's compares with it.",
+    "figures": "Risk figures this week",
+    "lastWeek": "last week {{value}}, {{level}}",
+    "moved": "Exposure that moved",
+    "noMove": "No share moved by a point or more.",
+    "share": "{{dimension}} {{key}}: {{percent}}, last week {{before}}",
+    "dimension": {
+      "asset_class": "Asset class",
+      "region": "Region",
+      "sector": "Sector",
+      "currency": "Currency"
+    },
+    "alerts_one": "One alert this week",
+    "alerts_other": "{{count}} alerts this week",
+    "alertCount": "{{kind}}, {{grade}}: {{count}}",
+    "grade": {
+      "info": "info",
+      "watch": "watch",
+      "act": "act"
+    },
+    "noNote": "No AI note: no provider wrote one this week.",
+    "noteBy": "Written by {{model}}. Speculation, not a forecast.",
+    "earlier": "Earlier reviews",
+    "summary_one": "Week ending {{date}}: {{red}} red, {{amber}} amber, one alert",
+    "summary_other": "Week ending {{date}}: {{red}} red, {{amber}} amber, {{count}} alerts"
+  },
+  "stress": {
+    "title": "Stress tests",
+    "description": "What three past crises would have cost, held with today's book, and what a shock to one bucket would do.",
+    "info": "The portfolio's value is taken as it is today and each holding is repriced by how far it fell in the window. A holding with no history that far back replays on its stand-in index, and one nothing can measure is named and counts as no change. Cash does not move.",
+    "scenario": {
+      "gfc_2008": "Financial crisis, 2008",
+      "covid_2020": "Covid fall, 2020",
+      "rates_2022": "Rate shock, 2022"
+    },
+    "standIns": "Based on an index, not the holding: {{funds}}.",
+    "unmeasured": "No history to measure: {{names}}.",
+    "shockTitle": "Try a shock",
+    "kind": "Shock by",
+    "kinds": {
+      "region": "Region",
+      "sector": "Sector",
+      "currency": "Currency"
+    },
+    "bucket": "Bucket",
+    "bucketHint": "A key the exposure map names, such as north_america, technology, or USD.",
+    "change": "Change, %",
+    "ask": "Try it",
+    "asking": "Trying…",
+    "answer": "{{key}} at {{shock}}: {{exposed}} ({{share}} of the portfolio) would move {{change}} ({{percent}}).",
+    "unknownBucket": "That bucket is not in the exposure map. Check the key against the Exposure card."
+  },
+  "scan": {
+    "title": "World events",
+    "description": "A read of the news and the web for events that could touch this portfolio, each matched to the holdings it names. One scan per day, only when you ask.",
+    "ask": "Scan now",
+    "asking": "Scanning…",
+    "onceADay": "One scan a day. The next one can be asked for tomorrow.",
+    "empty": "No scan yet. Scan now reads the news and the web for events that could touch these holdings.",
+    "noneYet": "No scan has been asked for on this portfolio yet.",
+    "asked": "Asked {{date}}, answered by {{model}}",
+    "noFindings": "The scan found no event that touches these holdings.",
+    "noMatch": "No holding matches this event.",
+    "match": "{{name}} ({{percent}} of the portfolio)",
+    "confirm": "Confirm for {{name}}",
+    "confirmed": "Reason marked broken",
+    "noReason": "No written reason to break",
+    "warning": "The model's reading is speculation, not a forecast. Confirming a finding marks your reason for that holding broken; Saffron never sells anything.",
+    "severity": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    }
+  },
+  "reason": {
+    "title": "Why I hold this",
+    "description": "The reason in your own words, kept beside the holding.",
+    "info": "A written reason is a decision you record, with the day it was marked broken. A selling rule can watch for a broken one; Saffron never sells anything.",
+    "field": "Your reason",
+    "none": "No reason written yet.",
+    "write": "Write a reason",
+    "edit": "Edit",
+    "save": "Save",
+    "cancel": "Cancel",
+    "markBroken": "Mark it broken",
+    "restore": "Mark it whole again",
+    "remove": "Remove",
+    "broken": "Marked broken on {{date}}.",
+    "tooLong": "A reason is at most {{max}} characters.",
+    "left": "{{count}} of {{max}} characters"
   },
   "alerts": {
     "title": "Alerts",
@@ -574,7 +818,11 @@
       "concentration": "Concentration",
       "stale_price": "Stale price",
       "news_impact": "News impact",
-      "formula": "Formula"
+      "formula": "Formula",
+      "market_fall": "Market fall",
+      "market_vix": "Volatility index",
+      "risk_level": "Risk level",
+      "outlook_fall": "Outlook fall"
     },
     "kindHint": {
       "price_above": "fires when the price closes above the threshold",
@@ -584,7 +832,11 @@
       "drift": "fires when a class with a target drifts that many points",
       "concentration": "fires when a holding's weight passes the threshold",
       "stale_price": "fires when a held price goes stale",
-      "news_impact": "fires when a news item's impact on your position reaches the threshold"
+      "news_impact": "fires when a news item's impact on your position reaches the threshold",
+      "market_fall": "fires when the benchmark falls that much in five trading days",
+      "market_vix": "fires when the volatility index closes above the threshold",
+      "risk_level": "fires when a risk figure turns amber or red",
+      "outlook_fall": "fires when an outlook's 1-year chance of a 20% fall passes the threshold"
     },
     "line": {
       "price_above": "{{name}} is {{value}}, above {{threshold}}",
@@ -596,7 +848,11 @@
       "stale_price": "The price of {{name}} ({{date}}) is {{days}} business days old",
       "news_impact": "{{name}} — impact {{value}}/5",
       "formula": "The formula {{formula}} matched",
-      "formula_holding": "{{name}} matched the formula {{formula}}"
+      "formula_holding": "{{name}} matched the formula {{formula}}",
+      "market_fall": "The benchmark {{name}} fell {{value}} over five trading days",
+      "market_vix": "The volatility index closed at {{value}}",
+      "risk_level": "{{figure}} turned {{level}} at {{value}}",
+      "outlook_fall": "The outlook for {{name}} gives a {{value}} chance of a 20% fall within a year"
     },
     "rules": {
       "empty": "No rules here yet.",
@@ -606,7 +862,11 @@
       "thresholdHint": "A price, or a number of percent or points.",
       "add": "Add rule",
       "enabled": "Active",
-      "push": "Push",
+      "grade": "Reaches",
+      "topGrade": "Impact 5 reaches",
+      "lowerGrade": "Lower impact reaches",
+      "redGrade": "Red reaches",
+      "amberGrade": "Amber reaches",
       "removeLabel": "Remove the {{kind}} rule",
       "removeConfirm": "Remove it",
       "instrumentTitle": "Alert rules",
@@ -614,6 +874,15 @@
       "portfolioTitle": "Portfolio rules",
       "portfolioHint": "Drawdown, drift, concentration, stale prices, and news impact.",
       "impactHint": "A whole number from 1 to 5; a reading at or above it alerts."
+    },
+    "grade": {
+      "info": "Inbox",
+      "watch": "Inbox and digest",
+      "act": "Inbox, digest, and phone"
+    },
+    "gradeBadge": {
+      "watch": "Watch",
+      "act": "Act"
     },
     "attention": {
       "none": "Nothing needs your attention",
@@ -885,7 +1154,6 @@
     "formatCurrency": "Portfolio currency",
     "showAsMetric": "Show as a metric",
     "alertWhenTrue": "Alert when true",
-    "alertPush": "Also send to the phone",
     "preview": "Preview",
     "previewing": "Checking…",
     "previewResult": "Preview: {{value}}",
@@ -899,6 +1167,21 @@
     "badgeMetric": "Metric",
     "badgeAlert": "Alert",
     "badgeAlertOff": "Alert off",
+    "templateTitle": "Start from a template",
+    "templates": {
+      "fallFromPeak": {
+        "name": "Fall from peak",
+        "description": "Warns when the price is 20% or more below its highest close in five years."
+      },
+      "weightCap": {
+        "name": "Weight cap",
+        "description": "Warns when this holding is more than 10% of the portfolio."
+      },
+      "brokenReason": {
+        "name": "Broken reason",
+        "description": "Warns when the reason for holding this is marked broken."
+      }
+    },
     "nothingEnabled": "Show the formula as a metric or switch its alert on.",
     "helpTitle": "Fields and functions",
     "helpFields": "Fields",

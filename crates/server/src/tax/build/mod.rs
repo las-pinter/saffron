@@ -38,6 +38,25 @@ pub(super) const RULES_YEAR: i32 = 2026;
 /// The last year the estimate accepts.
 pub(super) const LAST_YEAR: i32 = 2100;
 
+/// The refusal of a year the estimate's rules do not cover.
+pub(super) fn year_outside_rules() -> ApiError {
+    ApiError::bad_request(
+        "invalid_year",
+        format!(
+            "the estimate applies the {RULES_YEAR} rules; the year must be {RULES_YEAR} through {LAST_YEAR}"
+        ),
+    )
+}
+
+/// `year`, refused when the estimate's rules do not cover it.
+pub(super) fn accepted_year(year: i32) -> ApiResult<i32> {
+    if (RULES_YEAR..=LAST_YEAR).contains(&year) {
+        Ok(year)
+    } else {
+        Err(year_outside_rules())
+    }
+}
+
 /// The estimate's input, in euro.
 pub(super) struct Input {
     /// The sales, each converted at its own day's rate.
@@ -193,6 +212,110 @@ pub(super) fn assemble(
     })
 }
 
+/// A hypothetical sale, in euro, and the day's price of one unit.
+pub(super) struct Hypothetical {
+    /// The sale as the estimate reads it.
+    pub(super) sale: book::Disposal,
+    /// What one unit would fetch before the fee, in euro.
+    pub(super) unit_price: Decimal,
+}
+
+/// A hypothetical sale of `quantity` units of `instrument` from `account` at
+/// `price` with `fee`, for `day`, converted to the estimate's currency exactly
+/// as a stored sale is. The lots come from the book's own FIFO order, and a
+/// quantity larger than the account holds is refused.
+///
+/// The sale is refused when the estimate would leave it out: an equity savings
+/// account is taxed only on a withdrawal's profit share, and the estimate covers
+/// only stocks, funds, and ETFs.
+pub(super) fn hypothetical(
+    loaded: &Loaded,
+    account: i64,
+    instrument: i64,
+    quantity: Decimal,
+    price: Decimal,
+    fee: Decimal,
+    day: Date,
+) -> ApiResult<Hypothetical> {
+    if quantity <= Decimal::ZERO || price < Decimal::ZERO || fee < Decimal::ZERO {
+        return Err(ApiError::bad_request(
+            "invalid_sale",
+            "the quantity must be positive and the price and fee not negative",
+        ));
+    }
+    let account_row = loaded
+        .accounts
+        .iter()
+        .find(|row| row.id == account)
+        .ok_or_else(ApiError::not_found)?;
+    if account_row.kind == AccountKind::EquitySavings {
+        return Err(ApiError::conflict(
+            "outside_estimate",
+            "an equity savings account is taxed only on withdrawal, so a sale inside it is not a disposal",
+        ));
+    }
+    let state = book::read_until(&loaded.core_accounts, &loaded.core_transactions, day)
+        .map_err(|error| ApiError::internal(format!("the stored book is not valid: {error}")))?;
+    let holding = state
+        .accounts
+        .get(&account)
+        .and_then(|state| state.holdings.get(&instrument))
+        .ok_or_else(|| ApiError::conflict("not_held", "that account holds none of it"))?;
+    let kind = loaded
+        .summaries
+        .get(&instrument)
+        .map(|summary| summary.kind);
+    if !is_taxed_kind(kind) {
+        return Err(ApiError::conflict(
+            "outside_estimate",
+            "the estimate covers stocks, funds, and ETFs; this instrument is outside it",
+        ));
+    }
+    let rates = &loaded.rates;
+    let base = TAX_CURRENCY;
+    let rate = rates
+        .rate(day, &account_row.currency, base)
+        .ok_or_else(|| missing_rate(base, &account_row.currency, day))?;
+    let unit_price = times(price, rate)?;
+    let mut left = quantity;
+    let mut lots = Vec::new();
+    for lot in &holding.lots {
+        if left <= Decimal::ZERO {
+            break;
+        }
+        let taken = lot.quantity.min(left);
+        let lot_rate = rates
+            .rate(lot.acquired, &account_row.currency, base)
+            .ok_or_else(|| missing_rate(base, &account_row.currency, lot.acquired))?;
+        lots.push(book::DisposalLot {
+            acquired: lot.acquired,
+            quantity: taken,
+            unit_cost: times(lot.unit_cost, lot_rate)?,
+        });
+        left -= taken;
+    }
+    if left > Decimal::ZERO {
+        return Err(ApiError::conflict(
+            "not_enough_units",
+            "the account holds fewer units than the sale",
+        ));
+    }
+    Ok(Hypothetical {
+        sale: book::Disposal {
+            // Nothing is stored, so the id is a sentinel the estimate only carries.
+            transaction_id: 0,
+            account_id: account,
+            instrument_id: instrument,
+            date: day,
+            quantity,
+            gross: times(quantity, unit_price)?,
+            fee: times(fee, rate)?,
+            lots,
+        },
+        unit_price,
+    })
+}
+
 /// The sales in euro, each converted at its own day's rate; a sale inside an
 /// equity savings account, or on an instrument outside stocks, funds, and
 /// ETFs, is not part of the estimate.
@@ -243,6 +366,13 @@ fn converted_disposals(
         });
     }
     Ok((sales, skipped))
+}
+
+/// The product of two amounts of a hypothetical sale, refused when it leaves
+/// the decimal range.
+fn times(a: Decimal, b: Decimal) -> ApiResult<Decimal> {
+    a.checked_mul(b)
+        .ok_or_else(|| ApiError::bad_request("invalid_sale", "the sale's amounts are too large"))
 }
 
 /// Whether the estimate covers the instrument kind.

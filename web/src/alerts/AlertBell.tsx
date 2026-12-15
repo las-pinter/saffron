@@ -10,6 +10,7 @@ import type { Portfolio } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
 import { useLatestRead } from '@/lib/latestRead'
 import { usePortfolio } from '@/portfolio/context'
+import { GradeBadge } from './GradePicker'
 import { publishChange, publishUnread, useUnreadCount } from './unread'
 import { RuleList } from './RuleList'
 
@@ -194,6 +195,7 @@ function AlertItem({ alert, onOpen }: { alert: AlertView; onOpen?: () => void })
         )}
         <p className="text-xs text-sf-text-muted">
           {firedAt(alert)}
+          <GradeBadge grade={alert.grade} />
           {unread ? <span className="sr-only"> — {t('alerts.unread')}</span> : null}
         </p>
       </div>

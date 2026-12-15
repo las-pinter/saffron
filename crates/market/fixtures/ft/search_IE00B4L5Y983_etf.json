@@ -1,0 +1,15 @@
+{
+    "data": {
+        "security": [
+            {
+                "url": "~/etfs/tearsheet/summary?s=IWDA:LSE:USD",
+                "urlChart": "~/etfs/tearsheet/charts?s=IWDA:LSE:USD",
+                "name": "iShares Core MSCI World UCITS ETF USD (Acc)",
+                "symbol": "IWDA:LSE:USD",
+                "xid": "21061415",
+                "isPrimary": true,
+                "assetClass": "ETFs"
+            }
+        ]
+    }
+}

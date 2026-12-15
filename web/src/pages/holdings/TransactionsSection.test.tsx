@@ -1,7 +1,8 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { formatDate } from '@/lib/format'
+import { formatMoney } from '@/lib/book'
+import { formatDate, todayIso } from '@/lib/format'
 import {
   ACCOUNT,
   BUY,
@@ -14,6 +15,7 @@ import {
   editDate,
 } from '@/test/bookFixtures'
 import { fakeApi } from '@/test/fakeApi'
+import { SELL_COST } from '@/test/reportFixtures'
 import { renderApp } from '@/test/renderApp'
 
 beforeEach(() => {
@@ -60,6 +62,178 @@ describe('TransactionsSection', () => {
       price: '4.50',
     })
     expect(amount(calls, '/instruments/lookup')[0]?.path).toBe('/instruments/lookup')
+  })
+
+  it('shows what the sale being entered would cost', async () => {
+    const calls = fakeApi({
+      ...book(),
+      'GET /portfolios/7/instruments/3/sell-cost': { body: SELL_COST },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    await userEvent.selectOptions(form.getByLabelText('Kind'), 'sell')
+    const picks = within(form.getByRole('group', { name: 'Recent and held' }))
+    await userEvent.click(picks.getByRole('button', { name: /Nokia/ }))
+    await userEvent.type(form.getByLabelText('Units'), '6')
+    await userEvent.type(form.getByLabelText('Price'), '100')
+
+    expect(await form.findByText(formatMoney('600', 'EUR'))).toBeInTheDocument()
+    expect(form.getByText(`Priced for today, ${formatDate(SELL_COST.day)}.`)).toBeInTheDocument()
+    const sent = amount(calls, '/portfolios/7/instruments/3/sell-cost')[0]
+    const query = new URLSearchParams(sent?.query)
+    expect(query.get('account_id')).toBe('11')
+    expect(query.get('quantity')).toBe('6')
+    expect(query.get('price')).toBe('100')
+  })
+
+  it('withholds the sale figures for a row in another currency', async () => {
+    const calls = fakeApi({
+      ...book(),
+      'GET /portfolios/7/instruments/3/sell-cost': { body: SELL_COST },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    await userEvent.selectOptions(form.getByLabelText('Kind'), 'sell')
+    const picks = within(form.getByRole('group', { name: 'Recent and held' }))
+    await userEvent.click(picks.getByRole('button', { name: /Nokia/ }))
+    await userEvent.type(form.getByLabelText('Currency'), 'USD')
+    await userEvent.type(form.getByLabelText('Units'), '6')
+    await userEvent.type(form.getByLabelText('Price'), '100')
+
+    expect(
+      form.getByText(
+        "The estimate prices a sale in the account's currency; this row is in another currency.",
+      ),
+    ).toBeInTheDocument()
+    // Give the 400 ms debounce its chance: no request may leave for this row.
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect(amount(calls, '/portfolios/7/instruments/3/sell-cost')).toHaveLength(0)
+  })
+
+  it('says the sale preview prices today, not the form day', async () => {
+    fakeApi({
+      ...book(),
+      'GET /portfolios/7/instruments/3/sell-cost': { body: SELL_COST },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    await userEvent.selectOptions(form.getByLabelText('Kind'), 'sell')
+    const picks = within(form.getByRole('group', { name: 'Recent and held' }))
+    await userEvent.click(picks.getByRole('button', { name: /Nokia/ }))
+    const date = form.getByLabelText('Date')
+    await userEvent.clear(date)
+    await userEvent.type(date, '20/11/2026')
+    await userEvent.type(form.getByLabelText('Units'), '6')
+    await userEvent.type(form.getByLabelText('Price'), '100')
+
+    expect(
+      await form.findByText(`Priced for today, ${formatDate(SELL_COST.day)}, not for 20/11/2026.`),
+    ).toBeInTheDocument()
+  })
+
+  it('compares the form day with the day the engine priced', async () => {
+    const priced = '2026-11-25'
+    fakeApi({
+      ...book(),
+      'GET /portfolios/7/instruments/3/sell-cost': { body: { ...SELL_COST, day: priced } },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    await userEvent.selectOptions(form.getByLabelText('Kind'), 'sell')
+    const picks = within(form.getByRole('group', { name: 'Recent and held' }))
+    await userEvent.click(picks.getByRole('button', { name: /Nokia/ }))
+    await userEvent.type(form.getByLabelText('Units'), '6')
+    await userEvent.type(form.getByLabelText('Price'), '100')
+
+    expect(
+      await form.findByText(`Priced for today, 25/11/2026, not for ${formatDate(todayIso())}.`),
+    ).toBeInTheDocument()
+  })
+
+  it('prices today while the form day is unfinished', async () => {
+    fakeApi({
+      ...book(),
+      'GET /portfolios/7/instruments/3/sell-cost': { body: SELL_COST },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    await userEvent.selectOptions(form.getByLabelText('Kind'), 'sell')
+    const picks = within(form.getByRole('group', { name: 'Recent and held' }))
+    await userEvent.click(picks.getByRole('button', { name: /Nokia/ }))
+    await userEvent.type(form.getByLabelText('Units'), '6')
+    await userEvent.type(form.getByLabelText('Price'), '100')
+    expect(
+      await form.findByText(`Priced for today, ${formatDate(SELL_COST.day)}.`),
+    ).toBeInTheDocument()
+
+    await userEvent.clear(form.getByLabelText('Date'))
+    expect(form.getByText(`Priced for today, ${formatDate(SELL_COST.day)}.`)).toBeInTheDocument()
+  })
+
+  it('forwards a sale fee to the preview', async () => {
+    const calls = fakeApi({
+      ...book(),
+      'GET /portfolios/7/instruments/3/sell-cost': { body: SELL_COST },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(transactions.getByRole('button', { name: 'Add transaction' }))
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    await userEvent.selectOptions(form.getByLabelText('Kind'), 'sell')
+    const picks = within(form.getByRole('group', { name: 'Recent and held' }))
+    await userEvent.click(picks.getByRole('button', { name: /Nokia/ }))
+    await userEvent.type(form.getByLabelText('Units'), '6')
+    await userEvent.type(form.getByLabelText('Price'), '100')
+    await userEvent.type(form.getByLabelText('Fee'), '5')
+
+    expect(await form.findByText(formatMoney('600', 'EUR'))).toBeInTheDocument()
+    const sent = amount(calls, '/portfolios/7/instruments/3/sell-cost').at(-1)
+    expect(new URLSearchParams(sent?.query).get('fee')).toBe('5')
+  })
+
+  it('shows no sale preview while editing a stored sell', async () => {
+    const sell = {
+      ...BUY,
+      id: 25,
+      kind: 'sell' as const,
+      date: '2026-11-22',
+      quantity: '4',
+      price: '60',
+    }
+    const calls = fakeApi({
+      ...book(),
+      'GET /portfolios/7/transactions': { body: [BUY, sell] },
+      'GET /portfolios/7/instruments/3/sell-cost': { body: SELL_COST },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(
+      await transactions.findByRole('button', {
+        name: `Edit sell of Nokia on ${formatDate('2026-11-22')}`,
+      }),
+    )
+    const form = within(await screen.findByRole('form', { name: 'Edit transaction' }))
+    expect(form.getByLabelText('Units')).toHaveValue('4')
+    expect(form.queryByRole('region', { name: 'What this sale would cost' })).toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect(amount(calls, '/portfolios/7/instruments/3/sell-cost')).toHaveLength(0)
   })
 
   it('adds an OP fund with its provider', async () => {
@@ -282,9 +456,9 @@ describe('TransactionsSection', () => {
     )
     // The account can move; the row keeps its currency when it does.
     expect(await screen.findByLabelText('Account')).toBeEnabled()
-    // The native date input follows the browser; the hint states the day as DD/MM/YYYY.
+    // The day is typed and shown as DD/MM/YYYY.
     const editForm = within(await screen.findByRole('form', { name: 'Edit transaction' }))
-    expect(editForm.getByText(editDate)).toBeInTheDocument()
+    expect(editForm.getByLabelText('Date')).toHaveValue(editDate)
     const price = await screen.findByLabelText('Price')
     expect(price).toHaveValue('50')
     await userEvent.clear(price)
@@ -302,6 +476,62 @@ describe('TransactionsSection', () => {
       fee: '0',
       note: 'first',
     })
+  })
+
+  it('sends a typed day as YYYY-MM-DD', async () => {
+    const calls = fakeApi({
+      ...book(),
+      'PATCH /portfolios/7/transactions/21': { body: { ...BUY, date: '2026-11-21' } },
+    })
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(
+      await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
+    )
+    const date = await screen.findByLabelText('Date')
+    await userEvent.clear(date)
+    await userEvent.type(date, '21/11/2026')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Transaction updated.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions/21', 'PATCH')[0]?.body).toMatchObject({
+      date: '2026-11-21',
+    })
+  })
+
+  it('refuses to save an incomplete day', async () => {
+    const calls = fakeApi(book())
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(
+      await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
+    )
+    const date = await screen.findByLabelText('Date')
+    await userEvent.clear(date)
+    await userEvent.type(date, '21/11')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Enter the day as DD/MM/YYYY.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions/21', 'PATCH')).toHaveLength(0)
+  })
+
+  it('states an incomplete day on submit without a blur', async () => {
+    const calls = fakeApi(book())
+    renderApp('/holdings')
+
+    const transactions = await list()
+    await userEvent.click(
+      await transactions.findByRole('button', { name: `Edit buy of Nokia on ${editDate}` }),
+    )
+    const date = await screen.findByLabelText('Date')
+    await userEvent.clear(date)
+    await userEvent.type(date, '21/11')
+    fireEvent.submit(screen.getByRole('form', { name: 'Edit transaction' }))
+
+    expect(await screen.findByText('Enter the day as DD/MM/YYYY.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/transactions/21', 'PATCH')).toHaveLength(0)
   })
 
   it('moves a stored transaction to another account', async () => {

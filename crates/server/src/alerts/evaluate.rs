@@ -31,6 +31,16 @@ pub(super) struct Candidate {
     alert: NewAlert,
 }
 
+impl Candidate {
+    /// The same alert raised at `grade` against `threshold`, for a source whose
+    /// reading picks its grade and line.
+    pub(super) fn graded(mut self, grade: String, threshold: Option<String>) -> Self {
+        self.alert.grade = grade;
+        self.alert.threshold = threshold;
+        self
+    }
+}
+
 /// Evaluates every enabled rule of `portfolio` and returns the alerts it stored, in
 /// rule order.
 pub async fn portfolio(state: &AppState, portfolio: &Portfolio) -> ApiResult<Vec<Alert>> {
@@ -56,6 +66,7 @@ pub async fn portfolio(state: &AppState, portfolio: &Portfolio) -> ApiResult<Vec
         None
     };
     let mut candidates = Vec::new();
+    let mut seen_levels = Vec::new();
     for rule in &rules {
         let Some(kind) = RuleKind::parse(&rule.kind) else {
             tracing::warn!(rule = rule.id, kind = %rule.kind, "unknown alert rule kind");
@@ -70,15 +81,32 @@ pub async fn portfolio(state: &AppState, portfolio: &Portfolio) -> ApiResult<Vec
             RuleKind::Drift => drift(report.as_ref(), rule),
             RuleKind::Concentration => concentration(report.as_ref(), rule),
             RuleKind::StalePrice => stale(state, report.as_ref(), rule).await?,
-            // The news impact run raises news-impact rules.
-            RuleKind::NewsImpact => Vec::new(),
+            RuleKind::MarketFall => super::market::fall(state, portfolio, rule, today)
+                .await?
+                .into_iter()
+                .collect(),
+            RuleKind::MarketVix => super::market::vix(state, rule, today)
+                .await?
+                .into_iter()
+                .collect(),
+            // The news impact run raises news-impact rules, and a stored outlook
+            // raises its own.
+            RuleKind::NewsImpact | RuleKind::OutlookFall => Vec::new(),
+            RuleKind::RiskLevel => {
+                let (fired, seen) = super::risk_level::entered(state, portfolio, rule).await?;
+                seen_levels.push(seen);
+                fired
+            }
             RuleKind::Formula => formula_pass
                 .as_ref()
                 .map_or_else(Vec::new, |pass| pass.candidates(rule)),
         };
         candidates.extend(fired);
     }
-    store(state, candidates, now).await
+    let stored = store(state, candidates, now).await?;
+    // Only once the alerts are stored is a level known to have been reported.
+    super::risk_level::remember(state, &seen_levels).await?;
+    Ok(stored)
 }
 
 /// Whether `rule` watches a formula.
@@ -91,7 +119,14 @@ fn needs_report(rule: &Rule) -> bool {
     RuleKind::parse(&rule.kind).is_some_and(|kind| {
         !matches!(
             kind,
-            RuleKind::PriceAbove | RuleKind::PriceBelow | RuleKind::NewsImpact | RuleKind::Formula
+            RuleKind::PriceAbove
+                | RuleKind::PriceBelow
+                | RuleKind::NewsImpact
+                | RuleKind::MarketFall
+                | RuleKind::MarketVix
+                | RuleKind::Formula
+                | RuleKind::RiskLevel
+                | RuleKind::OutlookFall
         )
     })
 }
@@ -296,12 +331,13 @@ pub(super) fn fired(
             detail,
             value: decimal::to_text(value),
             threshold: rule.threshold.clone(),
+            grade: rule.grade.clone(),
         },
     }
 }
 
 /// The rule's threshold, or `None` when it is missing or unreadable.
-fn threshold(rule: &Rule) -> Option<Decimal> {
+pub(super) fn threshold(rule: &Rule) -> Option<Decimal> {
     if !RuleKind::parse(&rule.kind).is_some_and(RuleKind::has_threshold) {
         return None;
     }
@@ -320,7 +356,7 @@ fn threshold(rule: &Rule) -> Option<Decimal> {
 ///
 /// The pass lock is held here, not across the evaluation: two passes may build the
 /// same report, but only one can look at the cooldown and insert.
-async fn store(
+pub(super) async fn store(
     state: &AppState,
     candidates: Vec<Candidate>,
     now: jiff::Timestamp,
@@ -361,6 +397,7 @@ async fn store(
             threshold: alert.threshold.clone(),
             fired_at: fired_at.clone(),
             read_at: None,
+            grade: alert.grade.clone(),
         });
     }
     Ok(saved)

@@ -179,6 +179,18 @@ async fn set_targets(f: &Fixture, body: Value) -> common::Reply {
         .await
 }
 
+async fn set_stand_in(f: &Fixture, instrument: i64, body: Value) -> common::Reply {
+    f.app
+        .call(
+            Method::PUT,
+            &format!("/api/instruments/{instrument}/stand-in"),
+        )
+        .cookie(&f.cookie)
+        .json(body)
+        .send()
+        .await
+}
+
 #[test]
 fn classifications_have_sensible_defaults() {
     use saffron_server::performance::{default_asset_class, default_region};
@@ -247,6 +259,57 @@ async fn a_deposit_is_not_a_gain() {
     .await;
 
     let view = performance(&f, "?from=2026-02-09&to=2026-02-10").await;
+    assert_eq!(view["day_change_value"], json!("0"));
+    assert!(
+        near(&view["day_change_percent"], "0"),
+        "{:?}",
+        view["day_change_percent"]
+    );
+}
+
+#[tokio::test]
+async fn a_transfer_in_is_not_a_gain() {
+    let f = fixture().await;
+    // 5 more shares arrive on the last day of the range at the day's close;
+    // the day's move is its flow, not a gain.
+    book_steps::record(
+        &f.app,
+        &f.cookie,
+        &f.portfolio,
+        json!({
+            "account_id": f.account, "instrument_id": f.stock, "kind": "transfer_in",
+            "date": "2026-02-10", "quantity": "5", "price": "60",
+        }),
+    )
+    .await;
+
+    let view = performance(&f, "?from=2026-02-09&to=2026-02-10").await;
+    assert_eq!(view["points"][1]["flow"], json!("300"));
+    assert_eq!(view["day_change_value"], json!("0"));
+    assert!(
+        near(&view["day_change_percent"], "0"),
+        "{:?}",
+        view["day_change_percent"]
+    );
+}
+
+#[tokio::test]
+async fn a_transfer_out_is_not_a_loss() {
+    let f = fixture().await;
+    // 5 shares leave on the last day of the range at the day's close.
+    book_steps::record(
+        &f.app,
+        &f.cookie,
+        &f.portfolio,
+        json!({
+            "account_id": f.account, "instrument_id": f.stock, "kind": "transfer_out",
+            "date": "2026-02-10", "quantity": "5",
+        }),
+    )
+    .await;
+
+    let view = performance(&f, "?from=2026-02-09&to=2026-02-10").await;
+    assert_eq!(view["points"][1]["flow"], json!("-300"));
     assert_eq!(view["day_change_value"], json!("0"));
     assert!(
         near(&view["day_change_percent"], "0"),
@@ -375,6 +438,83 @@ async fn classification_is_stored_and_drives_the_allocation() {
     )
     .await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_stand_in_defaults_by_class_and_region_and_can_be_chosen() {
+    let f = fixture().await;
+    // The fixture's stock is listed as "Nokia", which has no exchange suffix,
+    // so it defaults to north_america.
+    let shown = f
+        .app
+        .get(&format!("/api/instruments/{}", f.stock))
+        .cookie(&f.cookie)
+        .send()
+        .await;
+    assert_eq!(
+        shown.json()["stand_in"],
+        json!({ "symbol": "^GSPC", "chosen": false })
+    );
+
+    // Classifying it gives the region its own index.
+    let classified = classify(
+        &f,
+        f.stock,
+        json!({ "asset_class": "equity", "region": "europe" }),
+    )
+    .await;
+    assert_eq!(classified.status, StatusCode::OK);
+    assert_eq!(
+        classified.json()["stand_in"],
+        json!({ "symbol": "^STOXX50E", "chosen": false })
+    );
+
+    let chosen = set_stand_in(&f, f.stock, json!({ "symbol": " EEM " })).await;
+    assert_eq!(chosen.status, StatusCode::OK, "{:?}", chosen.json());
+    assert_eq!(
+        chosen.json()["stand_in"],
+        json!({ "symbol": "EEM", "chosen": true })
+    );
+
+    let cleared = set_stand_in(&f, f.stock, json!({ "symbol": null })).await;
+    assert_eq!(cleared.status, StatusCode::OK);
+    assert_eq!(
+        cleared.json()["stand_in"],
+        json!({ "symbol": "^STOXX50E", "chosen": false })
+    );
+
+    let refused = set_stand_in(&f, f.stock, json!({ "symbol": "two words" })).await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused.json()["error"], json!("invalid_symbol"));
+
+    for symbol in ["../x", "a/b"] {
+        let refused = set_stand_in(&f, f.stock, json!({ "symbol": symbol })).await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{symbol}");
+    }
+
+    // A body without the field cannot clear the choice by accident.
+    let omitted = set_stand_in(&f, f.stock, json!({})).await;
+    assert_eq!(
+        omitted.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        omitted.json()
+    );
+
+    let missing = set_stand_in(&f, 999_999, json!({ "symbol": "EEM" })).await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+
+    // The choose and the clear are audited; a refusal is not.
+    let audited: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT action, target, detail FROM audit_log WHERE action = 'instrument.stand_in' ORDER BY id",
+    )
+    .fetch_all(&f.app.state.pool)
+    .await
+    .expect("the stand-in audits");
+    assert_eq!(audited.len(), 2);
+    assert_eq!(audited[0].1, "Nokia");
+    assert_eq!(audited[0].2.as_deref(), Some("{\"symbol\":\"EEM\"}"));
+    assert_eq!(audited[1].2.as_deref(), Some("{\"symbol\":null}"));
 }
 
 #[tokio::test]

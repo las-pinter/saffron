@@ -18,7 +18,7 @@ use saffron_db::{
     prices::{self, Price},
 };
 
-use crate::{ai, error::ApiResult, performance::DEFAULT_BENCHMARK_ISIN, state::AppState};
+use crate::{ai, error::ApiResult, state::AppState};
 
 use super::{LOOKBACK_MONTHS, NEWS_ITEMS};
 
@@ -85,28 +85,6 @@ pub(super) async fn fact_sheet(
         max_tokens: ai::reply_budget(state, ai::Job::Call).await?,
         web_search: false,
     })
-}
-
-/// The portfolio's benchmark and its latest price: the chosen one when it is
-/// priced; when it is not, or none is chosen, the default when the installation
-/// knows it and it is priced.
-pub(super) async fn benchmark_of(
-    state: &AppState,
-    portfolio: &Portfolio,
-) -> ApiResult<Option<(i64, Price)>> {
-    let default = instruments::id_by_isin(&state.pool, DEFAULT_BENCHMARK_ISIN).await?;
-    let mut candidates: Vec<i64> = portfolio.benchmark_instrument_id.into_iter().collect();
-    if let Some(default) = default
-        && !candidates.contains(&default)
-    {
-        candidates.push(default);
-    }
-    for id in candidates {
-        if let Some(price) = prices::latest(&state.pool, id).await? {
-            return Ok(Some((id, price)));
-        }
-    }
-    Ok(None)
 }
 
 /// The instrument's name, or its id as text when it vanished.
@@ -203,13 +181,13 @@ pub(super) fn base_of(call: &calls::Call, windows: &Windows) -> Option<super::sc
     let instrument = if call.currency == windows.base {
         price
     } else {
-        let day = day_at(&windows.days, call.price_date.parse().ok()?)?;
+        let day = fx::day_at(&windows.days, call.price_date.parse().ok()?)?;
         fx::convert_with(day, price, &call.currency, &windows.base)?
     };
     let benchmark = if call.benchmark_currency == windows.base {
         benchmark
     } else {
-        let day = day_at(&windows.days, call.benchmark_price_date.parse().ok()?)?;
+        let day = fx::day_at(&windows.days, call.benchmark_price_date.parse().ok()?)?;
         fx::convert_with(day, benchmark, &call.benchmark_currency, &windows.base)?
     };
     Some(super::score::Base {
@@ -227,7 +205,7 @@ pub(super) fn converted(points: &[Price], windows: &Windows) -> Vec<Price> {
             if point.currency == windows.base {
                 return Some(point.clone());
             }
-            let day = day_at(&windows.days, point.date)?;
+            let day = fx::day_at(&windows.days, point.date)?;
             let close = fx::convert_with(day, point.close, &point.currency, &windows.base)?;
             Some(Price {
                 close,
@@ -236,12 +214,4 @@ pub(super) fn converted(points: &[Price], windows: &Windows) -> Vec<Price> {
             })
         })
         .collect()
-}
-
-/// The last FX day on or before `date`.
-fn day_at(days: &[(Date, Day)], date: Date) -> Option<&Day> {
-    days.iter()
-        .rev()
-        .find(|(day, _)| *day <= date)
-        .map(|(_, rates)| rates)
 }

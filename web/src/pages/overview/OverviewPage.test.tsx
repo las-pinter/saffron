@@ -2,13 +2,13 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatMoney } from '@/lib/book'
-import { formatDate, formatPercent, formatPoints, formatShare } from '@/lib/format'
+import { formatDate, formatPercent, formatPointGap, formatPoints, formatShare } from '@/lib/format'
 import { rangeQuery, type Positions } from '@/lib/performance'
 import { ACCOUNT, NOKIA, PORTFOLIO } from '@/test/bookFixtures'
 import { fakeApi } from '@/test/fakeApi'
 import { LAS, BOB, signedIn } from '@/test/fixtures'
 import { renderApp } from '@/test/renderApp'
-import { PERFORMANCE, POSITIONS, report } from '@/test/reportFixtures'
+import { PERFORMANCE, POSITIONS, RISK, report } from '@/test/reportFixtures'
 
 /** `text` as a regular expression that matches it literally. */
 function literal(text: string): RegExp {
@@ -32,6 +32,9 @@ describe('OverviewPage', () => {
     const worth = within(await screen.findByRole('region', { name: 'Net worth' }))
     expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument()
     expect(await worth.findByText(formatMoney(POSITIONS.total, 'EUR'))).toBeInTheDocument()
+    expect(
+      worth.getByText(`Holdings ${formatMoney('600', 'EUR')} · Cash ${formatMoney('500', 'EUR')}`),
+    ).toBeInTheDocument()
     // Today's change and its percent, the TWR, the XIRR, and the benchmark gap.
     expect(
       worth.getByText(literal(formatMoney(PERFORMANCE.day_change_value, 'EUR'))),
@@ -61,6 +64,268 @@ describe('OverviewPage', () => {
     expect(allocation.getByText(formatShare('54.5454'))).toBeInTheDocument()
     expect(allocation.getByText('/ 70%')).toBeInTheDocument()
     expect(allocation.getByText(/Regions: .*Europe 54\.55.*Global 45\.45/)).toBeInTheDocument()
+  })
+
+  it('maps the exposure and names the funds it cannot break down', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    const exposure = within(await screen.findByRole('region', { name: 'Exposure' }))
+    expect(await exposure.findByText('By region')).toBeInTheDocument()
+    expect(exposure.getByText('Equities')).toBeInTheDocument()
+    expect(exposure.getByText('North America')).toBeInTheDocument()
+    expect(exposure.getByText('Apple Inc.')).toBeInTheDocument()
+    expect(exposure.getByText(/Not broken down: Nokia/)).toBeInTheDocument()
+  })
+
+  it('shows a failed exposure read as an error', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/exposure': {
+        status: 500,
+        body: { error: 'internal', message: 'the map could not be built' },
+      },
+    })
+    renderApp('/')
+
+    const exposure = within(await screen.findByRole('region', { name: 'Exposure' }))
+    expect(await exposure.findByText('the map could not be built')).toBeInTheDocument()
+    expect(exposure.queryByText('No holdings to map yet.')).toBeNull()
+  })
+
+  it('shows the risk figures with their colours and notes', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    const risk = within(await screen.findByRole('region', { name: 'Risk' }))
+    expect(await risk.findByText('Largest holding')).toBeInTheDocument()
+    expect(risk.getByText(formatShare('50'))).toBeInTheDocument()
+    // Every figure carries a colour word, so the colour is never the only signal.
+    expect(risk.getByText('Red')).toBeInTheDocument()
+    expect(risk.getAllByText('Amber')).toHaveLength(4)
+    expect(risk.getAllByText('Green')).toHaveLength(2)
+    // A percentage-point figure says so.
+    expect(risk.getByText(formatPointGap('3'))).toBeInTheDocument()
+    // Each figure has its own note, and an own line says so.
+    const custom = risk.getByRole('button', { name: 'About Fall from a peak, five years' })
+    await userEvent.click(custom)
+    const note = within(risk.getByRole('note'))
+    expect(note.getByText(/largest fall from a peak/)).toBeInTheDocument()
+    expect(note.getByText('Amber from 10%, red from 20%.')).toBeInTheDocument()
+    expect(note.getByText("These are this portfolio's own lines.")).toBeInTheDocument()
+  })
+
+  it('explains every figure and the lines it uses', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    const risk = within(await screen.findByRole('region', { name: 'Risk' }))
+    await risk.findByText('Largest holding')
+    // Every note says what its figure measures; the name alone would mean a
+    // missing translation, since the note falls back to the name.
+    const notes: [string, string][] = [
+      ['Largest holding', 'The largest share one instrument holds'],
+      ['Largest region', "The largest named region's share"],
+      ['Largest sector', "The largest sector's share"],
+      ['Outside the base currency', 'The weight in currencies other than the portfolio'],
+      ['Equity above target', 'How far the equity share sits above its target'],
+      ['One-year volatility', "The last year's volatility of the portfolio's value"],
+      ['Fall from a peak, five years', 'The largest fall from a peak in the last five years'],
+    ]
+    for (const [figure, about] of notes) {
+      await userEvent.click(risk.getByRole('button', { name: `About ${figure}` }))
+      const note = within(risk.getByRole('note'))
+      expect(note.getByText(about, { exact: false })).toBeInTheDocument()
+      expect(note.getByText(/^Amber from .*, red from .*\.$/)).toBeInTheDocument()
+    }
+    // A percentage-point figure's lines are magnitudes, not changes.
+    await userEvent.click(risk.getByRole('button', { name: 'About Equity above target' }))
+    const note = within(risk.getByRole('note'))
+    expect(note.getByText('Amber from 5 pp, red from 10 pp.')).toBeInTheDocument()
+    expect(note.getByText('These are the default lines.')).toBeInTheDocument()
+  })
+
+  it('shows a value at the precision the colour is decided at', async () => {
+    const figures = RISK.figures.map((figure) =>
+      figure.key === 'largest_holding' ? { ...figure, value: '19.996', level: 'green' } : figure,
+    )
+    fakeApi({ ...report(), 'GET /portfolios/7/risk': { body: { ...RISK, figures } } })
+    renderApp('/')
+
+    const risk = within(await screen.findByRole('region', { name: 'Risk' }))
+    const row = (await risk.findByText('Largest holding')).closest('li')
+    // Below the 20% amber line, so green; the row shows the figure that was
+    // judged rather than rounding it up onto the line.
+    expect(within(row as HTMLElement).getByText('19.996%')).toBeInTheDocument()
+    expect(within(row as HTMLElement).getByText('Green')).toBeInTheDocument()
+  })
+
+  it('shows a dash for a figure with nothing to measure', async () => {
+    const figures = RISK.figures.map((figure) =>
+      figure.key === 'largest_sector' ? { ...figure, value: null, level: 'green' } : figure,
+    )
+    fakeApi({ ...report(), 'GET /portfolios/7/risk': { body: { ...RISK, figures } } })
+    renderApp('/')
+
+    const risk = within(await screen.findByRole('region', { name: 'Risk' }))
+    const row = (await risk.findByText('Largest sector')).closest('li')
+    expect(within(row as HTMLElement).getByText('—')).toBeInTheDocument()
+    // The colour word still reads, and the note says why there is no value.
+    expect(within(row as HTMLElement).getByText('Green')).toBeInTheDocument()
+    await userEvent.click(risk.getByRole('button', { name: 'About Largest sector' }))
+    expect(
+      within(risk.getByRole('note')).getByText('There is nothing to measure yet.'),
+    ).toBeInTheDocument()
+  })
+
+  it('places the risk card after the exposure map', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    const exposure = await screen.findByRole('region', { name: 'Exposure' })
+    const risk = await screen.findByRole('region', { name: 'Risk' })
+    expect(exposure.compareDocumentPosition(risk)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('shows a failed risk read as an error', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios/7/risk': {
+        status: 500,
+        body: { error: 'internal', message: 'the figures could not be read' },
+      },
+    })
+    renderApp('/')
+
+    const risk = within(await screen.findByRole('region', { name: 'Risk' }))
+    expect(await risk.findByText('the figures could not be read')).toBeInTheDocument()
+    expect(risk.queryByText('No figures to show yet.')).toBeNull()
+  })
+
+  it('shows what the three crises would have cost', async () => {
+    fakeApi(report())
+    renderApp('/')
+
+    const stress = within(await screen.findByRole('region', { name: 'Stress tests' }))
+    expect(await stress.findByText(/Financial crisis, 2008/)).toBeInTheDocument()
+    // Each replay gives its change in the base currency and as a percent.
+    expect(stress.getByText(formatMoney('-700', 'EUR'))).toBeInTheDocument()
+    expect(stress.getByText(formatPercent('-35'))).toBeInTheDocument()
+    expect(stress.getByText(formatMoney('-150', 'EUR'))).toBeInTheDocument()
+    // The figures that rest on an index say so, and so does a holding nothing
+    // could measure.
+    expect(
+      stress.getByText(/Based on an index, not the holding: Nokia \(\^GSPC\)/),
+    ).toBeInTheDocument()
+    expect(stress.getByText(/No history to measure: Deep Fund/)).toBeInTheDocument()
+  })
+
+  it('tries a custom shock and shows what it would move', async () => {
+    const shock = {
+      kind: 'region',
+      key: 'europe',
+      shock: '-20',
+      value: '2000',
+      exposed: '1000',
+      exposed_percent: '50',
+      change: '-200',
+      percent: '-10',
+      known: true,
+    }
+    const calls = fakeApi({
+      ...report(),
+      'POST /portfolios/7/stress/shock': { body: shock },
+    })
+    renderApp('/')
+
+    const stress = within(await screen.findByRole('region', { name: 'Stress tests' }))
+    await stress.findByText(/Financial crisis, 2008/)
+    await userEvent.type(screen.getByLabelText('Bucket'), 'europe')
+    await userEvent.click(stress.getByRole('button', { name: 'Try it' }))
+
+    expect(
+      await stress.findByText(
+        `europe at ${formatPercent('-20')}: ${formatMoney('1000', 'EUR')} (${formatPercent('50')} of the portfolio) would move ${formatMoney('-200', 'EUR')} (${formatPercent('-10')}).`,
+      ),
+    ).toBeInTheDocument()
+    const sent = calls.find((call) => call.path === '/portfolios/7/stress/shock')
+    expect(sent?.method).toBe('POST')
+    expect(sent?.body).toEqual({ kind: 'region', key: 'europe', shock: '-20' })
+  })
+
+  it('names a bucket the exposure map does not hold', async () => {
+    fakeApi({
+      ...report(),
+      'POST /portfolios/7/stress/shock': {
+        body: {
+          kind: 'sector',
+          key: 'energy',
+          shock: '-20',
+          value: '2000',
+          exposed: '0',
+          exposed_percent: '0',
+          change: '0',
+          percent: '0',
+          known: false,
+        },
+      },
+    })
+    renderApp('/')
+
+    const stress = within(await screen.findByRole('region', { name: 'Stress tests' }))
+    await stress.findByText(/Financial crisis, 2008/)
+    await userEvent.type(screen.getByLabelText('Bucket'), 'energy')
+    await userEvent.click(stress.getByRole('button', { name: 'Try it' }))
+
+    // A key the map does not hold is not the same as a bucket of nothing.
+    expect(await stress.findByText(/That bucket is not in the exposure map/)).toBeInTheDocument()
+  })
+
+  it('shows a failed shock read as an error', async () => {
+    fakeApi({
+      ...report(),
+      'POST /portfolios/7/stress/shock': {
+        status: 400,
+        body: { error: 'invalid_shock', message: 'the shock is between -100 and 100 percent' },
+      },
+    })
+    renderApp('/')
+
+    const stress = within(await screen.findByRole('region', { name: 'Stress tests' }))
+    await stress.findByText(/Financial crisis, 2008/)
+    await userEvent.click(stress.getByRole('button', { name: 'Try it' }))
+
+    expect(await stress.findByText('the shock is between -100 and 100 percent')).toBeInTheDocument()
+  })
+
+  it('keeps the shock form from a viewer', async () => {
+    fakeApi({
+      ...report(),
+      'GET /portfolios': { body: [{ ...PORTFOLIO, role: 'viewer' }] },
+    })
+    renderApp('/')
+
+    const stress = within(await screen.findByRole('region', { name: 'Stress tests' }))
+    await stress.findByText(/Financial crisis, 2008/)
+    expect(stress.queryByRole('button', { name: 'Try it' })).toBeNull()
+    // The replays are still there for a viewer to read.
+    expect(stress.getByText(formatMoney('-700', 'EUR'))).toBeInTheDocument()
+  })
+
+  it('warns when the cash behind the net worth is overdrawn', async () => {
+    const positions = { ...POSITIONS, total: '-50', cash_value: '-650' }
+    fakeApi({ ...report(), 'GET /portfolios/7/positions': { body: positions } })
+    renderApp('/')
+
+    const worth = within(await screen.findByRole('region', { name: 'Net worth' }))
+    expect(
+      await worth.findByText(
+        `Holdings ${formatMoney('600', 'EUR')} · Cash ${formatMoney('-650', 'EUR')}`,
+      ),
+    ).toBeInTheDocument()
+    expect(
+      worth.getByText('Cash is overdrawn. Record the deposits that funded these purchases.'),
+    ).toBeInTheDocument()
   })
 
   it('shows the value change beside the percent, and the legend', async () => {
@@ -188,11 +453,11 @@ describe('OverviewPage', () => {
       ],
       [
         'About TWR, range',
-        'Time-weighted return over the selected range. It removes deposits and withdrawals, so it measures how the investments did, not the timing of cash.',
+        'Time-weighted return over the selected range. It removes deposits, withdrawals, and units transferred in or out of the portfolio, so it measures how the investments did, not the timing of money.',
       ],
       [
         'About XIRR, range',
-        'Money-weighted annual return over the selected range. It counts when money went in and out, so a well-timed deposit lifts it.',
+        'Money-weighted annual return over the selected range. It counts when money went in and out, including units transferred in or out, so a well-timed deposit lifts it.',
       ],
       [
         'About vs benchmark',

@@ -5,8 +5,10 @@ import {
   formatDrawdown,
   formatInstantDay,
   formatPercent,
+  formatPointGap,
   formatScore,
   formatTime,
+  parseDate,
 } from './format'
 
 describe('formatDate', () => {
@@ -20,6 +22,30 @@ describe('formatDate', () => {
 
   it('leaves an unparsable day alone', () => {
     expect(formatDate('not a day')).toBe('not a day')
+  })
+})
+
+describe('parseDate', () => {
+  it('reads a zero-padded DD/MM/YYYY day as YYYY-MM-DD', () => {
+    expect(parseDate('04/12/2026')).toBe('2026-12-04')
+  })
+
+  it('reads a single-digit day and month', () => {
+    expect(parseDate('4/1/2026')).toBe('2026-01-04')
+  })
+
+  it('reads eight digits without separators', () => {
+    expect(parseDate('04122026')).toBe('2026-12-04')
+  })
+
+  it('refuses a day the calendar does not have', () => {
+    expect(parseDate('31/02/2026')).toBeNull()
+  })
+
+  it('refuses a partial or malformed day', () => {
+    expect(parseDate('04/12')).toBeNull()
+    expect(parseDate('04-12-2026')).toBeNull()
+    expect(parseDate('')).toBeNull()
   })
 })
 
@@ -49,6 +75,17 @@ describe('formatDrawdown', () => {
     expect(formatDrawdown(null)).toBe('—')
     expect(formatDrawdown('')).toBe('—')
     expect(formatDrawdown('n/a')).toBe('n/a')
+  })
+})
+
+describe('formatPointGap', () => {
+  it('writes a gap without a sign', () => {
+    expect(formatPointGap('5')).toBe('5 pp')
+    expect(formatPointGap('12.5')).toBe('12.5 pp')
+  })
+
+  it('keeps a negative gap visible', () => {
+    expect(formatPointGap('-1.3')).toBe('-1.3 pp')
   })
 })
 

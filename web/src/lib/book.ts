@@ -82,6 +82,11 @@ export interface LatestPrice {
   stale: boolean
 }
 
+export interface StandIn {
+  symbol: string
+  chosen: boolean
+}
+
 export interface Instrument {
   id: number
   kind: string
@@ -90,6 +95,7 @@ export interface Instrument {
   currency: string
   asset_class: string
   region: string
+  stand_in: StandIn | null
   created_at: string
   listings: Listing[]
   latest_price: LatestPrice | null

@@ -1,9 +1,13 @@
 //! State shared by every request.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex as StdMutex},
+};
 
-use jiff::tz::TimeZone;
-use saffron_market::Providers;
+use jiff::{civil::Date, tz::TimeZone};
+use saffron_market::{History, Providers};
 use sqlx::SqlitePool;
 
 use tokio::sync::{Mutex, Semaphore};
@@ -16,6 +20,10 @@ use crate::{
     clock::Clock,
     secrets::SecretBox,
 };
+
+/// Stand-in index history keyed by symbol, with the local day it was fetched
+/// and the earliest close it reaches.
+pub type StandInHistoryCache = HashMap<String, (Date, Date, Arc<History>)>;
 
 /// Handles to the database and the services the handlers need.
 #[derive(Debug, Clone)]
@@ -70,6 +78,11 @@ pub struct AppState {
     /// Held while a discovery review is written, so a retry cannot spend twice
     /// on the same day.
     pub discovery_runs: Arc<Mutex<()>>,
+    /// Held while one outlook is asked for, so two presses cannot both spend on
+    /// the same instrument and day.
+    pub outlook_runs: Arc<Mutex<()>>,
+    /// One world scan at a time, so a second press waits for the first.
+    pub world_scan_runs: Arc<Mutex<()>>,
     /// Held while prices are refreshed, so a manual refresh and the scheduled
     /// tick cannot ask the providers over each other.
     pub refresh_runs: Arc<Mutex<()>>,
@@ -81,6 +94,9 @@ pub struct AppState {
     /// Held while an AI call checks the month's spend and records its own, so two
     /// calls cannot both pass the cap.
     pub ai_calls: Arc<Mutex<()>>,
+    /// Stand-in index history keyed by symbol and kept for the local day it was
+    /// fetched, so repeat page views reuse it.
+    pub stand_in_history: Arc<StdMutex<StandInHistoryCache>>,
 }
 
 /// The time zone of scheduled jobs unless `SAFFRON_TIMEZONE` names another.
@@ -122,10 +138,13 @@ impl AppState {
             call_runs: Arc::new(Mutex::new(())),
             digest_runs: Arc::new(Mutex::new(())),
             discovery_runs: Arc::new(Mutex::new(())),
+            outlook_runs: Arc::new(Mutex::new(())),
+            world_scan_runs: Arc::new(Mutex::new(())),
             refresh_runs: Arc::new(Mutex::new(())),
             scan_runs: Arc::new(Mutex::new(())),
             news: crate::news::NewsSources::default(),
             ai_calls: Arc::new(Mutex::new(())),
+            stand_in_history: Arc::new(StdMutex::new(HashMap::new())),
         }
     }
 

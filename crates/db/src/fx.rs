@@ -155,6 +155,16 @@ pub async fn convert(
     Ok(convert_with(&day, amount, from, to))
 }
 
+/// The last FX day on or before `date`, from days sorted oldest first.
+#[must_use]
+pub fn day_at(days: &[(Date, Day)], date: Date) -> Option<&Day> {
+    let after = days.partition_point(|(day, _)| *day <= date);
+    after
+        .checked_sub(1)
+        .and_then(|index| days.get(index))
+        .map(|(_, rates)| rates)
+}
+
 /// The pure conversion, for a day already in hand.
 #[must_use]
 pub fn convert_with(day: &Day, amount: Decimal, from: &str, to: &str) -> Option<Decimal> {

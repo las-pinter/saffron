@@ -274,6 +274,7 @@ pub async fn note_unreadable(
         .await?
         .map_or_else(String::new, |config| config.kind.as_str().to_owned());
     let at = time::to_text(state.clock.now());
+    let code = format!("{purpose}_unreadable");
     log(
         state,
         Entry {
@@ -287,7 +288,7 @@ pub async fn note_unreadable(
             cost_eur: Decimal::ZERO,
             duration_ms: 0,
             status: Status::Error,
-            error_code: Some("call_unreadable"),
+            error_code: Some(&code),
             price_known: priced,
         },
     )

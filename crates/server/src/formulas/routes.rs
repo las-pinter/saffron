@@ -25,6 +25,7 @@ use super::{
     validation::{MAX_FORMULAS, check_description, check_expression, check_name, nothing_enabled},
 };
 use crate::{
+    alerts::{Grade, RuleGrades, RuleKind},
     auth::extract::CurrentUser,
     error::{ApiError, ApiResult},
     portfolios::{entry, guard::PortfolioAccess},
@@ -80,7 +81,10 @@ pub async fn create(
         .as_ref()
         .filter(|alert| alert.enabled)
         .map(|alert| AlertSettings {
-            push: alert.push.unwrap_or(true),
+            grade: alert
+                .grade
+                .unwrap_or(RuleGrades::default_for(RuleKind::Formula).grade)
+                .as_str(),
         });
     if !request.show_as_metric && alert.is_none() {
         return Err(nothing_enabled());
@@ -118,7 +122,7 @@ pub async fn create(
         let detail = serde_json::json!({
             "rule_id": rule.id,
             "formula_id": stored.id,
-            "push": rule.push,
+            "grade": rule.grade,
         })
         .to_string();
         record_audit(
@@ -208,7 +212,7 @@ pub async fn update(
                 "rule_id": rule.as_ref().map(|rule| rule.id),
                 "formula_id": formula_id,
                 "enabled": alert.enabled,
-                "push": alert.push,
+                "grade": alert.grade,
             })
             .to_string();
             record_audit(
@@ -265,13 +269,16 @@ fn merged(
         .unwrap_or_else(|| stored.expression.clone());
     check_expression(scope.engine(), &expression)?;
     let show_as_metric = request.show_as_metric.unwrap_or(stored.show_as_metric);
+    // A grade the request leaves out stays as stored, or starts at the default.
+    let kept_grade = match existing_rule {
+        Some(rule) => Grade::stored(&rule.grade)?,
+        None => RuleGrades::default_for(RuleKind::Formula).grade,
+    };
     let alert = request.alert.as_ref().map(|change| AlertUpdate {
         enabled: change
             .enabled
             .unwrap_or_else(|| existing_rule.is_some_and(|rule| rule.enabled)),
-        push: change
-            .push
-            .unwrap_or_else(|| existing_rule.is_none_or(|rule| rule.push)),
+        grade: change.grade.unwrap_or(kept_grade).as_str(),
     });
     let alert_enabled = alert.as_ref().map_or_else(
         || existing_rule.is_some_and(|rule| rule.enabled),
@@ -344,7 +351,8 @@ pub async fn preview(
     JsonBody(request): JsonBody<PreviewRequest>,
 ) -> ApiResult<Json<PreviewView>> {
     let expression = check_expression(request.scope.engine(), &request.expression)?;
-    let contexts = contexts(&state, &access.0.portfolio).await?;
+    let holding = request.scope.engine() == Scope::Holding;
+    let contexts = contexts(&state, &access.0.portfolio, holding).await?;
     let values = match request.scope.engine() {
         Scope::Portfolio => vec![FormulaValueView::of_result(
             None,
@@ -374,7 +382,10 @@ async fn views(
     if stored.is_empty() {
         return Ok(Vec::new());
     }
-    let contexts = contexts(state, portfolio).await?;
+    let holding = stored
+        .iter()
+        .any(|formula| Scope::parse(&formula.scope) == Some(Scope::Holding));
+    let contexts = contexts(state, portfolio, holding).await?;
     let mut by_formula: BTreeMap<i64, &Rule> = BTreeMap::new();
     for rule in rules {
         if let Some(formula_id) = rule.formula_id {
@@ -398,7 +409,8 @@ async fn one_view(
     rule: Option<Rule>,
     instrument_id: Option<i64>,
 ) -> ApiResult<FormulaView> {
-    let contexts = contexts(state, portfolio).await?;
+    let holding = Scope::parse(&stored.scope) == Some(Scope::Holding);
+    let contexts = contexts(state, portfolio, holding).await?;
     let values = values_of(&stored, &contexts, instrument_id);
     FormulaView::new(stored, rule.as_ref(), values)
 }

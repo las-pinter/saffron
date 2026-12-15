@@ -6,14 +6,17 @@ pub mod ask;
 pub mod auth;
 pub mod backup;
 pub mod book;
+pub mod breakdown;
 pub mod calls;
 pub mod clock;
 pub mod digest;
 pub mod discovery;
 pub mod error;
 pub mod exports;
+pub mod exposure;
 pub mod formulas;
 pub mod fx_refresh;
+mod fx_window;
 mod health;
 pub mod healthcheck;
 pub mod imports;
@@ -21,19 +24,27 @@ pub mod instruments;
 pub mod mcp;
 pub mod news;
 pub mod notify;
+pub mod odds;
 pub mod op;
+pub mod outlooks;
 pub mod performance;
 pub mod portfolios;
 pub mod positions;
 pub mod prices;
+pub mod reasons;
 pub mod refresh;
 pub mod request;
+pub mod review;
+pub mod risk;
+pub mod scan;
 pub mod search;
 pub mod secrets;
 pub mod security;
 pub mod settings;
+pub mod stand_in;
 pub mod state;
 mod static_files;
+pub mod stress;
 pub mod targets;
 pub mod tax;
 pub mod tools;
@@ -113,6 +124,11 @@ fn api(state: AppState) -> Router {
         .route(
             "/instruments/{id}/classification",
             put(instruments::classify),
+        )
+        .route("/instruments/{id}/stand-in", put(instruments::set_stand_in))
+        .route(
+            "/instruments/{id}/breakdown",
+            get(breakdown::show).put(breakdown::enter),
         )
         .merge(discovery::universe_routes())
         .merge(discovery::scan_routes())

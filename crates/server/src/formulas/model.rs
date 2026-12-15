@@ -5,7 +5,10 @@ use saffron_core::formula::{EvalError, Scope, Value, fields, function_signatures
 use saffron_db::{alerts::Rule, decimal, formulas::Formula as Stored};
 use serde::{Deserialize, Serialize};
 
-use crate::error::{ApiError, ApiResult};
+use crate::{
+    alerts::Grade,
+    error::{ApiError, ApiResult},
+};
 
 /// What a formula reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,7 +135,7 @@ impl FormulaView {
             description: stored.description,
             format,
             show_as_metric: stored.show_as_metric,
-            alert: rule.map(FormulaAlertView::from),
+            alert: rule.map(FormulaAlertView::try_from).transpose()?,
             values,
             created_at: stored.created_at,
             updated_at: stored.updated_at,
@@ -147,17 +150,19 @@ pub struct FormulaAlertView {
     pub rule_id: i64,
     /// Whether the daily pass considers it.
     pub enabled: bool,
-    /// Whether its alerts also go to the phone.
-    pub push: bool,
+    /// How far its alerts travel.
+    pub grade: Grade,
 }
 
-impl From<&Rule> for FormulaAlertView {
-    fn from(rule: &Rule) -> Self {
-        Self {
+impl TryFrom<&Rule> for FormulaAlertView {
+    type Error = ApiError;
+
+    fn try_from(rule: &Rule) -> ApiResult<Self> {
+        Ok(Self {
             rule_id: rule.id,
             enabled: rule.enabled,
-            push: rule.push,
-        }
+            grade: Grade::stored(&rule.grade)?,
+        })
     }
 }
 
@@ -294,10 +299,10 @@ pub struct AlertRequest {
     /// Whether the daily pass considers it.
     #[serde(default = "alert_on")]
     pub enabled: bool,
-    /// Whether its alerts also go to the phone; defaults to the existing rule's
-    /// value, or on.
+    /// How far its alerts travel; `info` when absent. The editor asks `act` for
+    /// a rule made from a sell template.
     #[serde(default)]
-    pub push: Option<bool>,
+    pub grade: Option<Grade>,
 }
 
 /// Body of `PATCH /api/portfolios/{portfolio_id}/formulas/{formula_id}`.
@@ -333,9 +338,9 @@ pub struct UpdateAlertRequest {
     /// Whether the daily pass considers it.
     #[serde(default)]
     pub enabled: Option<bool>,
-    /// Whether its alerts also go to the phone.
+    /// How far its alerts travel; the stored grade when absent.
     #[serde(default)]
-    pub push: Option<bool>,
+    pub grade: Option<Grade>,
 }
 
 /// Body of `POST /api/portfolios/{portfolio_id}/formulas/preview`.

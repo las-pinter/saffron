@@ -14,7 +14,7 @@ use crate::{
     users::record_audit,
 };
 
-use super::{entry, threshold::check_threshold};
+use super::{Grade, RuleGrades, entry, grade::has_lower, threshold::check_threshold};
 
 /// What a rule watches for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,8 +36,18 @@ pub enum RuleKind {
     StalePrice,
     /// A news item's impact on the position reaches the threshold.
     NewsImpact,
+    /// The portfolio's benchmark fell at least the threshold percent over five
+    /// trading days.
+    MarketFall,
+    /// The volatility index closed above the threshold.
+    MarketVix,
     /// A stored formula evaluates to true; such a rule belongs to its formula.
     Formula,
+    /// One of the portfolio's risk figures entered amber or red.
+    RiskLevel,
+    /// A stored outlook's 1-year chance of a 20% fall is above the threshold,
+    /// in percent.
+    OutlookFall,
 }
 
 impl RuleKind {
@@ -53,7 +63,11 @@ impl RuleKind {
             Self::Concentration => "concentration",
             Self::StalePrice => "stale_price",
             Self::NewsImpact => "news_impact",
+            Self::MarketFall => "market_fall",
+            Self::MarketVix => "market_vix",
             Self::Formula => "formula",
+            Self::RiskLevel => "risk_level",
+            Self::OutlookFall => "outlook_fall",
         }
     }
 
@@ -67,7 +81,11 @@ impl RuleKind {
             "concentration" => Some(Self::Concentration),
             "stale_price" => Some(Self::StalePrice),
             "news_impact" => Some(Self::NewsImpact),
+            "market_fall" => Some(Self::MarketFall),
+            "market_vix" => Some(Self::MarketVix),
             "formula" => Some(Self::Formula),
+            "risk_level" => Some(Self::RiskLevel),
+            "outlook_fall" => Some(Self::OutlookFall),
             _ => None,
         }
     }
@@ -81,7 +99,17 @@ impl RuleKind {
     /// Whether the rule compares against a threshold number.
     #[must_use]
     pub const fn has_threshold(self) -> bool {
-        !matches!(self, Self::StalePrice | Self::Formula)
+        !matches!(self, Self::StalePrice | Self::Formula | Self::RiskLevel)
+    }
+
+    /// Whether a portfolio watches the kind with one rule at most: a market
+    /// signal, its risk levels, or its outlooks.
+    #[must_use]
+    pub const fn is_single(self) -> bool {
+        matches!(
+            self,
+            Self::MarketFall | Self::MarketVix | Self::RiskLevel | Self::OutlookFall
+        )
     }
 }
 
@@ -98,8 +126,10 @@ pub struct RuleView {
     pub threshold: Option<String>,
     /// Whether the daily pass considers it.
     pub enabled: bool,
-    /// Whether its alerts also go to the phone.
-    pub push: bool,
+    /// How far its alerts travel.
+    pub grade: Grade,
+    /// The grade of its weaker readings, for the kinds that grade two ways.
+    pub lower_grade: Option<Grade>,
     /// When it was created.
     pub created_at: String,
     /// When it last changed.
@@ -118,7 +148,8 @@ impl TryFrom<alerts::Rule> for RuleView {
             instrument_id: rule.instrument_id,
             threshold: rule.threshold,
             enabled: rule.enabled,
-            push: rule.push,
+            grade: Grade::stored(&rule.grade)?,
+            lower_grade: rule.lower_grade.as_deref().map(Grade::stored).transpose()?,
             created_at: rule.created_at,
             updated_at: rule.updated_at,
         })
@@ -133,8 +164,12 @@ pub struct CreateRequest {
     instrument_id: Option<i64>,
     #[serde(default)]
     threshold: Option<String>,
-    #[serde(default = "push_on")]
-    push: bool,
+    /// The grade; the kind's default when absent.
+    #[serde(default)]
+    grade: Option<Grade>,
+    /// The grade of weaker readings; the kind's default when absent.
+    #[serde(default)]
+    lower_grade: Option<Grade>,
 }
 
 /// Body of `PATCH /api/portfolios/{portfolio_id}/alerts/rules/{rule_id}`.
@@ -145,12 +180,29 @@ pub struct UpdateRequest {
     #[serde(default)]
     enabled: Option<bool>,
     #[serde(default)]
-    push: Option<bool>,
+    grade: Option<Grade>,
+    #[serde(default)]
+    lower_grade: Option<Grade>,
 }
 
-/// A new rule pushes its alerts until its owner says otherwise.
-fn push_on() -> bool {
-    true
+/// The grades a rule of `kind` ends with: `base` with the asked changes laid
+/// over it. A lower grade is refused for a kind that grades one way.
+fn grades_of(
+    kind: RuleKind,
+    base: RuleGrades,
+    grade: Option<Grade>,
+    lower: Option<Grade>,
+) -> ApiResult<RuleGrades> {
+    if lower.is_some() && !has_lower(kind) {
+        return Err(ApiError::bad_request(
+            "lower_grade_not_allowed",
+            "only a news-impact or risk-level rule grades its weaker readings apart",
+        ));
+    }
+    Ok(RuleGrades {
+        grade: grade.unwrap_or(base.grade),
+        lower: lower.or(base.lower),
+    })
 }
 
 /// `GET /api/portfolios/{portfolio_id}/alerts/rules`
@@ -175,6 +227,21 @@ fn rule_exists() -> ApiError {
     )
 }
 
+/// The refusal of a second rule of a kind a portfolio holds once.
+fn single_rule_exists(kind: RuleKind) -> ApiError {
+    let signal = match kind {
+        RuleKind::MarketFall => "market fall",
+        RuleKind::MarketVix => "volatility index",
+        RuleKind::RiskLevel => "risk level",
+        RuleKind::OutlookFall => "outlook fall",
+        _ => "market",
+    };
+    ApiError::conflict(
+        "rule_exists",
+        format!("this portfolio already watches the {signal} signal; edit it instead"),
+    )
+}
+
 /// The refusal to manage a formula's rule through the typed rule routes.
 fn formula_rule_managed() -> ApiError {
     ApiError::bad_request(
@@ -193,7 +260,18 @@ pub async fn create_rule(
     if request.kind == RuleKind::Formula {
         return Err(formula_rule_managed());
     }
+    if request.kind.is_single()
+        && alerts::has_kind(&state.pool, access.0.portfolio.id, request.kind.as_str()).await?
+    {
+        return Err(single_rule_exists(request.kind));
+    }
     let threshold = check_threshold(request.kind, request.threshold.as_deref())?;
+    let grades = grades_of(
+        request.kind,
+        RuleGrades::default_for(request.kind),
+        request.grade,
+        request.lower_grade,
+    )?;
     match (request.kind.names_instrument(), request.instrument_id) {
         (true, None) => {
             return Err(ApiError::bad_request(
@@ -226,22 +304,28 @@ pub async fn create_rule(
         request.kind.as_str(),
         request.instrument_id,
         threshold.as_deref(),
-        request.push,
+        grades.stored(),
         &now,
     )
     .await
     .map_err(|error| {
-        if saffron_db::is_unique_violation(&error) {
-            rule_exists()
+        if !saffron_db::is_unique_violation(&error) {
+            return ApiError::from(error);
+        }
+        // A race past the check above meets the partial index; the message
+        // names the signal it was about.
+        if request.kind.is_single() {
+            single_rule_exists(request.kind)
         } else {
-            ApiError::from(error)
+            rule_exists()
         }
     })?;
     let detail = serde_json::json!({
         "kind": request.kind.as_str(),
         "instrument_id": request.instrument_id,
         "threshold": threshold,
-        "push": request.push,
+        "grade": grades.grade,
+        "lower_grade": grades.lower,
     })
     .to_string();
     record_audit(
@@ -268,10 +352,14 @@ pub async fn update_rule(
     if kind == RuleKind::Formula {
         return Err(formula_rule_managed());
     }
-    if request.threshold.is_none() && request.enabled.is_none() && request.push.is_none() {
+    if request.threshold.is_none()
+        && request.enabled.is_none()
+        && request.grade.is_none()
+        && request.lower_grade.is_none()
+    {
         return Err(ApiError::bad_request(
             "empty_update",
-            "a change names the threshold, the enabled state, the push flag, or more of them",
+            "a change names the threshold, the enabled state, a grade, or more of them",
         ));
     }
     let threshold = match request.threshold.as_deref() {
@@ -279,7 +367,15 @@ pub async fn update_rule(
         None => existing.threshold.clone(),
     };
     let enabled = request.enabled.unwrap_or(existing.enabled);
-    let push = request.push.unwrap_or(existing.push);
+    let stored_grades = RuleGrades {
+        grade: Grade::stored(&existing.grade)?,
+        lower: existing
+            .lower_grade
+            .as_deref()
+            .map(Grade::stored)
+            .transpose()?,
+    };
+    let grades = grades_of(kind, stored_grades, request.grade, request.lower_grade)?;
     let now = saffron_db::time::to_text(state.clock.now());
     alerts::update_rule(
         &state.pool,
@@ -287,7 +383,7 @@ pub async fn update_rule(
         rule_id,
         threshold.as_deref(),
         enabled,
-        push,
+        grades.stored(),
         &now,
     )
     .await?;
@@ -297,7 +393,8 @@ pub async fn update_rule(
         "rule_id": rule_id,
         "threshold": threshold,
         "enabled": enabled,
-        "push": push,
+        "grade": grades.grade,
+        "lower_grade": grades.lower,
     })
     .to_string();
     record_audit(

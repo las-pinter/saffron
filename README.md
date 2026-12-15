@@ -13,9 +13,9 @@ stocks, UCITS ETFs, US stocks, and a Finnish capital-income estimate — but
 nothing country-specific is hard-coded: currencies, exchanges, and data
 providers are configuration.
 
-> **Status:** v1.4.0 — formulas for custom metrics and alert conditions, with
-> AI-assisted authoring, an editor, and metric values on the overview and
-> holding page. See the
+> **Status:** v1.5.0 — portfolio safety: exposure, risk figures, stress tests,
+> sell rules, market signals, risk outlooks, graded alerts, and a weekly risk
+> review. See the
 > [release notes](https://github.com/las-pinter/saffron/releases).
 > Saffron never places orders and is not financial advice.
 
@@ -40,17 +40,21 @@ providers are configuration.
 - **Performance you can check.** Time-weighted return, XIRR, a benchmark
   comparison, and allocation drift against your targets.
 - **An inbox that matters.** Alerts for prices, daily moves, drawdown, drift,
-  concentration, stale prices, and news impact, in the app and on your phone
+  concentration, stale prices, news impact, and the two market signals (a
+  benchmark fall and a volatility-index high), in the app and on your phone
   through ntfy.
 - **Formulas you write.** Safe expressions for custom metrics on the overview
-  or a holding, and for alert conditions that inherit the same inbox, push, and
-  cooldown; AI can draft one from a plain-language request. See
+  or a holding, and for alert conditions that inherit the same inbox, grades,
+  and cooldown; AI can draft one from a plain-language request. See
   [`docs/FORMULAS.md`](docs/FORMULAS.md).
 - **News for what you hold.** Nasdaq company announcements hourly and Google
   News every two hours, with optional AI readings of how a story touches your
   position.
 - **AI that shows its work.** A daily digest, a buy/hold/sell/watch opinion with
-  a measured track record, and an ask box that answers from your own data.
+  a measured track record, a risk outlook scored against the data once its
+  horizon passes, an ask box that answers from your own data, an on-demand
+  scan of world events matched to what you hold, and a weekly risk review that
+  sets each risk figure beside last week's.
   Works with Anthropic, OpenAI, a local Ollama, or OpenCode Go.
 - **Discovery.** A curated, editable universe and a daily scan ranked by fit to
   your portfolio.
@@ -77,9 +81,10 @@ curl -fO https://raw.githubusercontent.com/las-pinter/saffron/main/compose.yaml
 ```
 
 The compose file pulls `ghcr.io/las-pinter/saffron:latest` (pin a version such
-as `:1.4.0` for a release) and keeps your data in the `saffron-data` volume. If
-the GitHub package is private on your account, run `docker login ghcr.io`
-first.
+as `:1.5.0` for a release) and keeps your data in the `saffron-data` volume.
+`:dev` follows the dev branch and is published only after its gate passes; it
+is unreviewed code, so keep that deployment on loopback or a tailnet. If the
+GitHub package is private on your account, run `docker login ghcr.io` first.
 
 1. **Choose the address.** It is fixed at startup — the sign-in cookies, the
    cross-site request check, and the passkeys are bound to it — so set it before

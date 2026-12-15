@@ -83,6 +83,12 @@ currency, so mixing units is the author's responsibility.
 - `holding.average_cost_instrument`, `holding.latest_price`
 - `holding.account_currency`, `holding.instrument_currency` (text)
 - `holding.instrument_kind`, `holding.asset_class`, `holding.region` (text)
+- `holding.fall_from_peak_percent`: how far the instrument's latest close sits
+  below its highest close in the last five years, in percent of that peak. It
+  is measured on the instrument's own prices, so a currency move is never read
+  as a fall, and it is unavailable when the window holds no positive close.
+- `holding.reason_broken` (boolean): true while the owner has marked the
+  reason for holding the instrument broken.
 
 A referenced field with no value — a missing price or exchange rate, no TWR,
 and so on — makes the whole formula unavailable with a reason. Missing data is
@@ -102,6 +108,24 @@ holding.quantity * holding.latest_price > 5000
 
 The first four are portfolio formulas; the last two are holding formulas.
 
+## Sell-rule templates
+
+The formula editor on a holding offers three ready-made rules. A template only
+fills the form; saving stores an ordinary formula the owner can edit or switch
+off. Saffron warns and never sells.
+
+| Rule | Expression |
+|------|------------|
+| Fall from peak | `holding.fall_from_peak_percent >= 20` |
+| Weight cap | `holding.weight_percent > 10` |
+| Broken reason | `holding.reason_broken` |
+
+The lines above are the starting points, not fixed law: the fall and the cap
+are thresholds the owner can change in the expression. The fall rule does not
+fire on a holding with no stored peak, and the weight cap fires on no holding
+while the portfolio has an unpriced one; the broken-reason rule reads no price
+and is unaffected.
+
 ## Metrics and alerts
 
 A formula with "show as metric" on appears on the overview (portfolio scope)
@@ -112,10 +136,11 @@ currency. An unavailable value shows its reason.
 A formula with an alert shows a rule in the formula editor. The alert pass runs
 with the other rules after 22:00 in `SAFFRON_TIMEZONE`; a portfolio formula
 raises one alert when it is true, and a holding formula raises one per matching
-instrument. The existing 24-hour cooldown and push setting apply. A formula
-that is missing data, fails, or does not evaluate to true or false is skipped
-and logged; it never fires on a zero substitute. Alert text names the formula
-and, for a holding match, the instrument.
+instrument. The existing 24-hour cooldown applies, and the alert carries the
+rule's grade (`info` unless asked otherwise; a sell-rule template asks
+`act`). A formula that is missing data, fails, or does not evaluate to true
+or false is skipped and logged; it never fires on a zero substitute. Alert text
+names the formula and, for a holding match, the instrument.
 
 A formula can be both a metric and an alert. Deleting it removes its alert rule
 and that rule's alert history.

@@ -24,6 +24,9 @@ pub struct Instrument {
     /// Its region, when one is stored: an owner's classification, or a
     /// provider's classification on create.
     pub region: Option<String>,
+    /// The stand-in index a person chose, as a Yahoo symbol; `None` means the
+    /// default for its class and region.
+    pub stand_in: Option<String>,
     /// When it was added, as RFC 3339 text.
     pub created_at: String,
     /// Where providers list it.
@@ -261,7 +264,8 @@ async fn insert_listing(
     Ok(())
 }
 
-/// An instrument row: id, kind, name, ISIN, currency, asset class, region, created.
+/// An instrument row: id, kind, name, ISIN, currency, asset class, region,
+/// stand-in, created.
 type InstrumentRow = (
     i64,
     String,
@@ -270,19 +274,21 @@ type InstrumentRow = (
     String,
     Option<String>,
     Option<String>,
+    Option<String>,
     String,
 );
 
 /// Instrument `id` with its listings; `None` when there is none.
 pub async fn get(pool: &SqlitePool, id: i64) -> Result<Option<Instrument>, sqlx::Error> {
     let row: Option<InstrumentRow> = sqlx::query_as(
-        "SELECT id, kind, name, isin, currency, asset_class, region, created_at
+        "SELECT id, kind, name, isin, currency, asset_class, region, stand_in_symbol, created_at
          FROM instruments WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?;
-    let Some((id, kind, name, isin, currency, asset_class, region, created_at)) = row else {
+    let Some((id, kind, name, isin, currency, asset_class, region, stand_in, created_at)) = row
+    else {
         return Ok(None);
     };
     let kind = InstrumentKind::parse(&kind)
@@ -302,9 +308,25 @@ pub async fn get(pool: &SqlitePool, id: i64) -> Result<Option<Instrument>, sqlx:
         currency,
         asset_class,
         region,
+        stand_in,
         created_at,
         listings,
     }))
+}
+
+/// Stores the stand-in symbol a person chose for `instrument`, or clears it
+/// with `None`. Returns `false` when the instrument does not exist.
+pub async fn set_stand_in(
+    pool: &SqlitePool,
+    id: i64,
+    symbol: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query("UPDATE instruments SET stand_in_symbol = ? WHERE id = ?")
+        .bind(symbol)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(result.rows_affected() == 1)
 }
 
 /// The instrument that `provider` lists as `symbol`.
@@ -430,9 +452,10 @@ pub struct PriceListing {
     pub instrument_currency: String,
     /// When a quote refresh was last attempted for this listing, price or not.
     pub last_attempt: Option<Timestamp>,
-    /// When a history backfill was last attempted for it.
+    /// When a history fetch last failed, so the retry waits out its backoff.
     pub history_attempt: Option<Timestamp>,
-    /// When its one-year history was fetched successfully.
+    /// When its history backfill reached the target depth, or the provider had
+    /// nothing older.
     pub history_done: Option<Timestamp>,
     /// When the time zone lookup was last attempted.
     pub timezone_attempt: Option<Timestamp>,
@@ -521,7 +544,8 @@ pub async fn record_attempt(
     Ok(())
 }
 
-/// Records that a history backfill was attempted for `symbol` at `provider`.
+/// Records that a history fetch of `symbol` failed, so the retry waits out its
+/// backoff.
 pub async fn record_history_attempt(
     pool: &SqlitePool,
     provider: &str,
@@ -539,7 +563,8 @@ pub async fn record_history_attempt(
     Ok(())
 }
 
-/// Records that the one-year history of `symbol` was fetched successfully.
+/// Records that the history backfill of `symbol` reached its depth or found
+/// nothing older.
 pub async fn record_history_done(
     pool: &SqlitePool,
     provider: &str,

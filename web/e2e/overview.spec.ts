@@ -1,7 +1,46 @@
 import { expect, test } from '@playwright/test'
 import { formatMoney, formatQuantity } from '../src/lib/book'
-import { formatDate, formatPercent, formatPoints, formatShare } from '../src/lib/format'
-import { expectNoSeriousViolations, signedIn, stubApi } from './support'
+import {
+  formatDate,
+  formatPercent,
+  formatPointGap,
+  formatPoints,
+  formatShare,
+} from '../src/lib/format'
+import {
+  NO_ODDS,
+  NO_REASON,
+  RISK,
+  STRESS,
+  SCAN,
+  expectNoSeriousViolations,
+  signedIn,
+  stubApi,
+} from './support'
+
+/** One weekly review: the largest holding turned red and one alert fired. */
+const REVIEW = {
+  week: '2026-11-22',
+  facts: {
+    as_of: '2026-11-22',
+    since: '2026-11-15',
+    figures: [
+      {
+        key: 'largest_holding',
+        unit: 'percent',
+        value: '50',
+        level: 'red',
+        before_value: '25',
+        before_level: 'amber',
+      },
+    ],
+    exposure: [{ dimension: 'region', key: 'europe', percent: '80', before_percent: '70' }],
+    alerts: [{ kind: 'market_fall', grade: 'act', count: 1 }],
+  },
+  note: 'The largest holding grew past its red line.',
+  model: 'mock-model',
+  created_at: '2026-11-22T20:30:00Z',
+}
 
 const PORTFOLIO = {
   id: 9,
@@ -162,6 +201,7 @@ const POSITIONS = {
   base_currency: 'EUR',
   as_of: '2026-11-25',
   total: '1100',
+  cash_value: '500',
   positions: [
     {
       account_id: 11,
@@ -190,6 +230,28 @@ const PRICES = [
   { date: '2026-11-25', close: '60', currency: 'EUR', source: 'test' },
 ]
 
+/** The exposure map of the fixture portfolio. */
+const EXPOSURE = {
+  base_currency: 'EUR',
+  total: '1200',
+  asset_classes: [{ key: 'equity', percent: '100' }],
+  regions: [
+    { key: 'north_america', percent: '60' },
+    { key: 'europe', percent: '40' },
+  ],
+  sectors: [
+    { key: 'technology', percent: '70' },
+    { key: 'unknown', percent: '30' },
+  ],
+  currencies: [
+    { key: 'USD', percent: '60' },
+    { key: 'EUR', percent: '40' },
+  ],
+  companies: [{ name: 'Apple Inc.', percent: '6.5' }],
+  not_broken_down: [{ instrument_id: 3, name: 'Nokia', percent: '40' }],
+  unpriced_currencies: [],
+}
+
 /** The API of the filled fixture portfolio. */
 function overviewStubs() {
   return {
@@ -203,6 +265,13 @@ function overviewStubs() {
     '/portfolios/9/formulas': { body: [] },
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: PRICES },
+    'GET /portfolios/9/instruments/3/odds': { body: NO_ODDS },
+    'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
+    '/portfolios/9/exposure': { body: EXPOSURE },
+    '/portfolios/9/risk': { body: RISK },
+    '/portfolios/9/stress': { body: STRESS },
+    '/portfolios/9/scan': { body: SCAN },
+    '/portfolios/9/reviews': { body: [REVIEW] },
   }
 }
 
@@ -213,6 +282,15 @@ test('the filled overview has no serious violations in the light theme', async (
 
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expectNoSeriousViolations(page)
+
+  // The world-event card renders its stored scan: the event, its tags, and the
+  // holding it touches with its share.
+  const world = page.getByRole('region', { name: 'World events' })
+  await expect(world.getByText('New tariffs on machinery')).toBeVisible()
+  await expect(world.getByText('Europe · industrials · eur')).toBeVisible()
+  await expect(world.getByText(`Nokia (${formatShare('40')} of the portfolio)`)).toBeVisible()
+  await expect(world.getByRole('button', { name: 'Confirm for Nokia' })).toBeVisible()
   await expectNoSeriousViolations(page)
 
   // The holding detail is a page of its own and is checked in this theme too.
@@ -231,6 +309,9 @@ test('every overview figure equals the API value', async ({ page }) => {
   ).toBeVisible()
   const worth = page.getByRole('region', { name: 'Net worth' })
   await expect(worth.getByText(formatMoney(POSITIONS.total, 'EUR'))).toBeVisible()
+  await expect(
+    worth.getByText(`Holdings ${formatMoney('600', 'EUR')} · Cash ${formatMoney('500', 'EUR')}`),
+  ).toBeVisible()
   await expect(worth.getByText(formatMoney(PERFORMANCE.day_change_value, 'EUR'))).toBeVisible()
   await expect(worth.getByText(formatPercent(PERFORMANCE.day_change_percent))).toBeVisible()
   await expect(worth.getByText(formatPercent(PERFORMANCE.twr_percent))).toBeVisible()
@@ -248,6 +329,44 @@ test('every overview figure equals the API value', async ({ page }) => {
   await expect(worth.getByText('Portfolio', { exact: true })).toBeVisible()
   await expect(worth.getByText('Benchmark', { exact: true })).toBeVisible()
   await expect(holdings.getByText(formatShare(row.weight_percent))).toBeVisible()
+
+  const exposure = page.getByRole('region', { name: 'Exposure' })
+  await expect(exposure.getByText('By region')).toBeVisible()
+  await expect(exposure.getByText('Apple Inc.')).toBeVisible()
+  await expect(exposure.getByText(/Not broken down: Nokia/)).toBeVisible()
+
+  // Each risk figure shows its value and a colour word, and notes its lines.
+  const risk = page.getByRole('region', { name: 'Risk' })
+  await expect(risk.getByText('Largest holding')).toBeVisible()
+  await expect(risk.getByText(formatShare('50'))).toBeVisible()
+  await expect(risk.getByText('Red', { exact: true })).toBeVisible()
+  await expect(risk.getByText(formatPointGap('3'))).toBeVisible()
+  await risk.getByRole('button', { name: 'About Fall from a peak, five years' }).click()
+  await expect(risk.getByRole('note')).toContainText("These are this portfolio's own lines.")
+  await page.keyboard.press('Escape')
+  // A percentage-point figure's lines read as magnitudes, not as changes.
+  await risk.getByRole('button', { name: 'About Equity above target' }).click()
+  await expect(risk.getByRole('note')).toContainText('Amber from 5 pp, red from 10 pp.')
+  await page.keyboard.press('Escape')
+
+  // The weekly review compares each figure with last week and carries its note.
+  const review = page.getByRole('region', { name: 'Weekly review' })
+  await expect(review.getByText(`Week ending ${formatDate(REVIEW.week)}`)).toBeVisible()
+  await expect(
+    review.getByText(`last week ${formatShare('25', 4)}, Amber`, { exact: true }),
+  ).toBeVisible()
+  await expect(review.getByText('Market fall, act: 1')).toBeVisible()
+  await expect(
+    review.getByText('Written by mock-model. Speculation, not a forecast.'),
+  ).toBeVisible()
+
+  // The stress tests give each crisis's change and the labels its figures rest on.
+  const stress = page.getByRole('region', { name: 'Stress tests' })
+  await expect(stress.getByText(/Financial crisis, 2008/)).toBeVisible()
+  await expect(stress.getByText(formatMoney('-700', 'EUR'))).toBeVisible()
+  await expect(stress.getByText(formatPercent('-35'))).toBeVisible()
+  await expect(stress.getByText(/Based on an index, not the holding: Nokia/)).toBeVisible()
+  await expect(stress.getByText(/No history to measure: Deep Fund/)).toBeVisible()
 
   const allocation = page.getByRole('region', { name: 'Allocation vs target' })
   await expect(allocation.getByText('Equities')).toBeVisible()

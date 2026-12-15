@@ -1,5 +1,15 @@
 import { expect, test } from '@playwright/test'
-import { expectNoSeriousViolations, signedIn, stubApi } from './support'
+import {
+  EMPTY_EXPOSURE,
+  NO_ODDS,
+  NO_REASON,
+  NO_RISK,
+  NO_STRESS,
+  SELL_COST,
+  expectNoSeriousViolations,
+  signedIn,
+  stubApi,
+} from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -207,6 +217,9 @@ test('the holding page shows the AI card and asks for a call', async ({ page }) 
     '/portfolios/9/holdings': { body: [STATE] },
     '/portfolios/9/transactions': { body: [BUY] },
     '/portfolios/9/positions': { body: POSITIONS },
+    '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
+    '/portfolios/9/risk': { body: NO_RISK },
+    '/portfolios/9/stress': { body: NO_STRESS },
     'GET /portfolios/9/calls': () => ({ body: { calls, calibration: [] } }),
     'POST /portfolios/9/instruments/3/call': () => {
       const fresh = { ...CALL, id: 2, direction: 'sell', confidence: 'medium', scores: [] }
@@ -239,13 +252,17 @@ test('the holding page shows the AI card and asks for a call', async ({ page }) 
     },
     '/instruments/3': { body: NOKIA },
     '/instruments/3/prices': { body: [] },
+    'GET /portfolios/9/instruments/3/odds': { body: NO_ODDS },
+    'GET /portfolios/9/instruments/3/reason': { body: NO_REASON },
+    'GET /portfolios/9/instruments/3/sell-cost': { body: SELL_COST },
   })
 
   await page.goto('/holdings/3')
+  await expect(page.getByText('Not enough history for this horizon yet.').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Buy' })).toBeVisible()
   await page.getByRole('button', { name: 'Ask AI for a call' }).click()
 
-  await expect(page.getByRole('heading', { name: 'Sell' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Sell', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Nokia wins an order' })).toBeVisible()
   await expect(page.getByText('The order lifts the outlook.')).toBeVisible()
   await expectNoSeriousViolations(page)

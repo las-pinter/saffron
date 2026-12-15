@@ -107,6 +107,8 @@ pub struct InstrumentView {
     pub asset_class: String,
     /// Its region, stored or derived from its primary listing.
     pub region: String,
+    /// Its stand-in index for odds, when one applies.
+    pub stand_in: Option<StandInView>,
     /// When it was added.
     pub created_at: String,
     /// Where providers list it, primary first.
@@ -114,6 +116,17 @@ pub struct InstrumentView {
     /// Its latest price; `None` until one is known.
     #[serde(default)]
     pub latest_price: Option<crate::prices::PriceView>,
+}
+
+/// The index that fills an instrument's odds when its own history is shorter
+/// than the horizon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandInView {
+    /// The Yahoo symbol of the index or fund.
+    pub symbol: String,
+    /// Whether a person chose it; otherwise it is the default for the class
+    /// and region.
+    pub chosen: bool,
 }
 
 /// A listing as the API shows it.
@@ -140,22 +153,53 @@ pub async fn view(state: &AppState, instrument: Instrument) -> ApiResult<Instrum
     })
 }
 
+/// The instrument's asset class: the stored one, else its kind's default.
+#[must_use]
+pub fn asset_class_of(instrument: &Instrument) -> String {
+    instrument
+        .asset_class
+        .clone()
+        .unwrap_or_else(|| performance::default_asset_class(instrument.kind).to_owned())
+}
+
+/// The instrument's primary listing symbol, when it has a listing.
+#[must_use]
+pub fn primary_symbol(instrument: &Instrument) -> Option<&str> {
+    instrument
+        .listings
+        .iter()
+        .find(|listing| listing.is_primary)
+        .or_else(|| instrument.listings.first())
+        .map(|listing| listing.symbol.as_str())
+}
+
+/// The instrument's region: the stored one, else its primary symbol's seed.
+#[must_use]
+pub fn region_of(instrument: &Instrument) -> String {
+    instrument
+        .region
+        .clone()
+        .unwrap_or_else(|| performance::default_region(primary_symbol(instrument)).to_owned())
+}
+
+/// The stand-in that applies: the chosen symbol, else the default for the
+/// instrument's asset class and region.
+#[must_use]
+pub fn stand_in_of(instrument: &Instrument) -> Option<StandInView> {
+    let symbol = instrument.stand_in.as_deref().or_else(|| {
+        saffron_core::stand_in::default_for(&asset_class_of(instrument), &region_of(instrument))
+    })?;
+    Some(StandInView {
+        symbol: symbol.to_owned(),
+        chosen: instrument.stand_in.is_some(),
+    })
+}
+
 impl From<Instrument> for InstrumentView {
     fn from(instrument: Instrument) -> Self {
-        let symbol = instrument
-            .listings
-            .iter()
-            .find(|listing| listing.is_primary)
-            .or_else(|| instrument.listings.first())
-            .map(|listing| listing.symbol.as_str());
-        let asset_class = instrument
-            .asset_class
-            .clone()
-            .unwrap_or_else(|| performance::default_asset_class(instrument.kind).to_owned());
-        let region = instrument
-            .region
-            .clone()
-            .unwrap_or_else(|| performance::default_region(symbol).to_owned());
+        let asset_class = asset_class_of(&instrument);
+        let region = region_of(&instrument);
+        let stand_in = stand_in_of(&instrument);
         Self {
             latest_price: None,
             id: instrument.id,
@@ -165,6 +209,7 @@ impl From<Instrument> for InstrumentView {
             currency: instrument.currency,
             asset_class,
             region,
+            stand_in,
             created_at: instrument.created_at,
             listings: instrument
                 .listings
@@ -533,6 +578,55 @@ pub async fn classify(
     let entry = audit::Entry {
         user_id: Some(session.user.id),
         action: "instrument.classify",
+        target: Some(&view.name),
+        detail: Some(&detail),
+    };
+    record_audit(&state, entry).await;
+    Ok(Json(view))
+}
+
+/// Body of `PUT /api/instruments/{id}/stand-in`.
+#[derive(Debug, Deserialize)]
+pub struct StandInRequest {
+    /// Required: a Yahoo symbol chooses it, `null` returns to the default.
+    /// An absent field or another type is refused, so no partial body clears
+    /// the choice by accident.
+    symbol: serde_json::Value,
+}
+
+/// `PUT /api/instruments/{id}/stand-in`: picks the index that fills this
+/// instrument's odds when its own history is short, or returns it to the
+/// default for its asset class and region.
+///
+/// Instruments are shared, so any signed-in user may set one, as with
+/// classification; every call is audited.
+pub async fn set_stand_in(
+    State(state): State<AppState>,
+    CurrentUser(session): CurrentUser,
+    PathParam(id): PathParam<i64>,
+    JsonBody(request): JsonBody<StandInRequest>,
+) -> ApiResult<Json<InstrumentView>> {
+    let symbol = match request.symbol {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(raw) => Some(validate_symbol(&raw)?.to_owned()),
+        _ => {
+            return Err(ApiError::bad_request(
+                "invalid_symbol",
+                "a stand-in symbol is a string or null",
+            ));
+        }
+    };
+    if !instruments::set_stand_in(&state.pool, id, symbol.as_deref()).await? {
+        return Err(ApiError::not_found());
+    }
+    let instrument = instruments::get(&state.pool, id)
+        .await?
+        .ok_or_else(|| ApiError::internal("a stored instrument cannot be read back"))?;
+    let view = view(&state, instrument).await?;
+    let detail = serde_json::json!({ "symbol": symbol }).to_string();
+    let entry = audit::Entry {
+        user_id: Some(session.user.id),
+        action: "instrument.stand_in",
         target: Some(&view.name),
         detail: Some(&detail),
     };

@@ -11,6 +11,8 @@ export interface OverviewData {
   positions: Positions | null
   accounts: Account[] | null
   error: string | null
+  /** Bumped on every finished read, so a section can re-read with it. */
+  version: number
   /** Re-reads the page; `nextRange` overrides the range from the last render. */
   reload: (nextRange?: Range) => Promise<boolean>
 }
@@ -38,6 +40,7 @@ export function useOverview(portfolioId: number | null, range: Range): OverviewD
   const [positions, setPositions] = useState<Positions | null>(null)
   const [accounts, setAccounts] = useState<Account[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [version, setVersion] = useState(0)
   // A read that started before a range change must not overwrite the newer one.
   const latest = useRef(0)
 
@@ -46,6 +49,7 @@ export function useOverview(portfolioId: number | null, range: Range): OverviewD
     setPositions(read.positions)
     setAccounts(read.accounts)
     setError(null)
+    setVersion((count) => count + 1)
   }, [])
 
   const reload = useCallback(
@@ -69,5 +73,5 @@ export function useOverview(portfolioId: number | null, range: Range): OverviewD
     void reload()
   }, [reload])
 
-  return { performance, positions, accounts, error, reload }
+  return { performance, positions, accounts, error, version, reload }
 }

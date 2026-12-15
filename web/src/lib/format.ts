@@ -21,12 +21,26 @@ export function formatPercent(text: string | null | undefined, digits = 2): stri
 
 /** A decimal text as a difference in percentage points, signed unless zero. */
 export function formatPoints(text: string | null | undefined, digits = 2): string {
+  return points(text, digits, 'exceptZero')
+}
+
+/** A decimal text as a gap in percentage points, without a sign. */
+export function formatPointGap(text: string | null | undefined, digits = 2): string {
+  return points(text, digits, 'auto')
+}
+
+/** `text` in percentage points, with `signDisplay`. */
+function points(
+  text: string | null | undefined,
+  digits: number,
+  signDisplay: 'exceptZero' | 'auto',
+): string {
   if (text === null || text === undefined || text === '') return '—'
   const value = Number(text)
   if (!Number.isFinite(value)) return text
   const number = new Intl.NumberFormat(undefined, {
     maximumFractionDigits: digits,
-    signDisplay: 'exceptZero',
+    signDisplay,
   }).format(value)
   return `${number} pp`
 }
@@ -70,6 +84,27 @@ export function formatDate(day: string): string {
   const [year = Number.NaN, month = Number.NaN, date = Number.NaN] = day.split('-').map(Number)
   if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(date)) return day
   return DAY.format(new Date(year, month - 1, date))
+}
+
+/**
+ * A typed day as YYYY-MM-DD: DD/MM/YYYY, D/M/YYYY, or eight digits. An
+ * impossible day (31/02/2026) and a partial one are null.
+ */
+export function parseDate(text: string): string | null {
+  const parts =
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text.trim()) ??
+    /^(\d{2})(\d{2})(\d{4})$/.exec(text.trim())
+  if (parts === null) return null
+  const [, dayText, monthText, yearText] = parts
+  if (dayText === undefined || monthText === undefined || yearText === undefined) return null
+  const day = Number(dayText)
+  const month = Number(monthText)
+  const year = Number(yearText)
+  const date = new Date(year, month - 1, day)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    return null
+  }
+  return `${yearText}-${monthText.padStart(2, '0')}-${dayText.padStart(2, '0')}`
 }
 
 /** A date's day in the browser's own calendar, in the interface's day format. */

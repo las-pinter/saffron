@@ -3,7 +3,7 @@
 
 mod facts;
 mod reading;
-mod score;
+pub(crate) mod score;
 mod view;
 
 use axum::{
@@ -31,7 +31,8 @@ use crate::{
     users::record_audit,
 };
 
-use facts::{base_of, benchmark_of, converted, fact_sheet, windows};
+use crate::performance::priced_benchmark;
+use facts::{base_of, converted, fact_sheet, windows};
 use reading::parse;
 use score::calibration;
 pub use view::{BandView, CallView, ScoreView, TrackView};
@@ -77,7 +78,7 @@ async fn make(
             "the instrument has no price to judge yet",
         ));
     };
-    let Some((benchmark_id, benchmark)) = benchmark_of(&state, portfolio).await? else {
+    let Some((benchmark_id, benchmark)) = priced_benchmark(&state, portfolio).await? else {
         return Err(ApiError::conflict(
             "call_no_benchmark",
             "the portfolio has no priced benchmark to score against",

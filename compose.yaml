@@ -6,7 +6,8 @@ name: saffron
 services:
   saffron:
     # The published image; pin a version such as `:1.0.0` for a release instead of
-    # `:latest`. A checkout is run by adding `build: .` to this service.
+    # `:latest`, or use `:dev` to follow the dev branch (published after a green
+    # gate). A checkout is run by adding `build: .` to this service.
     image: ghcr.io/las-pinter/saffron:latest
     restart: unless-stopped
     ports:

@@ -43,6 +43,7 @@ export interface SettingsView {
   op_funds: boolean
   digest_on: boolean
   discovery_on: boolean
+  review_on: boolean
   ntfy: {
     url: string
     topic: string
@@ -78,6 +79,9 @@ export interface SettingsView {
     reply_budget_ask: string
     reply_budget_discovery: string
     reply_budget_formula: string
+    reply_budget_outlook: string
+    reply_budget_scan: string
+    reply_budget_review: string
     reply_budget_defaults: {
       digest: number
       call: number
@@ -85,6 +89,9 @@ export interface SettingsView {
       ask: number
       discovery: number
       formula: number
+      outlook: number
+      scan: number
+      review: number
     }
     reply_budget_max: number
   }

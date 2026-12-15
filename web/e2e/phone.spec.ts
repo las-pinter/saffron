@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test'
-import { expectNoHorizontalScroll, expectNoSeriousViolations, signedIn, stubApi } from './support'
+import {
+  EMPTY_EXPOSURE,
+  NO_RISK,
+  NO_STRESS,
+  expectNoHorizontalScroll,
+  expectNoSeriousViolations,
+  signedIn,
+  stubApi,
+} from './support'
 import { ALPHA_IN_UNIVERSE, discoverStubs, universeStubs } from './discoverFixtures'
 import { PORTFOLIO, TAX } from './taxFixtures'
 
@@ -15,7 +23,7 @@ for (const path of SIGNED_IN_PAGES) {
     await expect(page.getByRole('navigation', { name: 'Sections' })).toBeVisible()
     if (path === '/settings') {
       await expect(page.getByText('No passkeys yet.')).toBeVisible()
-      await expect(page.getByLabel('Use FT markets for fund prices')).toBeVisible()
+      await expect(page.getByLabel('Use FT markets for fund prices and breakdowns')).toBeVisible()
     }
 
     await expectNoHorizontalScroll(page)
@@ -153,6 +161,9 @@ test('the populated AI desk does not scroll sideways at 390 px', async ({ page }
         unpriced_currencies: [],
       },
     },
+    '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
+    '/portfolios/9/risk': { body: NO_RISK },
+    '/portfolios/9/stress': { body: NO_STRESS },
     '/ai/status': {
       body: {
         configured: true,

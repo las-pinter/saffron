@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { expectNoSeriousViolations, signedIn, stubApi } from './support'
+import {
+  EMPTY_EXPOSURE,
+  NO_RISK,
+  NO_STRESS,
+  expectNoSeriousViolations,
+  signedIn,
+  stubApi,
+} from './support'
 
 const PORTFOLIO = {
   id: 9,
@@ -142,7 +149,7 @@ const ALERT_FORMULA = {
   description: '',
   format: 'number',
   show_as_metric: false,
-  alert: { rule_id: 9, enabled: true, push: true },
+  alert: { rule_id: 9, enabled: true, grade: 'info' },
   values: [{ account_id: null, kind: 'boolean', text: 'true', unavailable: null }],
   created_at: '2026-12-01T10:05:00Z',
   updated_at: '2026-12-01T10:05:00Z',
@@ -156,6 +163,9 @@ test('creates a metric and a formula alert and sees both', async ({ page }) => {
     '/portfolios': { body: [PORTFOLIO] },
     '/portfolios/9/performance': { body: PERFORMANCE },
     '/portfolios/9/positions': { body: POSITIONS },
+    '/portfolios/9/exposure': { body: EMPTY_EXPOSURE },
+    '/portfolios/9/risk': { body: NO_RISK },
+    '/portfolios/9/stress': { body: NO_STRESS },
     '/portfolios/9/accounts': { body: [ACCOUNT] },
     '/portfolios/9/holdings': { body: [STATE] },
     '/portfolios/9/transactions': { body: [BUY] },

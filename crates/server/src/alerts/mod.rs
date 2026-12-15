@@ -3,16 +3,23 @@
 //! A rule belongs to one portfolio and watches for one condition: a price above or
 //! below a number, a holding's daily move, the portfolio's drawdown from its peak,
 //! an asset class drifting from its target, a holding's weight passing the
-//! threshold, or a held price going stale. The pass runs once a local day after
+//! threshold, a held price going stale, or one of the two market signals: the
+//! benchmark falling over five trading days, and the volatility index above its
+//! level. The pass runs once a local day after
 //! [`schedule::HOUR`]; a rule that fired within [`COOLDOWN_HOURS`] stays quiet, so the
 //! same condition alerts one person once a day, not once a tick.
 
 pub mod evaluate;
 mod formula;
+pub mod grade;
+mod market;
+pub mod outlook;
+mod risk_level;
 pub mod rules;
 pub mod schedule;
 mod threshold;
 
+pub use grade::{Grade, RuleGrades};
 pub use rules::{CreateRequest, RuleKind, RuleView, UpdateRequest};
 use rules::{create_rule, delete_rule, rules as list_rules, update_rule};
 
@@ -38,6 +45,20 @@ use crate::{
 
 /// How long a rule stays quiet after firing for the same target.
 pub const COOLDOWN_HOURS: i64 = 24;
+
+/// The rules every portfolio starts with and their default thresholds: the
+/// benchmark falling 7% over five trading days, the volatility index closing
+/// above 30, its risk figures entering amber or red, and an outlook's 1-year
+/// chance of a 20% fall above 50%. The migrations `0027_market_rules.sql` and
+/// `0030_risk_and_outlook_rules.sql` carry the same values for the portfolios
+/// stored before them.
+pub(crate) const STARTING_RULES: [(RuleKind, Option<&str>); 4] = [
+    (RuleKind::MarketFall, Some("7")),
+    (RuleKind::MarketVix, Some("30")),
+    (RuleKind::RiskLevel, None),
+    (RuleKind::OutlookFall, Some("50")),
+];
+
 /// The smallest impact a new `news_impact` rule alerts on when none is given.
 pub const DEFAULT_IMPACT: i64 = 4;
 /// How many alerts the inbox returns without a limit.
@@ -72,6 +93,8 @@ pub struct AlertView {
     pub fired_at: String,
     /// When it was read, if it has been.
     pub read_at: Option<String>,
+    /// The grade it was raised with.
+    pub grade: Grade,
 }
 
 impl TryFrom<Alert> for AlertView {
@@ -80,7 +103,9 @@ impl TryFrom<Alert> for AlertView {
     fn try_from(alert: Alert) -> Result<Self, ApiError> {
         let kind = RuleKind::parse(&alert.kind)
             .ok_or_else(|| ApiError::internal(format!("stored alert kind `{}`", alert.kind)))?;
+        let grade = Grade::stored(&alert.grade)?;
         Ok(Self {
+            grade,
             id: alert.id,
             rule_id: alert.rule_id,
             kind,

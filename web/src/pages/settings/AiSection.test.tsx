@@ -134,6 +134,9 @@ describe('AiSection', () => {
       ai_reply_budget_ask: '',
       ai_reply_budget_discovery: '',
       ai_reply_budget_formula: '',
+      ai_reply_budget_outlook: '',
+      ai_reply_budget_scan: '',
+      ai_reply_budget_review: '',
     })
   })
 
@@ -153,8 +156,12 @@ describe('AiSection', () => {
     expect(panel.getByLabelText('Ask box budget')).toHaveAttribute('placeholder', '2000')
     expect(panel.getByLabelText('Discovery review budget')).toHaveAttribute('placeholder', '2000')
     expect(panel.getByLabelText('Formula suggestion budget')).toHaveAttribute('placeholder', '800')
+    expect(panel.getByLabelText('Outlook budget')).toHaveAttribute('placeholder', '1500')
+    expect(panel.getByLabelText('World scan budget')).toHaveAttribute('placeholder', '2000')
+    expect(panel.getByLabelText('Weekly review budget')).toHaveAttribute('placeholder', '800')
 
     await userEvent.type(digest, '2500')
+    await userEvent.type(panel.getByLabelText('Weekly review budget'), '650')
     await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))
 
     expect(await panel.findByText('AI settings saved.')).toBeInTheDocument()
@@ -163,6 +170,7 @@ describe('AiSection', () => {
     ).toMatchObject({
       ai_reply_budget_digest: '2500',
       ai_reply_budget_call: '',
+      ai_reply_budget_review: '650',
     })
   })
 
@@ -182,7 +190,7 @@ describe('AiSection', () => {
     const endpoint = panel.getByLabelText('Exa endpoint')
     await userEvent.clear(endpoint)
     await userEvent.type(endpoint, 'https://exa-proxy.test')
-    await userEvent.click(panel.getByLabelText('Let the scheduled AI jobs search the web'))
+    await userEvent.click(panel.getByLabelText('Let the AI jobs search the web'))
     await userEvent.clear(panel.getByLabelText('Price per search (EUR)'))
     await userEvent.type(panel.getByLabelText('Price per search (EUR)'), '0.01')
     await userEvent.click(panel.getByRole('button', { name: 'Save AI settings' }))

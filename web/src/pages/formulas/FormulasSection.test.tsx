@@ -101,7 +101,7 @@ describe('FormulasSection', () => {
             expression: body.expression as string,
             description: body.description as string,
             format: body.format as Formula['format'],
-            alert: { rule_id: 9, enabled: true, push: true },
+            alert: { rule_id: 9, enabled: true, grade: 'info' },
           },
         ]
         return { status: 201, body: formulas[0] }
@@ -125,9 +125,75 @@ describe('FormulasSection', () => {
       format: 'percent',
       show_as_metric: true,
       scope: 'portfolio',
-      alert: { enabled: true, push: true },
+      alert: { enabled: true, grade: 'info' },
     })
     expect(screen.getByText('Alert')).toBeInTheDocument()
+  })
+
+  it('fills a new holding formula from a sell-rule template', async () => {
+    let formulas: Formula[] = []
+    const calls = drawHolding(PORTFOLIO, {
+      [`GET ${PATH}`]: () => ({ body: formulas }),
+      [`POST ${PATH}`]: (call) => {
+        const body = call.body as Record<string, unknown>
+        formulas = [
+          {
+            ...FORMULA,
+            scope: 'holding',
+            name: body.name as string,
+            expression: body.expression as string,
+            show_as_metric: body.show_as_metric as boolean,
+            alert: { rule_id: 9, enabled: true, grade: 'act' },
+          },
+        ]
+        return { status: 201, body: formulas[0] }
+      },
+    })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add formula' }))
+    const form = screen.getByRole('form', { name: 'New formula' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Fall from peak' }))
+
+    expect(within(form).getByLabelText('Name')).toHaveValue('Fall from peak')
+    expect(within(form).getByLabelText('Expression')).toHaveValue(
+      'holding.fall_from_peak_percent >= 20',
+    )
+    expect(within(form).getByLabelText('Show as a metric')).not.toBeChecked()
+    expect(within(form).getByLabelText('Alert when true')).toBeChecked()
+    // A fired sell rule is one to act on, so the template sends it to the phone.
+    expect(within(form).getByLabelText('Reaches')).toHaveValue('act')
+
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Fall from peak')).toBeInTheDocument()
+    const posted = calls.find((call) => call.method === 'POST')
+    expect(posted?.body).toEqual({
+      name: 'Fall from peak',
+      expression: 'holding.fall_from_peak_percent >= 20',
+      description: 'Warns when the price is 20% or more below its highest close in five years.',
+      format: 'number',
+      show_as_metric: false,
+      scope: 'holding',
+      alert: { enabled: true, grade: 'act' },
+    })
+  })
+
+  it('offers a template for each of the three sell rules', async () => {
+    drawHolding(PORTFOLIO, {})
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add formula' }))
+    const form = screen.getByRole('form', { name: 'New formula' })
+    const group = within(form).getByRole('group', { name: 'Start from a template' })
+
+    const expressions = [
+      ['Fall from peak', 'holding.fall_from_peak_percent >= 20'],
+      ['Weight cap', 'holding.weight_percent > 10'],
+      ['Broken reason', 'holding.reason_broken'],
+    ] as const
+    for (const [name, expression] of expressions) {
+      await userEvent.click(within(group).getByRole('button', { name }))
+      expect(within(form).getByLabelText('Expression')).toHaveValue(expression)
+    }
   })
 
   it('previews an expression and shows its error', async () => {
@@ -203,7 +269,7 @@ describe('FormulasSection', () => {
       name: 'Cash watch',
       format: 'number',
       show_as_metric: false,
-      alert: { rule_id: 10, enabled: true, push: false },
+      alert: { rule_id: 10, enabled: true, grade: 'info' },
       values: [{ account_id: null, kind: 'number', text: '7', unavailable: null }],
     }
     draw(PORTFOLIO, { [`GET ${PATH}`]: { body: [FORMULA, missing, alertOnly] } })
@@ -384,7 +450,7 @@ describe('FormulasSection', () => {
       description: FORMULA.description,
       format: 'percent',
       show_as_metric: true,
-      alert: { enabled: false, push: true },
+      alert: { enabled: false, grade: 'info' },
     })
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove formula Cash ratio' }))
