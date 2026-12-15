@@ -30,3 +30,7 @@ updates:
     target-branch: dev
     schedule: { interval: weekly }
     commit-message: { prefix: "build", include: scope }
+    ignore:
+      # The web build stays on a Node LTS major, chosen by hand.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]

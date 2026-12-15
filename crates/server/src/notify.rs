@@ -361,9 +361,9 @@ pub fn text_of(
 }
 
 /// A client for the notification server. reqwest is built without a TLS provider,
-/// so ring is installed here as the market clients do.
+/// so aws-lc is installed here as the market clients do.
 fn http() -> ApiResult<reqwest::Client> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     reqwest::Client::builder()
         .user_agent(concat!("saffron/", env!("CARGO_PKG_VERSION")))
         .timeout(TIMEOUT)

@@ -300,7 +300,7 @@ const OPENCODE_CLIENT: &str = "saffron";
 
 /// Calls the configured provider once.
 pub async fn complete(config: &Config, request: &ChatRequest) -> Result<ChatResponse, AiError> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let http = Client::builder()
         .timeout(TIMEOUT)
         .build()

@@ -90,9 +90,9 @@ impl Exa {
         if key.is_empty() {
             return Err(SearchError::NotConfigured);
         }
-        // reqwest is built without a TLS provider so that aws-lc stays out of the
-        // build; ring is installed here. A second install fails harmlessly.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // reqwest is built without a TLS provider; aws-lc is installed here, as
+        // every HTTP client does. A second install fails harmlessly.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let base = Url::parse(base)
             .map_err(|error| SearchError::Unavailable(format!("bad Exa URL {base}: {error}")))?;
         // `endpoint` appends a path segment, which an address without one

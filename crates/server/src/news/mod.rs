@@ -268,7 +268,7 @@ async fn held_ids(state: &AppState, portfolio_id: i64) -> ApiResult<BTreeSet<i64
 
 /// The client the feeds share; reqwest is built without a TLS provider.
 fn http() -> ApiResult<reqwest::Client> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     reqwest::Client::builder()
         .user_agent(concat!("saffron/", env!("CARGO_PKG_VERSION")))
         .timeout(TIMEOUT)
