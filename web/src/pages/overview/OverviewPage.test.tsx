@@ -573,6 +573,22 @@ describe('OverviewPage', () => {
     ).toBeGreaterThan(1)
   })
 
+  it('names the instruments a refresh could not price', async () => {
+    fakeApi({
+      ...report(),
+      'POST /prices/refresh': {
+        body: { quotes: 3, history: 0, fx: 2, failed: 2, failed_names: ['Fund A', 'Fund B'] },
+      },
+    })
+    renderApp('/')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh prices' }))
+
+    expect(
+      await screen.findByText('Prices refreshed, but 2 could not be fetched: Fund A, Fund B.'),
+    ).toBeInTheDocument()
+  })
+
   it('re-reads the range chosen while a refresh was in flight', async () => {
     let release: () => void = () => {}
     const calls = fakeApi({

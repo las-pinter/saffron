@@ -73,9 +73,20 @@ replaced by a provider for that day. A Yahoo-listed instrument's daily closes
 are backfilled up to twenty years in ten-year chunks: the first ticks after an
 upgrade extend existing instruments too, and each tick asks for the next older
 chunk from the oldest provider close already stored, so a restart resumes where
-it stopped. A fund carried only by FT or OP keeps its shorter history. An
-administrator can ask for every listing now instead of waiting for its slot; the
-scheduled tick keeps its own windows:
+it stopped. A fund carried only by FT or OP keeps its shorter history. When a
+fund misses weekdays between two prices of the last year, its next refresh asks
+FT for them while the FT switch is on; a day that has a price keeps it.
+
+OP and FT find a fund by its ISIN, so a fund added by name or symbol has only
+Yahoo's price until its ISIN is known. Its page then offers an ISIN field: Saffron
+looks the ISIN up at OP and FT, as far as their switches are on, names the fund
+it found, and saves the ISIN once you confirm it. The fund's transactions stay
+as they are. An ISIN that no source lists, that another instrument has, or that
+is priced in another currency is refused, and a saved ISIN cannot be changed.
+
+An administrator can ask for every listing now instead of waiting for its slot,
+and the answer names each instrument that got no usable price; the scheduled
+tick keeps its own windows:
 
 ```sh
 curl -X POST http://localhost:8640/api/prices/refresh \

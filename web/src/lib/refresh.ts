@@ -9,6 +9,8 @@ export interface Refreshed {
   breakdowns: number
   fx: number
   failed: number
+  /** The instruments that got no usable price. */
+  failed_names: string[]
 }
 
 /** Asks the providers for every listing now, ignoring the scheduled windows. */

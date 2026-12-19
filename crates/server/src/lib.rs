@@ -20,6 +20,7 @@ mod fx_window;
 mod health;
 pub mod healthcheck;
 pub mod imports;
+pub mod instrument_isin;
 pub mod instruments;
 pub mod mcp;
 pub mod news;
@@ -126,6 +127,10 @@ fn api(state: AppState) -> Router {
             put(instruments::classify),
         )
         .route("/instruments/{id}/stand-in", put(instruments::set_stand_in))
+        .route(
+            "/instruments/{id}/isin",
+            get(instrument_isin::check).put(instrument_isin::save),
+        )
         .route(
             "/instruments/{id}/breakdown",
             get(breakdown::show).put(breakdown::enter),

@@ -770,7 +770,7 @@ fn validate_symbol(raw: &str) -> ApiResult<&str> {
     Ok(symbol)
 }
 
-fn validate_isin(raw: &str) -> ApiResult<Isin> {
+pub(crate) fn validate_isin(raw: &str) -> ApiResult<Isin> {
     Isin::parse(raw).ok_or_else(|| {
         ApiError::bad_request(
             "invalid_isin",

@@ -66,3 +66,21 @@ build:
 
 # The full gate. CI runs exactly this; run it before every push.
 gate: fmt-check typecheck lint test test-e2e deny build
+
+# Wait for the GitHub Actions run of a commit and follow it to the end; exits
+# non-zero when the run fails. Without `workflow` it follows the newest run of
+# the commit; name one (CI, Release) when the commit starts several.
+ci-watch ref="HEAD" workflow="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sha=$(git rev-parse "{{ref}}^{commit}")
+    filter=(--commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+    if [ -n "{{workflow}}" ]; then filter+=(--workflow "{{workflow}}"); fi
+    id=""
+    for _ in $(seq 40); do
+      id=$(gh run list "${filter[@]}" || true)
+      if [ -n "$id" ]; then break; fi
+      sleep 15
+    done
+    if [ -z "$id" ]; then echo "no run for $sha after 10 minutes" >&2; exit 1; fi
+    gh run watch "$id" --exit-status --interval 60

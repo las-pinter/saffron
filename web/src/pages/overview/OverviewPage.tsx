@@ -157,7 +157,10 @@ function OverviewView({ portfolio }: ViewProps) {
         setRefreshNotice(
           done.failed === 0
             ? t('overview.refreshed', { quotes: done.quotes, rates: done.fx })
-            : t('overview.refreshedPartial', { failed: done.failed }),
+            : t('overview.refreshedPartial', {
+                failed: done.failed,
+                names: done.failed_names.join(', '),
+              }),
         )
       }
     } catch (failure) {
