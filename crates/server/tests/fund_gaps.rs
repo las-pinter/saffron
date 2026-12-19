@@ -22,6 +22,17 @@ fn day(text: &str) -> Date {
 
 /// A fund FT lists and Yahoo has no price for, with the FT switch as given.
 async fn fund(market: &Market, provider: &str, currency: &str, ft: bool) -> i64 {
+    instrument(market, InstrumentKind::Fund, provider, currency, ft).await
+}
+
+/// An instrument of `kind` with the ISIN of a fund FT lists.
+async fn instrument(
+    market: &Market,
+    kind: InstrumentKind,
+    provider: &str,
+    currency: &str,
+    ft: bool,
+) -> i64 {
     let reply = market
         .app
         .call(Method::PATCH, "/api/settings")
@@ -31,8 +42,8 @@ async fn fund(market: &Market, provider: &str, currency: &str, ft: bool) -> i64 
         .await;
     assert_eq!(reply.status, StatusCode::OK);
     let new = NewInstrument {
-        kind: InstrumentKind::Fund,
-        name: "A fund",
+        kind,
+        name: "LEGACY",
         isin: Some(ISIN),
         currency,
     };
@@ -46,7 +57,7 @@ async fn fund(market: &Market, provider: &str, currency: &str, ft: bool) -> i64 
     let now = "2026-11-25T12:00:00Z".parse().expect("timestamp");
     instruments::create(&market.app.state.pool, new, listing, now)
         .await
-        .expect("the seeded fund")
+        .expect("the seeded instrument")
 }
 
 async fn store(market: &Market, id: i64, date: &str, close: &str, source: &str) {
@@ -65,7 +76,8 @@ async fn store(market: &Market, id: i64, date: &str, close: &str, source: &str) 
         .expect("record");
 }
 
-async fn refresh(market: &Market) {
+/// Refreshes by hand, and returns how many past prices the answer counts.
+async fn refresh(market: &Market) -> i64 {
     let reply = market
         .app
         .post("/api/prices/refresh")
@@ -73,6 +85,7 @@ async fn refresh(market: &Market) {
         .send()
         .await;
     assert_eq!(reply.status, StatusCode::OK);
+    reply.json()["history"].as_i64().expect("a count")
 }
 
 /// Each stored day as `MM-DD close source`, oldest first.
@@ -112,6 +125,33 @@ async fn a_refresh_fills_the_days_between_two_prices() {
             "11-25 136.87 ft",
         ],
         "the stored day stays, and nothing older than it is added"
+    );
+}
+
+#[tokio::test]
+async fn the_filled_days_are_counted_as_history() {
+    let market = market().await;
+    let id = fund(&market, "op", "EUR", true).await;
+    store(&market, id, "2026-11-18", "100", "op").await;
+    store(&market, id, "2026-11-23", "101", "op").await;
+
+    let counted = refresh(&market).await;
+
+    assert_eq!(counted, 2);
+}
+
+#[tokio::test]
+async fn a_stock_is_not_filled_from_ft() {
+    let market = market().await;
+    let id = instrument(&market, InstrumentKind::Stock, "yahoo", "EUR", true).await;
+    store(&market, id, "2026-11-19", "100", "yahoo").await;
+    store(&market, id, "2026-11-23", "101", "yahoo").await;
+
+    refresh(&market).await;
+
+    assert_eq!(
+        stored(&market, id).await,
+        ["11-19 100 yahoo", "11-23 101 yahoo"]
     );
 }
 

@@ -1,8 +1,49 @@
-//! The live Yahoo and ECB endpoints. These call the internet, so they only run on
+//! The live provider endpoints. These call the internet, so they only run on
 //! request: `just live`.
 
-use saffron_core::instrument::InstrumentKind;
-use saffron_market::{ecb::Ecb, yahoo::Yahoo};
+use jiff::{Timestamp, ToSpan, tz::TimeZone};
+use saffron_core::instrument::{InstrumentKind, Isin};
+use saffron_market::{ecb::Ecb, ft::Ft, op::Op, yahoo::Yahoo};
+
+#[tokio::test]
+#[ignore = "calls FT markets; run with `just live`"]
+async fn ft_finds_the_op_fund_and_serves_its_recent_navs() {
+    let ft = Ft::live().expect("client");
+    let isin = Isin::parse("FI4000315700").expect("isin");
+    let today = Timestamp::now().to_zoned_datetime(TimeZone::UTC).date();
+
+    let fund = ft.find_fund(&isin).await.expect("search");
+    let navs = ft
+        .history(&fund, today - 30.days(), today)
+        .await
+        .expect("history");
+
+    assert_eq!(
+        (fund.symbol.as_str(), fund.currency.as_str()),
+        ("FI4000315700:EUR", "EUR")
+    );
+    // A month holds about twenty trading days; ten leaves room for holidays.
+    assert!(navs.len() >= 10, "a month of daily NAVs: {navs:?}");
+}
+
+#[tokio::test]
+#[ignore = "calls OP; run with `just live`"]
+async fn op_lists_its_funds_with_recent_navs() {
+    let op = Op::live().expect("client");
+    let today = Timestamp::now().to_zoned_datetime(TimeZone::UTC).date();
+
+    let funds = op.funds().await.expect("fund list");
+
+    let recent = funds
+        .iter()
+        .filter(|fund| fund.date >= today - 14.days())
+        .count();
+    assert!(
+        recent > 10,
+        "{recent} of {} funds have a NAV from the last two weeks",
+        funds.len()
+    );
+}
 
 #[tokio::test]
 #[ignore = "calls Yahoo Finance; run with `just live`"]
