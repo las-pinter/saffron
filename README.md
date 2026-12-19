@@ -13,9 +13,8 @@ stocks, UCITS ETFs, US stocks, and a Finnish capital-income estimate — but
 nothing country-specific is hard-coded: currencies, exchanges, and data
 providers are configuration.
 
-> **Status:** v1.5.1 — portfolio safety: exposure, risk figures, stress tests,
-> sell rules, market signals, risk outlooks, graded alerts, and a weekly risk
-> review. See the
+> **Status:** v1.6.0 — fund prices that stay complete: a missing ISIN can be
+> added later, and missed days are filled in. See the
 > [release notes](https://github.com/las-pinter/saffron/releases).
 > Saffron never places orders and is not financial advice.
 
@@ -81,7 +80,7 @@ curl -fO https://raw.githubusercontent.com/las-pinter/saffron/main/compose.yaml
 ```
 
 The compose file pulls `ghcr.io/las-pinter/saffron:latest` (pin a version such
-as `:1.5.1` for a release) and keeps your data in the `saffron-data` volume.
+as `:1.6.0` for a release) and keeps your data in the `saffron-data` volume.
 `:dev` follows the dev branch and is published only after its gate passes; it
 is unreviewed code, so keep that deployment on loopback or a tailnet. If the
 GitHub package is private on your account, run `docker login ghcr.io` first.
