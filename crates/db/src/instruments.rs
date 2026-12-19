@@ -329,6 +329,18 @@ pub async fn set_stand_in(
     Ok(result.rows_affected() == 1)
 }
 
+/// Stores `isin` (upper case) on `instrument` when it has none; `false` when it
+/// has one already or does not exist. An ISIN another instrument has fails with
+/// a unique violation.
+pub async fn set_missing_isin(pool: &SqlitePool, id: i64, isin: &str) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query("UPDATE instruments SET isin = ? WHERE id = ? AND isin IS NULL")
+        .bind(isin)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
 /// The instrument that `provider` lists as `symbol`.
 pub async fn id_by_listing(
     pool: &SqlitePool,
@@ -342,6 +354,13 @@ pub async fn id_by_listing(
     .bind(symbol)
     .fetch_optional(pool)
     .await
+}
+
+/// Every instrument's id and name, in alphabetical order.
+pub async fn names(pool: &SqlitePool) -> Result<Vec<(i64, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT id, name FROM instruments ORDER BY name, id")
+        .fetch_all(pool)
+        .await
 }
 
 /// Every instrument's ISIN, by id; `None` when it has none.

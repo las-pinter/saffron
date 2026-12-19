@@ -14,6 +14,7 @@ import { usePortfolio } from '@/portfolio/context'
 import { FormulasSection } from '@/pages/formulas/FormulasSection'
 import { AiSection } from './holding/AiSection'
 import { DataOddsSection } from './holding/DataOddsSection'
+import { FundIsinForm } from './holding/FundIsinForm'
 import { HoldingTransactions } from './holding/HoldingTransactions'
 import { ManualPriceForm } from './holding/ManualPriceForm'
 import { NewsSection } from './holding/NewsSection'
@@ -177,6 +178,13 @@ function HoldingBody({ portfolio, instrumentId, range }: BodyProps) {
                 key={instrument.id}
                 instrumentId={instrument.id}
                 currency={instrument.currency}
+                onSaved={reload}
+              />
+            ) : null}
+            {instrument.kind === 'fund' && instrument.isin === null ? (
+              <FundIsinForm
+                key={`isin:${instrument.id}`}
+                instrumentId={instrument.id}
                 onSaved={reload}
               />
             ) : null}

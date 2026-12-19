@@ -8,6 +8,8 @@ mod routes;
 
 pub use routes::routes;
 
+use std::collections::BTreeSet;
+
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use saffron_core::{
     freshness::{QUOTE_INTERVAL, fund_due, in_window},
@@ -44,7 +46,7 @@ pub const HISTORY_RETRY: jiff::SignedDuration = jiff::SignedDuration::from_hours
 pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// What one refresh run stored.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refreshed {
     /// Quotes stored from a provider.
     pub quotes: usize,
@@ -54,8 +56,10 @@ pub struct Refreshed {
     pub fx: usize,
     /// Breakdown weights stored from FT.
     pub breakdowns: usize,
-    /// Listings whose refresh failed.
+    /// Instruments whose refresh got no usable price.
     pub failed: usize,
+    /// The names of those instruments, in alphabetical order.
+    pub failed_names: Vec<String>,
 }
 
 /// Which listings a refresh asks for.
@@ -96,13 +100,29 @@ async fn run(state: &AppState, scope: Scope) -> ApiResult<Refreshed> {
     let quotes = refresh_quotes(state, &listings, now).await?;
     let op_prices = refresh_op_prices(state, scope, now).await?;
     let breakdowns = breakdowns::fetch_due(state, now).await;
+    let mut failed = quotes.failed;
+    failed.extend(op_prices.failed);
     Ok(Refreshed {
         quotes: quotes.stored + op_prices.stored,
         history,
         fx,
         breakdowns,
-        failed: quotes.failed + op_prices.failed,
+        failed: failed.len(),
+        failed_names: names_of(state, &failed).await?,
     })
+}
+
+/// The names of the instruments in `ids`, in alphabetical order.
+async fn names_of(state: &AppState, ids: &BTreeSet<i64>) -> ApiResult<Vec<String>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(instruments::names(&state.pool)
+        .await?
+        .into_iter()
+        .filter(|(id, _)| ids.contains(id))
+        .map(|(_, name)| name)
+        .collect())
 }
 
 /// Starts the refresh loop until the process ends.
@@ -192,11 +212,11 @@ async fn fill_timezones(state: &AppState) -> ApiResult<()> {
     Ok(())
 }
 
-/// What one quote pass stored and how many listings got no usable price.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// What one quote pass stored and which instruments got no usable price.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Quotes {
     stored: usize,
-    failed: usize,
+    failed: BTreeSet<i64>,
 }
 
 /// Quotes `listings` in batches, then asks FT for funds that are still missing.
@@ -240,7 +260,11 @@ async fn refresh_quotes(
     let fallback = fund_fallback(state, &missing, now).await?;
     Ok(Quotes {
         stored: stored + fallback.stored,
-        failed: missing.len().saturating_sub(fallback.rescued),
+        failed: missing
+            .iter()
+            .map(|listing| listing.instrument_id)
+            .filter(|id| !fallback.covered.contains(id))
+            .collect(),
     })
 }
 
@@ -303,11 +327,12 @@ fn price_from_spot(
     })
 }
 
-/// What the fund fallback stored, and how many missing funds it supplied.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// What the fund fallback stored, and the missing funds whose newest price it
+/// supplied or confirmed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Fallback {
     stored: usize,
-    rescued: usize,
+    covered: BTreeSet<i64>,
 }
 
 /// Asks OP first for the funds among `missing` whose ISIN its public list
@@ -326,17 +351,18 @@ async fn fund_fallback(
     if funds.is_empty() {
         return Ok(Fallback::default());
     }
-    let (mut stored, mut rescued) = (0, 0);
+    let mut stored = 0;
+    let mut covered = BTreeSet::new();
     if op_funds(state).await?
         && let Some(list) = state.op_list.funds(state).await
     {
-        let (op_stored, unpriced, _absent) = store_op_prices(state, &funds, &list, now).await?;
-        stored += op_stored;
-        rescued += funds.len() - unpriced.len();
-        funds = unpriced;
+        let pass = store_op_prices(state, &funds, &list, now).await?;
+        stored += pass.stored;
+        covered = pass.covered;
+        funds = pass.unpriced;
     }
     if !ft_fallback(state).await? {
-        return Ok(Fallback { stored, rescued });
+        return Ok(Fallback { stored, covered });
     }
     let today = now.to_zoned_datetime(state.timezone.clone()).date();
     let mut prices = Vec::new();
@@ -369,10 +395,10 @@ async fn fund_fallback(
             Err(error) => tracing::warn!(%error, isin = %isin, "FT search failed"),
         }
     }
-    let rescued = prices.len() + rescued;
+    covered.extend(prices.iter().map(|price| price.instrument_id));
     Ok(Fallback {
         stored: stored + prices::record_all(&state.pool, &prices).await?,
-        rescued,
+        covered,
     })
 }
 
@@ -405,11 +431,24 @@ async fn record_ft_listing(
     Ok(())
 }
 
-/// What one OP price pass stored and how many due listings OP does not list.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// What the OP price refresh stored and which due instruments it could not price.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct OpPrices {
     stored: usize,
-    failed: usize,
+    failed: BTreeSet<i64>,
+}
+
+/// What OP's list gave for a set of listings.
+#[derive(Debug, Default)]
+struct OpPass<'a> {
+    /// Rows stored.
+    stored: usize,
+    /// Instruments whose newest price OP supplied or confirmed.
+    covered: BTreeSet<i64>,
+    /// Listings that took no new price, so another source may be asked.
+    unpriced: Vec<&'a PriceListing>,
+    /// Instruments OP does not list.
+    absent: BTreeSet<i64>,
 }
 
 /// Prices the OP-listed funds from OP's public list. A fund is asked for once a
@@ -438,40 +477,38 @@ async fn refresh_op_prices(state: &AppState, scope: Scope, now: Timestamp) -> Ap
     let Some(funds) = state.op_list.funds(state).await else {
         return Ok(OpPrices {
             stored: 0,
-            failed: due.len(),
+            failed: due.iter().map(|listing| listing.instrument_id).collect(),
         });
     };
-    let (stored, _, absent) = store_op_prices(state, &due, &funds, now).await?;
+    let pass = store_op_prices(state, &due, &funds, now).await?;
     Ok(OpPrices {
-        stored,
-        failed: absent,
+        stored: pass.stored,
+        failed: pass.absent,
     })
 }
 
 /// Stores the OP NAV of each listing whose ISIN OP lists, when that NAV is newer
-/// than the stored price. Answers the rows stored, the listings left unpriced,
-/// and how many of those OP does not list.
+/// than the stored price.
 async fn store_op_prices<'a>(
     state: &AppState,
     listings: &[&'a PriceListing],
     funds: &[op::OpFund],
     now: Timestamp,
-) -> ApiResult<(usize, Vec<&'a PriceListing>, usize)> {
+) -> ApiResult<OpPass<'a>> {
     let by_isin: std::collections::HashMap<&str, &op::OpFund> = funds
         .iter()
         .map(|fund| (fund.isin.as_str(), fund))
         .collect();
     let mut prices = Vec::new();
-    let mut unpriced = Vec::new();
-    let mut absent = 0;
+    let mut pass = OpPass::default();
     for listing in listings {
         let Some(fund) = listing
             .isin
             .as_deref()
             .and_then(|isin| by_isin.get(isin).copied())
         else {
-            absent += 1;
-            unpriced.push(*listing);
+            pass.absent.insert(listing.instrument_id);
+            pass.unpriced.push(*listing);
             continue;
         };
         if listing.instrument_currency != op::CURRENCY {
@@ -480,12 +517,13 @@ async fn store_op_prices<'a>(
                 instrument_currency = %listing.instrument_currency,
                 "OP prices are in EUR; not stored"
             );
-            unpriced.push(*listing);
+            pass.unpriced.push(*listing);
             continue;
         }
+        pass.covered.insert(listing.instrument_id);
         let newest = prices::latest(&state.pool, listing.instrument_id).await?;
         if newest.is_some_and(|price| price.date >= fund.date) {
-            unpriced.push(*listing);
+            pass.unpriced.push(*listing);
             continue;
         }
         prices.push(Price {
@@ -498,11 +536,8 @@ async fn store_op_prices<'a>(
             checked_at: now,
         });
     }
-    Ok((
-        prices::record_all(&state.pool, &prices).await?,
-        unpriced,
-        absent,
-    ))
+    pass.stored = prices::record_all(&state.pool, &prices).await?;
+    Ok(pass)
 }
 
 fn price_from_quote(listing: &PriceListing, quote: &Quote, now: Timestamp) -> Price {

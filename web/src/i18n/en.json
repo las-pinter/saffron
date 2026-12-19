@@ -448,7 +448,7 @@
     "refreshPrices": "Refresh prices",
     "refreshing": "Refreshing…",
     "refreshed": "Prices refreshed: {{quotes}} quotes and {{rates}} exchange rates.",
-    "refreshedPartial": "Prices refreshed, but {{failed}} could not be fetched.",
+    "refreshedPartial": "Prices refreshed, but {{failed}} could not be fetched: {{names}}.",
     "portfolio": "Portfolio",
     "benchmark": "Benchmark",
     "holdings": {
@@ -487,6 +487,17 @@
     "manualPriceSave": "Add price",
     "manualPriceSaving": "Saving…",
     "manualPriceSaved": "Price added.",
+    "isin": {
+      "title": "Fund ISIN",
+      "missing": "This fund has no ISIN, so OP and FT cannot price it when Yahoo has no recent price. Add it here; your transactions stay as they are, and the next price refresh uses it.",
+      "label": "ISIN",
+      "check": "Check ISIN",
+      "checking": "Checking…",
+      "confirm": "{{isin}} is {{name}}. Is this your fund, with the same share class?",
+      "save": "Yes, save it",
+      "saving": "Saving…",
+      "change": "Enter another"
+    },
     "odds": {
       "title": "Data odds",
       "description": "How this price behaved over past periods of the same length. Price return, before dividends. Past periods, not a forecast.",
