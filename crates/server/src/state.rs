@@ -86,6 +86,9 @@ pub struct AppState {
     /// Held while prices are refreshed, so a manual refresh and the scheduled
     /// tick cannot ask the providers over each other.
     pub refresh_runs: Arc<Mutex<()>>,
+    /// Per fund, the first and last day of a price gap FT had no NAV for, so a
+    /// holiday is not asked for at every refresh. A restart asks once more.
+    pub unfilled_gaps: Arc<StdMutex<HashMap<i64, (Date, Date)>>>,
     /// Held while the discovery scan runs, so a manual press and the daily pass
     /// cannot scan the same instruments over each other.
     pub scan_runs: Arc<Mutex<()>>,
@@ -141,6 +144,7 @@ impl AppState {
             outlook_runs: Arc::new(Mutex::new(())),
             world_scan_runs: Arc::new(Mutex::new(())),
             refresh_runs: Arc::new(Mutex::new(())),
+            unfilled_gaps: Arc::new(StdMutex::new(HashMap::new())),
             scan_runs: Arc::new(Mutex::new(())),
             news: crate::news::NewsSources::default(),
             ai_calls: Arc::new(Mutex::new(())),

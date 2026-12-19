@@ -4,6 +4,7 @@
 //! fund-breakdown fetch from FT.
 
 mod breakdowns;
+mod gaps;
 mod routes;
 
 pub use routes::routes;
@@ -50,7 +51,7 @@ pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 pub struct Refreshed {
     /// Quotes stored from a provider.
     pub quotes: usize,
-    /// Prices stored by history backfill.
+    /// Prices stored by history backfill and for the gaps in a fund's history.
     pub history: usize,
     /// Exchange rates stored.
     pub fx: usize,
@@ -93,18 +94,21 @@ async fn run(state: &AppState, scope: Scope) -> ApiResult<Refreshed> {
     let history = backfill(state, now).await?;
     let fx = crate::fx_refresh::refresh(state, now).await?;
     fill_timezones(state).await?;
-    let listings = match scope {
+    let mut listings = match scope {
         Scope::Due => due_listings(state, now).await?,
         Scope::All => instruments::price_listings(&state.pool, yahoo::PROVIDER).await?,
     };
     let quotes = refresh_quotes(state, &listings, now).await?;
     let op_prices = refresh_op_prices(state, scope, now).await?;
+    // After the newest prices, since one of those may open the gap.
+    listings.extend(op_prices.asked);
+    let filled = gaps::fill(state, &listings, now).await?;
     let breakdowns = breakdowns::fetch_due(state, now).await;
     let mut failed = quotes.failed;
     failed.extend(op_prices.failed);
     Ok(Refreshed {
         quotes: quotes.stored + op_prices.stored,
-        history,
+        history: history + filled,
         fx,
         breakdowns,
         failed: failed.len(),
@@ -436,6 +440,8 @@ async fn record_ft_listing(
 struct OpPrices {
     stored: usize,
     failed: BTreeSet<i64>,
+    /// The listings this pass asked for.
+    asked: Vec<PriceListing>,
 }
 
 /// What OP's list gave for a set of listings.
@@ -478,12 +484,14 @@ async fn refresh_op_prices(state: &AppState, scope: Scope, now: Timestamp) -> Ap
         return Ok(OpPrices {
             stored: 0,
             failed: due.iter().map(|listing| listing.instrument_id).collect(),
+            asked: due.into_iter().cloned().collect(),
         });
     };
     let pass = store_op_prices(state, &due, &funds, now).await?;
     Ok(OpPrices {
         stored: pass.stored,
         failed: pass.absent,
+        asked: due.into_iter().cloned().collect(),
     })
 }
 
