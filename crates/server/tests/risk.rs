@@ -153,7 +153,7 @@ async fn weighted() -> (Market, Value) {
         &market.app,
         &market.admin,
         &portfolio,
-        json!({ "name": "Book", "kind": "book_entry" }),
+        json!({ "name": "Book", "kind": "book_entry", "tracks_cash": true }),
     )
     .await;
     book_steps::record(
@@ -403,7 +403,7 @@ async fn the_series_figures_read_the_daily_value() {
         &market.app,
         &market.admin,
         &portfolio,
-        json!({ "name": "Book", "kind": "book_entry" }),
+        json!({ "name": "Book", "kind": "book_entry", "tracks_cash": true }),
     )
     .await;
     book_steps::record(
@@ -459,7 +459,7 @@ async fn cash_and_an_unexplained_holding_read_no_region_or_sector() {
         &market.app,
         &market.admin,
         &portfolio,
-        json!({ "name": "Book", "kind": "book_entry" }),
+        json!({ "name": "Book", "kind": "book_entry", "tracks_cash": true }),
     )
     .await;
     book_steps::record(

@@ -35,7 +35,7 @@ async fn fixture() -> Fixture {
         &app,
         &cookie,
         &portfolio,
-        json!({ "name": "Book", "kind": "book_entry" }),
+        json!({ "name": "Book", "kind": "book_entry", "tracks_cash": true }),
     )
     .await;
     let stock = book_steps::instrument(&app, "Nokia", InstrumentKind::Stock, "EUR").await;
@@ -615,7 +615,7 @@ async fn a_usd_account_is_valued_at_the_ecb_rate() {
         &app,
         &cookie,
         &portfolio,
-        json!({ "name": "Dollars", "kind": "book_entry", "currency": "USD" }),
+        json!({ "name": "Dollars", "kind": "book_entry", "currency": "USD", "tracks_cash": true }),
     )
     .await;
     book_steps::record(
@@ -741,7 +741,7 @@ async fn a_future_transaction_does_not_break_the_default_range() {
         &h.app,
         &h.admin,
         &future,
-        json!({ "name": "Book", "kind": "book_entry" }),
+        json!({ "name": "Book", "kind": "book_entry", "tracks_cash": true }),
     )
     .await;
     book_steps::record(

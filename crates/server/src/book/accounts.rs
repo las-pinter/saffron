@@ -37,6 +37,9 @@ pub struct AccountView {
     pub created_at: String,
     /// When it was closed; `None` while open.
     pub closed_at: Option<String>,
+    /// Whether its cash counts in the portfolio's value. Always `true` for an
+    /// account that holds no securities, since its cash is all it holds.
+    pub tracks_cash: bool,
 }
 
 impl From<&Account> for AccountView {
@@ -49,6 +52,7 @@ impl From<&Account> for AccountView {
             institution: account.institution.clone(),
             created_at: account.created_at.clone(),
             closed_at: account.closed_at.clone(),
+            tracks_cash: account.tracks_cash || !account.kind.holds_securities(),
         }
     }
 }
@@ -62,12 +66,33 @@ pub struct CreateRequest {
     currency: Option<String>,
     #[serde(default)]
     institution: Option<String>,
+    #[serde(default)]
+    tracks_cash: Option<bool>,
 }
 
-/// Body of `PATCH /api/portfolios/{portfolio_id}/accounts/{account_id}`.
+/// Body of `PATCH /api/portfolios/{portfolio_id}/accounts/{account_id}`: a new
+/// name, a new cash setting, or both.
 #[derive(Debug, Deserialize)]
-pub struct RenameRequest {
-    name: String,
+pub struct UpdateRequest {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    tracks_cash: Option<bool>,
+}
+
+/// Refuses a cash setting on an account that holds no securities: its cash is
+/// all it holds, so it always counts.
+fn check_tracks_cash(kind: AccountKind, tracks_cash: bool) -> ApiResult<()> {
+    if !tracks_cash && !kind.holds_securities() {
+        return Err(ApiError::bad_request(
+            "cash_always_counts",
+            format!(
+                "a {} account always counts its cash; tracks_cash cannot be false",
+                kind.as_str()
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// `GET /api/portfolios/{portfolio_id}/accounts`
@@ -111,13 +136,16 @@ pub async fn create(
             format!("an institution has at most {MAX_INSTITUTION_CHARS} characters"),
         ));
     }
+    if let Some(tracks_cash) = request.tracks_cash {
+        check_tracks_cash(kind, tracks_cash)?;
+    }
     let new = accounts::NewAccount {
         portfolio_id: portfolio.id,
         name,
         kind,
         currency: &currency,
         institution,
-        tracks_cash: false,
+        tracks_cash: request.tracks_cash.unwrap_or(false),
     };
     let id = accounts::create(&state.pool, new, state.clock.now())
         .await
@@ -131,28 +159,64 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(account)))
 }
 
-/// `PATCH /api/portfolios/{portfolio_id}/accounts/{account_id}`: renames it.
-pub async fn rename(
+/// `PATCH /api/portfolios/{portfolio_id}/accounts/{account_id}`: renames it,
+/// sets whether its cash counts, or both.
+pub async fn update(
     State(state): State<AppState>,
     CurrentUser(session): CurrentUser,
     access: PortfolioAccess,
     PathParam((_, id)): PathParam<(i64, i64)>,
-    JsonBody(request): JsonBody<RenameRequest>,
+    JsonBody(request): JsonBody<UpdateRequest>,
 ) -> ApiResult<Json<AccountView>> {
-    let name = portfolios::validate_name(&request.name, "account")?;
-    let account = accounts::get(&state.pool, access.0.portfolio.id, id)
+    if request.name.is_none() && request.tracks_cash.is_none() {
+        return Err(ApiError::bad_request(
+            "nothing_to_change",
+            "give a name, tracks_cash, or both",
+        ));
+    }
+    let portfolio_id = access.0.portfolio.id;
+    let name = request
+        .name
+        .as_deref()
+        .map(|name| portfolios::validate_name(name, "account"))
+        .transpose()?;
+    let account = accounts::get(&state.pool, portfolio_id, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    accounts::rename(&state.pool, access.0.portfolio.id, id, name)
+    if let Some(tracks_cash) = request.tracks_cash {
+        check_tracks_cash(account.kind, tracks_cash)?;
+    }
+    let changes = accounts::AccountChanges {
+        name,
+        tracks_cash: request.tracks_cash,
+    };
+    accounts::update(&state.pool, portfolio_id, id, changes)
         .await
         .map_err(name_taken)?;
-    let detail = serde_json::json!({ "from": account.name, "to": name }).to_string();
-    record_audit(
-        &state,
-        portfolios::entry(&session.user, &access.0, "account.rename", Some(&detail)),
-    )
-    .await;
-    Ok(Json(reload(&state, access.0.portfolio.id, id).await?))
+    if let Some(name) = name {
+        let detail = serde_json::json!({ "from": account.name, "to": name }).to_string();
+        record_audit(
+            &state,
+            portfolios::entry(&session.user, &access.0, "account.rename", Some(&detail)),
+        )
+        .await;
+    }
+    if let Some(tracks_cash) = request.tracks_cash
+        && tracks_cash != account.tracks_cash
+    {
+        let detail = serde_json::json!({ "tracks_cash": tracks_cash }).to_string();
+        record_audit(
+            &state,
+            portfolios::entry(
+                &session.user,
+                &access.0,
+                "account.tracks_cash",
+                Some(&detail),
+            ),
+        )
+        .await;
+    }
+    Ok(Json(reload(&state, portfolio_id, id).await?))
 }
 
 /// `POST /api/portfolios/{portfolio_id}/accounts/{account_id}/close`

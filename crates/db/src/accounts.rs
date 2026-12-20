@@ -131,37 +131,35 @@ pub async fn create(
     .await
 }
 
-/// Sets whether the account's cash counts in the portfolio's value. Returns
-/// `false` when it is not in the portfolio.
-pub async fn set_tracks_cash(
-    pool: &SqlitePool,
-    portfolio_id: i64,
-    id: i64,
-    tracks_cash: bool,
-) -> Result<bool, sqlx::Error> {
-    let result =
-        sqlx::query("UPDATE accounts SET tracks_cash = ? WHERE id = ? AND portfolio_id = ?")
-            .bind(i64::from(tracks_cash))
-            .bind(id)
-            .bind(portfolio_id)
-            .execute(pool)
-            .await?;
-    Ok(result.rows_affected() == 1)
+/// The changes one account update may carry; `None` keeps the stored value.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AccountChanges<'a> {
+    /// A new name, unique within the portfolio.
+    pub name: Option<&'a str>,
+    /// Whether its cash counts in the portfolio's value.
+    pub tracks_cash: Option<bool>,
 }
 
-/// Renames the account. Returns `false` when it is not in the portfolio.
-pub async fn rename(
+/// Applies `changes` in one statement, so either all of them hold or none.
+/// Returns `false` when the account is not in the portfolio. A name already
+/// used in the portfolio fails with a unique-constraint error; see
+/// [`crate::is_unique_violation`].
+pub async fn update(
     pool: &SqlitePool,
     portfolio_id: i64,
     id: i64,
-    name: &str,
+    changes: AccountChanges<'_>,
 ) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query("UPDATE accounts SET name = ? WHERE id = ? AND portfolio_id = ?")
-        .bind(name)
-        .bind(id)
-        .bind(portfolio_id)
-        .execute(pool)
-        .await?;
+    let result = sqlx::query(
+        "UPDATE accounts SET name = COALESCE(?, name), tracks_cash = COALESCE(?, tracks_cash)
+         WHERE id = ? AND portfolio_id = ?",
+    )
+    .bind(changes.name)
+    .bind(changes.tracks_cash.map(i64::from))
+    .bind(id)
+    .bind(portfolio_id)
+    .execute(pool)
+    .await?;
     Ok(result.rows_affected() == 1)
 }
 

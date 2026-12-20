@@ -30,7 +30,7 @@ async fn fixture() -> Fixture {
         &app,
         &cookie,
         &portfolio,
-        json!({ "name": "Book", "kind": "book_entry" }),
+        json!({ "name": "Book", "kind": "book_entry", "tracks_cash": true }),
     )
     .await;
     let stock = book_steps::instrument(&app, "Nokia", InstrumentKind::Stock, "EUR").await;
@@ -396,7 +396,7 @@ async fn a_missing_rate_hides_the_total_but_not_the_cash() {
         &app,
         &cookie,
         &portfolio,
-        json!({ "name": "Book", "kind": "book_entry" }),
+        json!({ "name": "Book", "kind": "book_entry", "tracks_cash": true }),
     )
     .await;
     let stock = book_steps::instrument(&app, "Nokia", InstrumentKind::Stock, "USD").await;

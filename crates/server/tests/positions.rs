@@ -69,7 +69,7 @@ async fn account(app: &TestApp, cookie: &str, portfolio: &Value, currency: &str)
         app,
         cookie,
         portfolio,
-        json!({ "name": "Book", "kind": "book_entry", "currency": currency }),
+        json!({ "name": "Book", "kind": "book_entry", "currency": currency, "tracks_cash": true }),
     )
     .await
 }

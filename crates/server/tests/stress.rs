@@ -53,7 +53,7 @@ async fn book(market: &Market, deposit_amount: &str) -> (Value, i64) {
         &market.app,
         &market.admin,
         &portfolio,
-        json!({ "name": "Book", "kind": "book_entry" }),
+        json!({ "name": "Book", "kind": "book_entry", "tracks_cash": true }),
     )
     .await;
     book_steps::record(

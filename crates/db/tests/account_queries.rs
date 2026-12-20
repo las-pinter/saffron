@@ -44,6 +44,13 @@ async fn stored_account(pool: &SqlitePool, portfolio_id: i64) -> i64 {
     .expect("insert account")
 }
 
+fn setting(tracks_cash: bool) -> accounts::AccountChanges<'static> {
+    accounts::AccountChanges {
+        name: None,
+        tracks_cash: Some(tracks_cash),
+    }
+}
+
 #[tokio::test]
 async fn an_account_stored_without_the_setting_does_not_track_cash() {
     let pool = db().await;
@@ -87,14 +94,14 @@ async fn the_setting_can_be_turned_on_and_off() {
     let portfolio_id = portfolio(&pool).await;
     let id = stored_account(&pool, portfolio_id).await;
 
-    let on = accounts::set_tracks_cash(&pool, portfolio_id, id, true)
+    let on = accounts::update(&pool, portfolio_id, id, setting(true))
         .await
         .expect("turn on");
     let after_on = accounts::get(&pool, portfolio_id, id)
         .await
         .expect("query")
         .expect("the account");
-    let off = accounts::set_tracks_cash(&pool, portfolio_id, id, false)
+    let off = accounts::update(&pool, portfolio_id, id, setting(false))
         .await
         .expect("turn off");
     let after_off = accounts::get(&pool, portfolio_id, id)
@@ -113,11 +120,63 @@ async fn the_setting_of_another_portfolios_account_is_not_changed() {
     let portfolio_id = portfolio(&pool).await;
     let id = stored_account(&pool, portfolio_id).await;
 
-    let changed = accounts::set_tracks_cash(&pool, portfolio_id + 1, id, true)
+    let changed = accounts::update(&pool, portfolio_id + 1, id, setting(true))
         .await
         .expect("query");
 
     assert!(!changed);
+}
+
+#[tokio::test]
+async fn a_name_and_the_setting_change_together() {
+    let pool = db().await;
+    let portfolio_id = portfolio(&pool).await;
+    let id = stored_account(&pool, portfolio_id).await;
+    let changes = accounts::AccountChanges {
+        name: Some("Nordnet"),
+        tracks_cash: Some(true),
+    };
+
+    accounts::update(&pool, portfolio_id, id, changes)
+        .await
+        .expect("update");
+
+    let account = accounts::get(&pool, portfolio_id, id)
+        .await
+        .expect("query")
+        .expect("the account");
+    assert_eq!(account.name, "Nordnet");
+    assert!(account.tracks_cash);
+}
+
+#[tokio::test]
+async fn a_taken_name_leaves_the_setting_unchanged() {
+    let pool = db().await;
+    let portfolio_id = portfolio(&pool).await;
+    let id = stored_account(&pool, portfolio_id).await;
+    sqlx::query(
+        "INSERT INTO accounts (portfolio_id, name, kind, currency, created_at)
+         VALUES (?, 'Taken', 'book_entry', 'EUR', ?)",
+    )
+    .bind(portfolio_id)
+    .bind(NOW)
+    .execute(&pool)
+    .await
+    .expect("insert the other account");
+    let changes = accounts::AccountChanges {
+        name: Some("Taken"),
+        tracks_cash: Some(true),
+    };
+
+    let result = accounts::update(&pool, portfolio_id, id, changes).await;
+
+    assert!(result.is_err_and(|error| saffron_db::is_unique_violation(&error)));
+    let account = accounts::get(&pool, portfolio_id, id)
+        .await
+        .expect("query")
+        .expect("the account");
+    assert_eq!(account.name, "Broker");
+    assert!(!account.tracks_cash, "the failed update changed nothing");
 }
 
 #[tokio::test]

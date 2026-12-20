@@ -498,7 +498,7 @@ fn apply(
             &format!("a {} does not carry a fee", transaction.kind.as_str()),
         ));
     }
-    let rate = rate_of(account, transaction)?;
+    let rate = rate_of(&account.currency, transaction)?;
     let cash = cash_delta(transaction, rate)?;
     match transaction.kind {
         Kind::Buy => buy(states, transaction, rate)?,
@@ -769,6 +769,19 @@ fn take_units(
     Ok(taken)
 }
 
+/// The cash `transaction` adds to `account`, in the account's currency: the
+/// change a read applies, negative when cash leaves. Split and transfer move
+/// units, not money.
+///
+/// # Errors
+///
+/// The errors a read gives the same transaction: a missing field, a missing or
+/// non-positive rate, or an amount out of range.
+pub fn cash_change(account: &Account, transaction: &Transaction) -> Result<Decimal, BookError> {
+    let rate = rate_of(&account.currency, transaction)?;
+    cash_delta(transaction, rate)
+}
+
 /// The cash change of `transaction` in the account's currency. Split and transfer
 /// move units, not money.
 fn cash_delta(transaction: &Transaction, rate: Decimal) -> Result<Decimal, BookError> {
@@ -839,8 +852,8 @@ fn out_of_range(transaction: &Transaction) -> BookError {
 }
 
 /// The account currency per transaction currency.
-fn rate_of(account: &AccountState, transaction: &Transaction) -> Result<Decimal, BookError> {
-    if account.currency == transaction.currency {
+fn rate_of(currency: &str, transaction: &Transaction) -> Result<Decimal, BookError> {
+    if currency == transaction.currency {
         return Ok(Decimal::ONE);
     }
     let rate = transaction.fx_rate.ok_or_else(|| {
