@@ -7,7 +7,7 @@ import { percentagePointGap, type Performance, type Positions } from '@/lib/perf
 import { LineChart } from './LineChart'
 
 /** The portfolio's value, its returns, and the indexed chart against the benchmark. */
-export function NetWorth({
+export function PortfolioValue({
   performance,
   positions,
 }: {
@@ -24,18 +24,20 @@ export function NetWorth({
   const holdings = cashKnown ? Number(positions.total) - cash : null
 
   return (
-    <Card title={t('overview.netWorth')}>
+    <Card title={t('overview.portfolioValue')}>
       <div className="flex flex-wrap items-start justify-between gap-6">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-heading text-4xl font-semibold tracking-tight sm:text-5xl">
               {formatMoney(positions.total, positions.base_currency)}
             </p>
-            <FigureInfo label={t('overview.netWorth')}>{t('overview.info.netWorth')}</FigureInfo>
+            <FigureInfo label={t('overview.portfolioValue')}>
+              {t('overview.info.portfolioValue')}
+            </FigureInfo>
           </div>
           {cashKnown && holdings !== null ? (
             <p className="mt-1 text-sm text-sf-text-muted">
-              {t('overview.netWorthBreakdown', {
+              {t('overview.valueBreakdown', {
                 holdings: formatMoney(String(holdings), positions.base_currency),
                 cash: formatMoney(positions.cash_value, positions.base_currency),
               })}

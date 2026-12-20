@@ -30,6 +30,7 @@ export const ACCOUNT: Account = {
   institution: 'OP',
   created_at: '2026-11-20T09:00:00Z',
   closed_at: null,
+  tracks_cash: true,
 }
 
 export const NOKIA: Instrument = {

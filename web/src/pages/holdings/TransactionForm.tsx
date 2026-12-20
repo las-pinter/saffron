@@ -238,6 +238,11 @@ export function TransactionForm({
             name="amount"
             inputMode="decimal"
             required
+            hint={
+              (kind === 'deposit' || kind === 'withdrawal') && account?.tracks_cash === false
+                ? t('holdings.transactions.cashNotCountedHint')
+                : undefined
+            }
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
           />

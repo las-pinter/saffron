@@ -20,7 +20,7 @@ import { RiskSection } from './RiskSection'
 import { ScanSection } from './ScanSection'
 import { StressSection } from './StressSection'
 import { Holdings } from './Holdings'
-import { NetWorth } from './NetWorth'
+import { PortfolioValue } from './PortfolioValue'
 import { RangePicker } from '@/components/RangePicker'
 import { useOverview } from './useOverview'
 
@@ -208,7 +208,7 @@ function OverviewView({ portfolio }: ViewProps) {
       ) : null}
       {overview.error === null && overview.performance !== null && overview.positions !== null ? (
         <>
-          <NetWorth performance={overview.performance} positions={overview.positions} />
+          <PortfolioValue performance={overview.performance} positions={overview.positions} />
           <AttentionList portfolioId={portfolio.id} />
           <Holdings positions={overview.positions} accounts={overview.accounts} />
           <FormulasSection portfolio={portfolio} scope="portfolio" />

@@ -158,7 +158,110 @@ describe('HoldingsPage', () => {
     expect(amount(calls, '/portfolios/7/accounts', 'POST')[0]?.body).toEqual({
       name: 'Nordnet',
       kind: 'book_entry',
+      tracks_cash: false,
     })
+  })
+
+  it('adds an account whose cash counts when asked', async () => {
+    const calls = fakeApi({ ...book(), 'POST /portfolios/7/accounts': { status: 204 } })
+    renderApp('/holdings')
+
+    const accounts = within(await screen.findByRole('region', { name: 'Accounts' }))
+    await userEvent.click(await accounts.findByRole('button', { name: 'Add account' }))
+    await userEvent.type(await accounts.findByLabelText('Name'), 'Nordnet')
+    await userEvent.click(
+      accounts.getByRole('checkbox', { name: "Count this account's cash in the portfolio value" }),
+    )
+    await userEvent.click(accounts.getByRole('button', { name: 'Create account' }))
+
+    expect(await screen.findByText('Account created.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/accounts', 'POST')[0]?.body).toMatchObject({
+      tracks_cash: true,
+    })
+  })
+
+  it('offers no cash setting for a savings account', async () => {
+    const calls = fakeApi({ ...book(), 'POST /portfolios/7/accounts': { status: 204 } })
+    renderApp('/holdings')
+
+    const accounts = within(await screen.findByRole('region', { name: 'Accounts' }))
+    await userEvent.click(await accounts.findByRole('button', { name: 'Add account' }))
+    await userEvent.type(await accounts.findByLabelText('Name'), 'Rainy day')
+    await userEvent.selectOptions(accounts.getByLabelText('Kind'), 'savings')
+
+    expect(
+      accounts.queryByRole('checkbox', {
+        name: "Count this account's cash in the portfolio value",
+      }),
+    ).toBeNull()
+    await userEvent.click(accounts.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByText('Account created.')).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/accounts', 'POST')[0]?.body).toEqual({
+      name: 'Rainy day',
+      kind: 'savings',
+    })
+  })
+
+  it('stops counting an account cash from its row', async () => {
+    const calls = fakeApi({ ...book(), 'PATCH /portfolios/7/accounts/11': { status: 204 } })
+    renderApp('/holdings')
+
+    const accounts = within(await screen.findByRole('region', { name: 'Accounts' }))
+    const toggle = await accounts.findByRole('checkbox', {
+      name: "Count this account's cash in the portfolio value: OP book-entry",
+    })
+    expect(toggle).toBeChecked()
+    await userEvent.click(toggle)
+
+    expect(
+      await screen.findByText("The account's cash no longer counts in the portfolio value."),
+    ).toBeInTheDocument()
+    expect(amount(calls, '/portfolios/7/accounts/11', 'PATCH')[0]?.body).toEqual({
+      tracks_cash: false,
+    })
+  })
+
+  it('names the cash setting to a viewer without a switch', async () => {
+    fakeApi(book({ ...PORTFOLIO, role: 'viewer' }))
+    renderApp('/holdings')
+
+    const accounts = within(await screen.findByRole('region', { name: 'Accounts' }))
+    expect(await accounts.findByText(/cash counted/)).toBeInTheDocument()
+    expect(accounts.queryByRole('checkbox', { name: /Count this account/ })).toBeNull()
+  })
+
+  it('shows the realized result instead of the cash of an uncounted account', async () => {
+    fakeApi({
+      ...book(),
+      'GET /portfolios/7/accounts': { body: [{ ...ACCOUNT, tracks_cash: false }] },
+      'GET /portfolios/7/holdings': { body: [{ ...STATE, cash: '-500', realized: '12' }] },
+    })
+    renderApp('/holdings')
+
+    const positions = within(await screen.findByRole('region', { name: 'Positions' }))
+    expect(
+      await positions.findByText(`Realized ${formatMoney('12', 'EUR')} · cash not counted`),
+    ).toBeInTheDocument()
+    expect(positions.queryByText(new RegExp(`Cash ${formatMoney('-500', 'EUR')}`))).toBeNull()
+  })
+
+  it('says a deposit into an uncounted account changes no value', async () => {
+    fakeApi({
+      ...book(),
+      'GET /portfolios/7/accounts': { body: [{ ...ACCOUNT, tracks_cash: false }] },
+    })
+    renderApp('/holdings')
+
+    const transactions = within(await screen.findByRole('region', { name: 'Transactions' }))
+    await userEvent.click(await transactions.findByRole('button', { name: 'Add transaction' }))
+    const form = within(await screen.findByRole('form', { name: 'Add transaction' }))
+    await userEvent.selectOptions(form.getByLabelText('Kind'), 'deposit')
+
+    expect(
+      form.getByText(
+        "This account's cash does not count in the portfolio value, so this row changes neither the value nor the returns. The equity savings tax still reads it.",
+      ),
+    ).toBeInTheDocument()
   })
 
   it('renames an account', async () => {
