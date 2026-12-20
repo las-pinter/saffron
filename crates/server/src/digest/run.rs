@@ -142,9 +142,9 @@ async fn brief(state: &AppState, portfolio: &Portfolio) -> ApiResult<ChatRequest
     let view = crate::positions::view(state, portfolio).await?;
     let lines = crate::positions::sorted_lines(state, portfolio, &view).await?;
     let block = saffron_ai::prompt::portfolio_summary(&lines, false, &view.base_currency);
-    let mut summary = format!("Total value: {} {}\n", view.total, view.base_currency);
-    // The holdings alone do not add up to the net value when the portfolio
-    // holds cash; naming cash stops a brief from reading that as a data error.
+    let mut summary = format!("Portfolio value: {} {}\n", view.total, view.base_currency);
+    // The holdings alone do not add up to the value when the portfolio counts
+    // cash; naming cash stops a brief from reading that as a data error.
     if let Some(line) = cash_line(&view) {
         summary.push_str(&line);
     }

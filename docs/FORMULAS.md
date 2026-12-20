@@ -53,7 +53,9 @@ formula unavailable.
 All monetary values are in the portfolio's base currency.
 
 - `portfolio.total_value`, `portfolio.cash_value`,
-  `portfolio.invested_value`
+  `portfolio.invested_value`. The total is the portfolio value; the cash is
+  the counted cash only, from savings and cash accounts and from any account
+  set to count its cash.
 - `portfolio.day_change_value`, `portfolio.day_change_percent`
 - `portfolio.holdings_count`
 - `portfolio.twr_percent`, `portfolio.xirr_percent`,
