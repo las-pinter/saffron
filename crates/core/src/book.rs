@@ -34,6 +34,18 @@ pub struct Account {
     pub kind: AccountKind,
     /// The ISO 4217 currency every amount of the account is kept in.
     pub currency: String,
+    /// Whether the owner asked for its cash to count in the value; see
+    /// [`Account::counts_cash`].
+    pub tracks_cash: bool,
+}
+
+impl Account {
+    /// Whether the account's cash counts in the portfolio's value. An account
+    /// that holds no securities is nothing but cash, so it always counts.
+    #[must_use]
+    pub const fn counts_cash(&self) -> bool {
+        self.tracks_cash || !self.kind.holds_securities()
+    }
 }
 
 /// The kinds of account a portfolio holds.

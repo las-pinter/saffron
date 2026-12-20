@@ -117,6 +117,7 @@ pub async fn create(
         kind,
         currency: &currency,
         institution,
+        tracks_cash: false,
     };
     let id = accounts::create(&state.pool, new, state.clock.now())
         .await

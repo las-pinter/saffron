@@ -20,6 +20,7 @@ fn accounts() -> Vec<Account> {
             id,
             kind: AccountKind::BookEntry,
             currency: EUR.to_owned(),
+            tracks_cash: true,
         })
         .collect()
 }

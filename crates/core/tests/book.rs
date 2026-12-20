@@ -187,6 +187,7 @@ fn accounts() -> Vec<Account> {
         id,
         kind,
         currency: EUR.to_owned(),
+        tracks_cash: true,
     })
     .collect()
 }
@@ -395,16 +396,19 @@ fn three_same_day_transfers_pair_in_row_order() {
             id: 1,
             kind: AccountKind::Fund,
             currency: EUR.to_owned(),
+            tracks_cash: true,
         },
         Account {
             id: 2,
             kind: AccountKind::BookEntry,
             currency: EUR.to_owned(),
+            tracks_cash: true,
         },
         Account {
             id: 3,
             kind: AccountKind::BookEntry,
             currency: EUR.to_owned(),
+            tracks_cash: true,
         },
     ];
     let transactions = vec![
@@ -471,6 +475,7 @@ fn a_stored_transfer_row_in_an_equity_savings_account_still_reads() {
         id: 7,
         kind: AccountKind::EquitySavings,
         currency: EUR.to_owned(),
+        tracks_cash: true,
     }];
     let transactions = [Transaction {
         quantity: Some(dec("10")),
@@ -481,4 +486,35 @@ fn a_stored_transfer_row_in_an_equity_savings_account_still_reads() {
     let book = read(&accounts, &transactions).expect("an old row must not break the book");
 
     assert_eq!(cents(account(&book, 7).cash), dec("0"));
+}
+
+#[test]
+fn only_a_securities_account_can_leave_its_cash_uncounted() {
+    let untracked = |kind| Account {
+        id: 1,
+        kind,
+        currency: EUR.to_owned(),
+        tracks_cash: false,
+    };
+
+    let counted: Vec<bool> = [
+        AccountKind::BookEntry,
+        AccountKind::EquitySavings,
+        AccountKind::Fund,
+        AccountKind::Other,
+        AccountKind::Savings,
+        AccountKind::Cash,
+    ]
+    .into_iter()
+    .map(|kind| untracked(kind).counts_cash())
+    .collect();
+
+    assert_eq!(counted, [false, false, false, false, true, true]);
+    assert!(
+        Account {
+            tracks_cash: true,
+            ..untracked(AccountKind::BookEntry)
+        }
+        .counts_cash()
+    );
 }

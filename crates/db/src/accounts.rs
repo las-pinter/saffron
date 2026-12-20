@@ -25,6 +25,9 @@ pub struct Account {
     pub created_at: String,
     /// When it was closed, as RFC 3339 text; `None` while open.
     pub closed_at: Option<String>,
+    /// Whether its cash counts in the portfolio's value. An account that holds
+    /// no securities counts its cash whatever this says.
+    pub tracks_cash: bool,
 }
 
 /// The fields of a new account.
@@ -40,6 +43,8 @@ pub struct NewAccount<'a> {
     pub currency: &'a str,
     /// The bank or broker holding it, when known.
     pub institution: Option<&'a str>,
+    /// Whether its cash counts in the portfolio's value.
+    pub tracks_cash: bool,
 }
 
 type AccountRow = (
@@ -51,10 +56,12 @@ type AccountRow = (
     Option<String>,
     String,
     Option<String>,
+    i64,
 );
 
 fn from_row(row: AccountRow) -> Result<Account, sqlx::Error> {
-    let (id, portfolio_id, name, kind, currency, institution, created_at, closed_at) = row;
+    let (id, portfolio_id, name, kind, currency, institution, created_at, closed_at, tracks_cash) =
+        row;
     let kind = AccountKind::parse(&kind)
         .ok_or_else(|| sqlx::Error::Decode(format!("unknown account kind `{kind}`").into()))?;
     Ok(Account {
@@ -66,13 +73,15 @@ fn from_row(row: AccountRow) -> Result<Account, sqlx::Error> {
         institution,
         created_at,
         closed_at,
+        tracks_cash: tracks_cash != 0,
     })
 }
 
 /// The accounts of `portfolio_id`, open and closed, by name.
 pub async fn list(pool: &SqlitePool, portfolio_id: i64) -> Result<Vec<Account>, sqlx::Error> {
     let rows: Vec<AccountRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, name, kind, currency, institution, created_at, closed_at
+        "SELECT id, portfolio_id, name, kind, currency, institution, created_at, closed_at,
+                tracks_cash
          FROM accounts WHERE portfolio_id = ? ORDER BY name, id",
     )
     .bind(portfolio_id)
@@ -88,7 +97,8 @@ pub async fn get(
     id: i64,
 ) -> Result<Option<Account>, sqlx::Error> {
     let row: Option<AccountRow> = sqlx::query_as(
-        "SELECT id, portfolio_id, name, kind, currency, institution, created_at, closed_at
+        "SELECT id, portfolio_id, name, kind, currency, institution, created_at, closed_at,
+                tracks_cash
          FROM accounts WHERE id = ? AND portfolio_id = ?",
     )
     .bind(id)
@@ -106,8 +116,9 @@ pub async fn create(
     now: Timestamp,
 ) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar(
-        "INSERT INTO accounts (portfolio_id, name, kind, currency, institution, created_at)
-         VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO accounts (portfolio_id, name, kind, currency, institution, created_at,
+                               tracks_cash)
+         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(account.portfolio_id)
     .bind(account.name)
@@ -115,8 +126,27 @@ pub async fn create(
     .bind(account.currency)
     .bind(account.institution)
     .bind(time::to_text(now))
+    .bind(i64::from(account.tracks_cash))
     .fetch_one(pool)
     .await
+}
+
+/// Sets whether the account's cash counts in the portfolio's value. Returns
+/// `false` when it is not in the portfolio.
+pub async fn set_tracks_cash(
+    pool: &SqlitePool,
+    portfolio_id: i64,
+    id: i64,
+    tracks_cash: bool,
+) -> Result<bool, sqlx::Error> {
+    let result =
+        sqlx::query("UPDATE accounts SET tracks_cash = ? WHERE id = ? AND portfolio_id = ?")
+            .bind(i64::from(tracks_cash))
+            .bind(id)
+            .bind(portfolio_id)
+            .execute(pool)
+            .await?;
+    Ok(result.rows_affected() == 1)
 }
 
 /// Renames the account. Returns `false` when it is not in the portfolio.

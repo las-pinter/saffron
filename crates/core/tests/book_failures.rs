@@ -77,6 +77,7 @@ fn accounts() -> Vec<Account> {
         id,
         kind,
         currency: currency.to_owned(),
+        tracks_cash: true,
     })
     .collect()
 }
