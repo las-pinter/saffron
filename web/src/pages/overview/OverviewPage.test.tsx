@@ -439,6 +439,24 @@ describe('OverviewPage', () => {
     expect(asked?.query).toBe(rangeQuery('3M'))
   })
 
+  it('keeps one of each section after the range changes', async () => {
+    fakeApi(report())
+    renderApp('/')
+    const sections = ['Exposure', 'Risk', 'Weekly review', 'Stress tests']
+    for (const name of sections) {
+      expect(await screen.findByRole('region', { name })).toBeInTheDocument()
+    }
+
+    for (const range of ['3M', '1Y', 'YTD']) {
+      await userEvent.click(screen.getByRole('button', { name: range }))
+      await screen.findByRole('region', { name: 'Portfolio value' })
+    }
+
+    for (const name of sections) {
+      expect(await screen.findAllByRole('region', { name })).toHaveLength(1)
+    }
+  })
+
   it('explains each portfolio value figure on demand', async () => {
     fakeApi(report())
     renderApp('/')
