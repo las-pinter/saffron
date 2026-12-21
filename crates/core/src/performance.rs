@@ -3,12 +3,14 @@
 //!
 //! Values are worked out in the portfolio's base currency. A holding is valued at
 //! its newest price on or before the day, carried forward; cash is valued at face
-//! in its account's currency. Rates are ECB units per euro, so a value in another
+//! in its account's currency, and only for an account whose cash counts (see
+//! [`Account::counts_cash`]). Rates are ECB units per euro, so a value in another
 //! currency goes through the euro.
 //!
 //! Conventions, settled with the owner:
-//! - An external flow (a deposit or a withdrawal) lands at the end of its day, so
-//!   the day's time-weighted return is `(V_end - flow) / V_start - 1`.
+//! - An external flow lands at the end of its day, so the day's time-weighted
+//!   return is `(V_end - flow) / V_start - 1`. Which transactions are external
+//!   depends on whether the account's cash counts; see [`flows`].
 //! - An unpaired transfer crosses the book's edge and counts as an external flow
 //!   too: a transfer in at its stated value, a transfer out at the value the
 //!   valuation removed.
@@ -23,7 +25,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 
-use crate::book::{self, Account, Book, BookError, Kind, Transaction, TransferPairs};
+use crate::book::{self, Account, Book, BookError, Transaction, TransferPairs};
+
+mod flows;
+
+use flows::{account_of, flow_of};
 
 /// The asset classes an instrument can carry.
 pub const ASSET_CLASSES: [&str; 7] = [
@@ -115,7 +121,8 @@ pub struct Point {
     /// The portfolio's value at its close.
     pub value: Decimal,
     /// The net external flow on that day, positive for money arriving: a
-    /// deposit or an unpaired transfer in.
+    /// deposit, an unpaired transfer in, or a buy in an account whose cash does
+    /// not count.
     pub flow: Decimal,
 }
 
@@ -196,8 +203,8 @@ pub struct Report {
     pub xirr_percent: Option<Decimal>,
     /// The benchmark's return over the range, in percent.
     pub benchmark_percent: Option<Decimal>,
-    /// Account cash at the close of the range, in the base currency; `None`
-    /// when a cash balance has no rate.
+    /// Counted account cash at the close of the range, in the base currency;
+    /// `None` when a counted cash balance has no rate.
     pub cash_value: Option<Decimal>,
     /// The benchmark index, 100 at the range's start.
     pub benchmark: Vec<BenchmarkPoint>,
@@ -289,8 +296,8 @@ struct Gaps {
 /// The value of `book` at the close of `day`, in the base currency.
 fn value_of(book: &Book, input: &Input<'_>, day: Date, gaps: &mut Gaps) -> Decimal {
     let mut total = Decimal::ZERO;
-    for state in book.accounts.values() {
-        if !state.cash.is_zero() {
+    for (account_id, state) in &book.accounts {
+        if !state.cash.is_zero() && counts_cash(input, *account_id) {
             match to_base(
                 input.market,
                 state.cash,
@@ -338,9 +345,10 @@ fn holdings_of(
         .and_then(|yesterday| book::read_until(input.accounts, input.transactions, yesterday).ok());
     let mut rows = Vec::new();
     for (account_id, state) in &book.accounts {
-        // Cash is part of the report's value, so a missing rate names the currency
-        // here too, even though cash has no row of its own.
+        // Counted cash is part of the report's value, so a missing rate names the
+        // currency here too, even though cash has no row of its own.
         if !state.cash.is_zero()
+            && counts_cash(input, *account_id)
             && to_base(
                 input.market,
                 state.cash,
@@ -444,142 +452,6 @@ fn holdings_of(
     rows
 }
 
-/// The net external flow of `day`, positive for money arriving.
-///
-/// A deposit or withdrawal moves cash; a transfer row with no partner moves
-/// units across the book's edge and is valued by [`transfer_value`].
-fn flow_of(input: &Input<'_>, day: Date, pairs: &TransferPairs, gaps: &mut Gaps) -> Decimal {
-    let mut flow = Decimal::ZERO;
-    for transaction in input.transactions {
-        if transaction.date != day {
-            continue;
-        }
-        let value = match transaction.kind {
-            Kind::Deposit | Kind::Withdrawal => cash_flow(input, transaction, gaps),
-            Kind::TransferIn | Kind::TransferOut if !pairs.is_paired(transaction.id) => {
-                transfer_value(input, transaction, day, gaps)
-            }
-            _ => continue,
-        };
-        if let Some(value) = value {
-            flow += value;
-        }
-    }
-    flow
-}
-
-/// The cash a deposit or withdrawal moves into or out of the portfolio, in the
-/// base currency: positive when it arrives.
-fn cash_flow(input: &Input<'_>, transaction: &Transaction, gaps: &mut Gaps) -> Option<Decimal> {
-    let account = account_of(input, transaction.account_id)?;
-    let amount = cash_moved(transaction, account, gaps)?;
-    let amount = if transaction.kind == Kind::Deposit {
-        amount
-    } else {
-        -amount
-    };
-    let Some(value) = to_base(
-        input.market,
-        amount,
-        &account.currency,
-        input.base_currency,
-        transaction.date,
-    ) else {
-        gaps.currencies.insert(account.currency.clone());
-        return None;
-    };
-    Some(value)
-}
-
-/// The external value of an unpaired transfer, in the base currency, positive
-/// when units arrive.
-///
-/// A transfer in is valued at the price its row states, through its `fx_rate`
-/// into the account's currency. A transfer out is valued at the day's close,
-/// the value the valuation stopped holding; the engine ignores a stated price
-/// for it too, so a move is never read as a return.
-fn transfer_value(
-    input: &Input<'_>,
-    transaction: &Transaction,
-    day: Date,
-    gaps: &mut Gaps,
-) -> Option<Decimal> {
-    let quantity = transaction.quantity?;
-    if transaction.kind == Kind::TransferOut {
-        let instrument = transaction.instrument_id?;
-        let Some(close) = close_on(input.market, instrument, day) else {
-            gaps.instruments.insert(instrument);
-            return None;
-        };
-        let Some(currency) = input.market.currencies.get(&instrument) else {
-            gaps.instruments.insert(instrument);
-            return None;
-        };
-        let Some(value) = to_base(
-            input.market,
-            quantity.checked_mul(close)?,
-            currency,
-            input.base_currency,
-            day,
-        ) else {
-            gaps.currencies.insert(currency.clone());
-            return None;
-        };
-        return Some(-value);
-    }
-    let price = transaction.price?;
-    let account = account_of(input, transaction.account_id)?;
-    let amount = quantity.checked_mul(price)?;
-    let amount = if transaction.currency == account.currency {
-        amount
-    } else {
-        let rate = transaction.fx_rate.filter(|rate| *rate > Decimal::ZERO);
-        let Some(rate) = rate else {
-            gaps.currencies.insert(transaction.currency.clone());
-            return None;
-        };
-        amount.checked_mul(rate)?
-    };
-    let Some(value) = to_base(
-        input.market,
-        amount,
-        &account.currency,
-        input.base_currency,
-        day,
-    ) else {
-        gaps.currencies.insert(account.currency.clone());
-        return None;
-    };
-    Some(value)
-}
-
-/// The account a transaction belongs to.
-fn account_of<'i>(input: &'i Input<'_>, id: i64) -> Option<&'i Account> {
-    input.accounts.iter().find(|account| account.id == id)
-}
-
-/// The cash a deposit or withdrawal moves in its account's currency, as the book
-/// records it: fees included, and a foreign amount converted at its `fx_rate`. A
-/// fee is therefore part of the period's return, not external money.
-fn cash_moved(transaction: &Transaction, account: &Account, gaps: &mut Gaps) -> Option<Decimal> {
-    let amount = transaction.amount?;
-    let net = match transaction.kind {
-        Kind::Deposit => amount.checked_sub(transaction.fee)?,
-        Kind::Withdrawal => amount.checked_add(transaction.fee)?,
-        _ => return None,
-    };
-    if transaction.currency == account.currency {
-        return Some(net);
-    }
-    match transaction.fx_rate {
-        Some(rate) if rate > Decimal::ZERO => net.checked_mul(rate),
-        _ => {
-            gaps.currencies.insert(transaction.currency.clone());
-            None
-        }
-    }
-}
-
 /// Units of `currency` per euro; the euro is the table's own unit.
 fn per_eur(day: &BTreeMap<String, Decimal>, currency: &str) -> Option<Decimal> {
     if currency == "EUR" {
@@ -653,20 +525,11 @@ fn xirr(
             continue;
         }
         // XIRR takes the investor's side: money paid in is negative, money taken
-        // out positive. An arriving transfer is an investment and a leaving one a
-        // return of money, so each takes the deposit or withdrawal sign.
-        let value = match transaction.kind {
-            Kind::Deposit | Kind::Withdrawal => {
-                cash_flow(input, transaction, gaps).map(|value| -value)
-            }
-            Kind::TransferIn | Kind::TransferOut if !pairs.is_paired(transaction.id) => {
-                transfer_value(input, transaction, transaction.date, gaps).map(|value| -value)
-            }
-            _ => continue,
-        };
-        let Some(value) = value else {
+        // out positive, the opposite of the arriving-positive external flow.
+        let Some(value) = flows::external_flow(input, transaction, pairs, gaps) else {
             continue;
         };
+        let value = -value;
         let days = input
             .from
             .until(transaction.date)
@@ -806,12 +669,17 @@ fn benchmark_of(input: &Input<'_>) -> (Vec<BenchmarkPoint>, Option<Decimal>) {
     (points, percent)
 }
 
-/// Account cash at the close of the range, in the base currency; `None` when
-/// a cash balance has no rate.
+/// Whether the cash of account `id` counts in the value.
+fn counts_cash(input: &Input<'_>, id: i64) -> bool {
+    account_of(input, id).is_none_or(Account::counts_cash)
+}
+
+/// Counted account cash at the close of the range, in the base currency;
+/// `None` when a counted cash balance has no rate.
 fn cash_value_of(book: &Book, input: &Input<'_>) -> Option<Decimal> {
     let mut total = Decimal::ZERO;
-    for state in book.accounts.values() {
-        if state.cash.is_zero() {
+    for (account_id, state) in &book.accounts {
+        if state.cash.is_zero() || !counts_cash(input, *account_id) {
             continue;
         }
         total += to_base(
@@ -829,8 +697,8 @@ fn cash_value_of(book: &Book, input: &Input<'_>) -> Option<Decimal> {
 fn allocation_of(book: &Book, input: &Input<'_>, gaps: &mut Gaps) -> Allocation {
     let mut classes: BTreeMap<String, Decimal> = BTreeMap::new();
     let mut regions: BTreeMap<String, Decimal> = BTreeMap::new();
-    for state in book.accounts.values() {
-        if !state.cash.is_zero() {
+    for (account_id, state) in &book.accounts {
+        if !state.cash.is_zero() && counts_cash(input, *account_id) {
             match to_base(
                 input.market,
                 state.cash,

@@ -61,6 +61,7 @@ const ACCOUNT = {
   institution: 'OP',
   created_at: '2026-11-20T09:00:00Z',
   closed_at: null,
+  tracks_cash: true,
 }
 
 const NOKIA = {
@@ -307,7 +308,7 @@ test('every overview figure equals the API value', async ({ page }) => {
   await expect(
     page.getByText(`Household · valued at the ${formatDate(POSITIONS.as_of)} close`),
   ).toBeVisible()
-  const worth = page.getByRole('region', { name: 'Net worth' })
+  const worth = page.getByRole('region', { name: 'Portfolio value' })
   await expect(worth.getByText(formatMoney(POSITIONS.total, 'EUR'))).toBeVisible()
   await expect(
     worth.getByText(`Holdings ${formatMoney('600', 'EUR')} · Cash ${formatMoney('500', 'EUR')}`),
@@ -400,7 +401,7 @@ test('a figure explains itself in a popover', async ({ page }) => {
   await stubApi(page, overviewStubs())
   await page.goto('/')
 
-  const worth = page.getByRole('region', { name: 'Net worth' })
+  const worth = page.getByRole('region', { name: 'Portfolio value' })
   await worth.getByRole('button', { name: 'About TWR, range' }).click()
   const note = page.getByRole('note')
   await expect(note).toBeVisible()
@@ -413,5 +414,24 @@ test('a figure explains itself in a popover', async ({ page }) => {
   // The holdings header's explanation is fixed-positioned, so the table's scroll box cannot clip it.
   const holdings = page.getByRole('region', { name: 'Holdings' })
   await holdings.getByRole('button', { name: 'About Weight' }).click()
-  await expect(page.getByRole('note')).toContainText("share of the portfolio's net worth")
+  await expect(page.getByRole('note')).toContainText('share of the portfolio value')
+})
+
+test('a book without counted cash shows its holdings as the value, with no overdraft', async ({
+  page,
+}) => {
+  // What the server answers for an account whose cash does not count: a buy
+  // with no deposit leaves the value at the holdings and the counted cash at zero.
+  const stubs = overviewStubs()
+  stubs['/portfolios/9/accounts'] = { body: [{ ...ACCOUNT, tracks_cash: false }] }
+  stubs['/portfolios/9/positions'] = {
+    body: { ...POSITIONS, total: '600', cash_value: '0' },
+  }
+  await stubApi(page, stubs)
+  await page.goto('/')
+
+  const value = page.getByRole('region', { name: 'Portfolio value' })
+  await expect(value.getByText(formatMoney('600', 'EUR'), { exact: true })).toBeVisible()
+  await expect(value.getByText(/Counted cash is overdrawn/)).toHaveCount(0)
+  await expect(value.getByText(/Holdings .* · Cash/)).toHaveCount(0)
 })

@@ -25,6 +25,8 @@ export interface Account {
   institution: string | null
   created_at: string
   closed_at: string | null
+  /** Whether its cash counts in the portfolio value; always true for savings and cash. */
+  tracks_cash: boolean
 }
 
 export interface Transaction {
@@ -138,6 +140,16 @@ export const ACCOUNT_KINDS = [
   'cash',
   'other',
 ] as const
+
+/** Whether an account of this kind holds securities; savings and cash hold only cash. */
+export function kindHoldsSecurities(kind: string): boolean {
+  return kind !== 'savings' && kind !== 'cash'
+}
+
+/** Whether the account's cash counts in the portfolio value; an unknown account counts. */
+export function countsCash(accounts: Account[] | null, id: number): boolean {
+  return accounts?.find((account) => account.id === id)?.tracks_cash ?? true
+}
 
 /** Whether the engine pairs this kind with an instrument. */
 export function kindNeedsInstrument(kind: TransactionKind): boolean {

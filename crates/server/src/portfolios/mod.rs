@@ -51,7 +51,7 @@ pub fn one_portfolio(state: AppState) -> Router<AppState> {
         )
         .route(
             "/accounts/{account_id}",
-            axum::routing::patch(book::accounts::rename),
+            axum::routing::patch(book::accounts::update),
         )
         .route("/accounts/{account_id}/close", post(book::accounts::close))
         .route(

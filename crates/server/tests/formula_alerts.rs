@@ -31,7 +31,7 @@ async fn fixture() -> Fixture {
         &app,
         &admin,
         &portfolio,
-        json!({ "name": "Book", "kind": "book_entry" }),
+        json!({ "name": "Book", "kind": "book_entry", "tracks_cash": true }),
     )
     .await;
     let ten = book_steps::instrument(&app, "Nokia", InstrumentKind::Stock, "EUR").await;
@@ -234,7 +234,7 @@ async fn a_second_accounts_match_is_not_lost() {
         &f.app,
         &f.admin,
         &f.portfolio,
-        json!({ "name": "Second", "kind": "book_entry" }),
+        json!({ "name": "Second", "kind": "book_entry", "tracks_cash": true }),
     )
     .await;
     book_steps::record(

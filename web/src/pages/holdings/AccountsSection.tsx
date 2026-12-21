@@ -5,7 +5,7 @@ import { ErrorText, NoticeText } from '@/components/Feedback'
 import { CheckField, Field, SelectField } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
-import { ACCOUNT_KINDS, type Account } from '@/lib/book'
+import { ACCOUNT_KINDS, kindHoldsSecurities, type Account } from '@/lib/book'
 import { useErrorMessage } from '@/lib/errors'
 
 interface AccountsSectionProps {
@@ -16,7 +16,7 @@ interface AccountsSectionProps {
   reload: () => Promise<void>
 }
 
-/** The portfolio's accounts: create, rename, close, and reopen them. */
+/** The portfolio's accounts: create, rename, close, reopen, and choose whether their cash counts. */
 export function AccountsSection({
   portfolioId,
   baseCurrency,
@@ -32,6 +32,7 @@ export function AccountsSection({
   const [kind, setKind] = useState<string>('book_entry')
   const [currency, setCurrency] = useState('')
   const [institution, setInstitution] = useState('')
+  const [tracksCash, setTracksCash] = useState(false)
   const [renaming, setRenaming] = useState<number | null>(null)
   const [renameTo, setRenameTo] = useState('')
   const [busy, setBusy] = useState(false)
@@ -61,12 +62,24 @@ export function AccountsSection({
         kind,
         ...(currency.trim() ? { currency: currency.trim().toUpperCase() } : {}),
         ...(institution.trim() ? { institution: institution.trim() } : {}),
+        ...(kindHoldsSecurities(kind) ? { tracks_cash: tracksCash } : {}),
       })
       setName('')
       setCurrency('')
       setInstitution('')
+      setTracksCash(false)
       setAdding(false)
     }, t('holdings.accounts.created'))
+  }
+
+  async function setCashCounted(account: Account, counted: boolean) {
+    await act(
+      () =>
+        api.patch(`/portfolios/${portfolioId}/accounts/${account.id}`, {
+          tracks_cash: counted,
+        }),
+      t(counted ? 'holdings.accounts.cashCountedOn' : 'holdings.accounts.cashCountedOff'),
+    )
   }
 
   async function rename(event: FormEvent, account: Account) {
@@ -100,7 +113,20 @@ export function AccountsSection({
             <p className="text-xs text-sf-text-muted">
               {t(`accountKind.${account.kind}`)} · {account.currency}
               {account.institution ? ` · ${account.institution}` : ''}
+              {readOnly && kindHoldsSecurities(account.kind)
+                ? ` · ${t(account.tracks_cash ? 'holdings.accounts.cashCounted' : 'holdings.accounts.cashNotCounted')}`
+                : ''}
             </p>
+            {!readOnly && kindHoldsSecurities(account.kind) ? (
+              <CheckField
+                label={t('holdings.accounts.countCash')}
+                aria-label={t('holdings.accounts.countCashNamed', { name: account.name })}
+                name={`tracks_cash_${account.id}`}
+                checked={account.tracks_cash}
+                disabled={busy}
+                onChange={(event) => setCashCounted(account, event.target.checked)}
+              />
+            ) : null}
           </div>
           {readOnly ? null : (
             <div className="flex flex-wrap gap-1">
@@ -242,6 +268,19 @@ export function AccountsSection({
               onChange={(event) => setInstitution(event.target.value)}
             />
           </div>
+          {kindHoldsSecurities(kind) ? (
+            <div>
+              <CheckField
+                label={t('holdings.accounts.countCash')}
+                name="tracks_cash"
+                checked={tracksCash}
+                onChange={(event) => setTracksCash(event.target.checked)}
+              />
+              <p className="mt-1 text-xs text-sf-text-muted">
+                {t('holdings.accounts.countCashHint')}
+              </p>
+            </div>
+          ) : null}
           <div className="flex gap-2">
             <Button type="submit" className="h-10" disabled={busy}>
               {busy ? t('common.saving') : t('holdings.accounts.create')}

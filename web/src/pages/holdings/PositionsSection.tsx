@@ -4,6 +4,7 @@ import { Card } from '@/components/Card'
 import { Button } from '@/components/ui/button'
 import {
   accountName,
+  countsCash,
   formatMoney,
   formatQuantity,
   holdingValue,
@@ -34,7 +35,9 @@ export function PositionsSection({
 }: PositionsSectionProps) {
   const { t } = useTranslation()
   const nonEmpty = (holdings ?? []).filter(
-    (state) => state.holdings.length > 0 || Number(state.cash) !== 0,
+    (state) =>
+      state.holdings.length > 0 ||
+      (countsCash(accounts, state.account_id) && Number(state.cash) !== 0),
   )
 
   return (
@@ -56,10 +59,14 @@ export function PositionsSection({
                 {accountName(accounts, state.account_id)}
               </h3>
               <p className="text-sm text-sf-text-muted">
-                {t('holdings.positions.cashValue', {
-                  cash: formatMoney(state.cash, state.currency),
-                  realized: formatMoney(state.realized, state.currency),
-                })}
+                {countsCash(accounts, state.account_id)
+                  ? t('holdings.positions.cashValue', {
+                      cash: formatMoney(state.cash, state.currency),
+                      realized: formatMoney(state.realized, state.currency),
+                    })
+                  : t('holdings.positions.realizedValue', {
+                      realized: formatMoney(state.realized, state.currency),
+                    })}
               </p>
             </div>
             {state.holdings.length === 0 ? (

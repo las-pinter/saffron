@@ -19,6 +19,7 @@ pub(crate) fn engine_accounts(accounts: &[db_accounts::Account]) -> Vec<engine::
             id: account.id,
             kind: account.kind,
             currency: account.currency.clone(),
+            tracks_cash: account.tracks_cash,
         })
         .collect()
 }

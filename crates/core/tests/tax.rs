@@ -25,6 +25,7 @@ fn account(id: i64, kind: AccountKind) -> Account {
         id,
         kind,
         currency: EUR.to_owned(),
+        tracks_cash: true,
     }
 }
 

@@ -64,8 +64,22 @@ build:
     {{web}} build
     cargo build --release --locked
 
+# Delete the Rust build folder once it passes `limit` GiB. Cargo never removes old
+# build files, so it grows until the disk is full; the next build starts cold.
+trim-target limit="40":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ ! -d target ]; then exit 0; fi
+    # A build running beside this may remove files mid-count; du then exits 1, and
+    # prints nothing when the whole folder went.
+    size=$({ du -s --block-size=1G target 2>/dev/null || true; } | cut -f1)
+    if [ "${size:-0}" -gt "{{limit}}" ]; then
+      echo "target/ holds ${size} GiB, over {{limit}}: cleaning"
+      cargo clean
+    fi
+
 # The full gate. CI runs exactly this; run it before every push.
-gate: fmt-check typecheck lint test test-e2e deny build
+gate: trim-target fmt-check typecheck lint test test-e2e deny build
 
 # Wait for the GitHub Actions run of a commit and follow it to the end; exits
 # non-zero when the run fails. Without `workflow` it follows the newest run of

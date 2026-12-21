@@ -41,7 +41,7 @@ bearer token alone.
 
 ## Overview
 
-The overview shows the portfolio's net worth, today's change, its TWR and XIRR
+The overview shows the portfolio value, today's change, its TWR and XIRR
 over the chosen range, the gap to the benchmark, the indexed chart, the holdings
 table, the allocation against your targets, and the exposure map. Every figure
 carries an info button with a plain-language explanation of what it is and how
@@ -52,13 +52,45 @@ The range picker (YTD, 1M, 3M, 1Y, all) sets the window for TWR, XIRR, the
 benchmark gap, and the chart; today's change always compares the latest close
 with the previous one.
 
-A deposit, a withdrawal, and units moved in or out of the portfolio are
-external money, never investment return: TWR removes them from the period's
-growth and XIRR takes them as dated cash flows. An unpaired transfer in counts
-at the price its row states; an unpaired transfer out counts at the day's
-close, the value the portfolio stopped holding. A transfer out paired with a
-transfer in of the same instrument and quantity on the same day stays inside
-the book and is no flow at all.
+The portfolio value is what the holdings are worth. An account's cash counts in
+it only when the account is set to count its cash: the setting is off for a new
+account, so a buy recorded without the deposit that paid for it adds the
+holding's value instead of overdrawing the cash. A savings or cash account holds
+nothing but cash and always counts it. Turning the setting on or off recomputes
+the account's whole history.
+
+The setting starts off for an account that existed before it, too. After the
+upgrade, an account whose deposits are recorded leaves its cash out of the
+value, and its returns move by its buys and sales, until its "Count this
+account's cash in the portfolio value" switch on the Holdings page is turned
+on.
+
+Money put in or taken out is external, never investment return: TWR removes it
+from the period's growth and XIRR takes it as dated cash flows. Where an
+account's cash counts, money moves by deposit and withdrawal; its trades and
+income only move value between its cash and its holdings. Where it does not, a
+buy is money put in (its cost with the fee), a sale money taken out (its
+proceeds after the fee), a dividend or interest is paid out as return, and a
+standalone fee is money put in that the value never receives, so it lowers the
+return; its deposits and withdrawals change nothing. A sale's proceeds therefore
+leave the value until a new buy is recorded. The equity savings tax reads an
+account's deposits and cash whatever the setting says.
+
+An unpaired transfer in counts at the price its row states; an unpaired
+transfer out counts at the day's close, the value the portfolio stopped
+holding. A transfer out paired with a transfer in of the same instrument and
+quantity on the same day stays inside the book and is no flow at all.
+
+An owner or editor changes the setting on the Holdings page or through the
+API; the change is audited. A savings or cash account refuses
+`"tracks_cash": false` with 400 `cash_always_counts`, and a request with
+neither a name nor the setting answers 400 `nothing_to_change`:
+
+```sh
+curl -X PATCH http://localhost:8640/api/portfolios/1/accounts/3 \
+  -H 'Content-Type: application/json' -b cookies.txt \
+  -d '{"tracks_cash": true}'
+```
 
 ## Prices and exchange rates
 

@@ -20,11 +20,11 @@ browser; they need no build step and no runtime.
 
 | Page | File | Shows |
 |------|------|-------|
-| Overview | [`mockups/overview.html`](mockups/overview.html) | Net worth and chart vs benchmark, items that need attention, holdings table, allocation vs target, AI digest preview, tax card, news |
+| Overview | [`mockups/overview.html`](mockups/overview.html) | Portfolio value and chart vs benchmark, items that need attention, holdings table, allocation vs target, AI digest preview, tax card, news |
 | Holding detail | [`mockups/holding.html`](mockups/holding.html) | Price chart with buy markers, purchase lots (FIFO), position stats, AI view card, earlier AI calls with outcomes, news with impact, alert rules |
 | AI desk | [`mockups/ai-desk.html`](mockups/ai-desk.html) | Daily digest, open AI calls, track record and confidence calibration, AI spend vs monthly cap, question box, connected MCP agents |
 | Discover | [`mockups/discover.html`](mockups/discover.html) | Daily scan of the investable universe, universe filter chips, ranked candidates, detail panel with portfolio-fit preview |
-| Phone overview | [`mockups/phone-overview.html`](mockups/phone-overview.html) | 390 × 844 phone layout: net worth, attention list, top holdings, bottom tab bar |
+| Phone overview | [`mockups/phone-overview.html`](mockups/phone-overview.html) | 390 × 844 phone layout: portfolio value, attention list, top holdings, bottom tab bar |
 
 All names, numbers, news, and AI calls in the mockups are sample data for
 layout only.
@@ -125,7 +125,7 @@ Rules:
 - **Headings and big numbers:** Inter Tight, 600, letter-spacing −0.02 em
   (−0.03 em at 40 px and above).
 - **All numbers:** `font-variant-numeric: tabular-nums`, so columns align.
-- **Scale:** page title 30–32 px; net worth 48 px (phone 40 px); card title
+- **Scale:** page title 30–32 px; portfolio value 48 px (phone 40 px); card title
   18 px; table text 14 px; captions 12 px.
 
 ## Number, date, and money format

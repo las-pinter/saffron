@@ -20,7 +20,7 @@ import { RiskSection } from './RiskSection'
 import { ScanSection } from './ScanSection'
 import { StressSection } from './StressSection'
 import { Holdings } from './Holdings'
-import { NetWorth } from './NetWorth'
+import { PortfolioValue } from './PortfolioValue'
 import { RangePicker } from '@/components/RangePicker'
 import { useOverview } from './useOverview'
 
@@ -170,6 +170,8 @@ function OverviewView({ portfolio }: ViewProps) {
     }
   }
 
+  const readKey = `${portfolio.id.toString()}-${overview.version.toString()}`
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -208,27 +210,17 @@ function OverviewView({ portfolio }: ViewProps) {
       ) : null}
       {overview.error === null && overview.performance !== null && overview.positions !== null ? (
         <>
-          <NetWorth performance={overview.performance} positions={overview.positions} />
+          <PortfolioValue performance={overview.performance} positions={overview.positions} />
           <AttentionList portfolioId={portfolio.id} />
           <Holdings positions={overview.positions} accounts={overview.accounts} />
           <FormulasSection portfolio={portfolio} scope="portfolio" />
           <Allocation performance={overview.performance} />
-          <ExposureSection
-            key={`${portfolio.id.toString()}-${overview.version.toString()}`}
-            portfolioId={portfolio.id}
-          />
-          <RiskSection
-            key={`${portfolio.id.toString()}-${overview.version.toString()}`}
-            portfolioId={portfolio.id}
-          />
-          <ReviewSection
-            key={`${portfolio.id.toString()}-${overview.version.toString()}`}
-            portfolioId={portfolio.id}
-          />
-          <StressSection
-            key={`${portfolio.id.toString()}-${overview.version.toString()}`}
-            portfolioId={portfolio.id}
-          />
+          {/* A new key re-reads a section after each finished page read. Siblings
+              need keys of their own: a shared key leaves the old copies mounted. */}
+          <ExposureSection key={`exposure-${readKey}`} portfolioId={portfolio.id} />
+          <RiskSection key={`risk-${readKey}`} portfolioId={portfolio.id} />
+          <ReviewSection key={`review-${readKey}`} portfolioId={portfolio.id} />
+          <StressSection key={`stress-${readKey}`} portfolioId={portfolio.id} />
           <ScanSection portfolio={portfolio} canWrite={portfolio.role !== 'viewer'} />
           <Gaps performance={overview.performance} positions={overview.positions} />
         </>

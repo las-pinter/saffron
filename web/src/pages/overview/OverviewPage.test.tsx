@@ -29,7 +29,7 @@ describe('OverviewPage', () => {
     renderApp('/')
 
     // The view remounts once the portfolio arrives, so read the heading after it settles.
-    const worth = within(await screen.findByRole('region', { name: 'Net worth' }))
+    const worth = within(await screen.findByRole('region', { name: 'Portfolio value' }))
     expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument()
     expect(await worth.findByText(formatMoney(POSITIONS.total, 'EUR'))).toBeInTheDocument()
     expect(
@@ -312,19 +312,21 @@ describe('OverviewPage', () => {
     expect(stress.getByText(formatMoney('-700', 'EUR'))).toBeInTheDocument()
   })
 
-  it('warns when the cash behind the net worth is overdrawn', async () => {
+  it('warns when the counted cash behind the portfolio value is overdrawn', async () => {
     const positions = { ...POSITIONS, total: '-50', cash_value: '-650' }
     fakeApi({ ...report(), 'GET /portfolios/7/positions': { body: positions } })
     renderApp('/')
 
-    const worth = within(await screen.findByRole('region', { name: 'Net worth' }))
+    const worth = within(await screen.findByRole('region', { name: 'Portfolio value' }))
     expect(
       await worth.findByText(
         `Holdings ${formatMoney('600', 'EUR')} · Cash ${formatMoney('-650', 'EUR')}`,
       ),
     ).toBeInTheDocument()
     expect(
-      worth.getByText('Cash is overdrawn. Record the deposits that funded these purchases.'),
+      worth.getByText(
+        'Counted cash is overdrawn. Record the deposits that funded these purchases, or stop counting the cash of that account on the Holdings page.',
+      ),
     ).toBeInTheDocument()
   })
 
@@ -337,7 +339,7 @@ describe('OverviewPage', () => {
     expect(
       await holdings.findByText(literal(formatMoney(row.day_change_value ?? '0', 'EUR'))),
     ).toBeInTheDocument()
-    const worth = within(screen.getByRole('region', { name: 'Net worth' }))
+    const worth = within(screen.getByRole('region', { name: 'Portfolio value' }))
     expect(worth.getByText('Portfolio')).toBeInTheDocument()
     expect(worth.getByText('Benchmark')).toBeInTheDocument()
   })
@@ -362,7 +364,7 @@ describe('OverviewPage', () => {
       {
         scope: holdings,
         button: 'About Weight',
-        text: "The holding's share of the portfolio's net worth. When the net value is smaller than the holdings' value, its share of the holdings' value instead.",
+        text: "The holding's share of the portfolio value. When counted cash is overdrawn, so the value is smaller than the holdings' value, its share of the holdings' value instead.",
       },
       {
         scope: allocation,
@@ -437,27 +439,45 @@ describe('OverviewPage', () => {
     expect(asked?.query).toBe(rangeQuery('3M'))
   })
 
-  it('explains each net worth figure on demand', async () => {
+  it('keeps one of each section after the range changes', async () => {
     fakeApi(report())
     renderApp('/')
-    const worth = within(await screen.findByRole('region', { name: 'Net worth' }))
+    const sections = ['Exposure', 'Risk', 'Weekly review', 'Stress tests']
+    for (const name of sections) {
+      expect(await screen.findByRole('region', { name })).toBeInTheDocument()
+    }
+
+    for (const range of ['3M', '1Y', 'YTD']) {
+      await userEvent.click(screen.getByRole('button', { name: range }))
+      await screen.findByRole('region', { name: 'Portfolio value' })
+    }
+
+    for (const name of sections) {
+      expect(await screen.findAllByRole('region', { name })).toHaveLength(1)
+    }
+  })
+
+  it('explains each portfolio value figure on demand', async () => {
+    fakeApi(report())
+    renderApp('/')
+    const worth = within(await screen.findByRole('region', { name: 'Portfolio value' }))
 
     const explanations: Array<[string, string]> = [
       [
-        'About Net worth',
-        'Everything the portfolio holds at the latest close, in its own currency. Cash and savings count; a holding with no price counts as zero.',
+        'About Portfolio value',
+        "What the holdings are worth at the latest close, in the portfolio's currency. Savings and cash accounts count, and so does the cash of an account set to count it; a holding with no price counts as zero.",
       ],
       [
         "About Today's change",
-        'How much the net worth moved since the previous close, in money and in percent.',
+        'How much the portfolio value moved since the previous close, in money and in percent.',
       ],
       [
         'About TWR, range',
-        'Time-weighted return over the selected range. It removes deposits, withdrawals, and units transferred in or out of the portfolio, so it measures how the investments did, not the timing of money.',
+        "Time-weighted return over the selected range. It removes money put in and taken out, so it measures how the investments did, not the timing of money. Money moves by deposit and withdrawal where an account's cash counts, by buy and sale where it does not, and by units transferred in or out.",
       ],
       [
         'About XIRR, range',
-        'Money-weighted annual return over the selected range. It counts when money went in and out, including units transferred in or out, so a well-timed deposit lifts it.',
+        "Money-weighted annual return over the selected range. It counts when money went in and out: deposits and withdrawals where an account's cash counts, buys and sales where it does not, and units transferred in or out. A well-timed buy lifts it.",
       ],
       [
         'About vs benchmark',
@@ -487,7 +507,7 @@ describe('OverviewPage', () => {
     renderApp('/')
 
     expect(await screen.findByText('the report is unavailable')).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Net worth' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Portfolio value' })).toBeNull()
     expect(screen.queryByText('Loading…')).toBeNull()
   })
 
@@ -500,7 +520,7 @@ describe('OverviewPage', () => {
     })
     renderApp('/')
 
-    const worth = within(await screen.findByRole('region', { name: 'Net worth' }))
+    const worth = within(await screen.findByRole('region', { name: 'Portfolio value' }))
     expect(
       await worth.findByText(
         new RegExp(`▲ .*${formatMoney(PERFORMANCE.day_change_value ?? '0', 'EUR')} today`),
@@ -622,14 +642,14 @@ describe('OverviewPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Refresh prices' }))
 
     expect(await screen.findByText('the providers are down')).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Net worth' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Portfolio value' })).toBeInTheDocument()
   })
 
   it('does not offer the price refresh to a member', async () => {
     fakeApi({ ...report(), 'GET /auth/state': signedIn(BOB) })
     renderApp('/')
 
-    await screen.findByRole('region', { name: 'Net worth' })
+    await screen.findByRole('region', { name: 'Portfolio value' })
     expect(screen.queryByRole('button', { name: 'Refresh prices' })).toBeNull()
   })
 })

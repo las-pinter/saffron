@@ -31,6 +31,7 @@ fn account(id: i64, currency: &str) -> Account {
         id,
         kind: AccountKind::BookEntry,
         currency: currency.to_owned(),
+        tracks_cash: true,
     }
 }
 

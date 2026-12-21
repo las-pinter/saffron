@@ -103,7 +103,7 @@ pub(crate) async fn fixture_against(base: &str, seen: Seen, replies: Replies) ->
         &app,
         &cookie,
         &id,
-        json!({ "name": "Book", "kind": "book_entry", "currency": "EUR" }),
+        json!({ "name": "Book", "kind": "book_entry", "currency": "EUR", "tracks_cash": true }),
     )
     .await;
     let nokia = listed(

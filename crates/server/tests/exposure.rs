@@ -175,7 +175,7 @@ async fn a_stock_and_two_funds_give_hand_computed_weights() {
         &market.app,
         &market.admin,
         &portfolio,
-        json!({ "name": "Book", "kind": "book_entry" }),
+        json!({ "name": "Book", "kind": "book_entry", "tracks_cash": true }),
     )
     .await;
     book_steps::record(
@@ -269,7 +269,7 @@ async fn cash_counts_as_its_own_asset_class_in_the_base_currency() {
         &market.app,
         &market.admin,
         &portfolio,
-        json!({ "name": "Book", "kind": "book_entry" }),
+        json!({ "name": "Book", "kind": "book_entry", "tracks_cash": true }),
     )
     .await;
     book_steps::record(
@@ -299,7 +299,7 @@ async fn cash_without_a_rate_is_named_and_left_out() {
         &market.app,
         &market.admin,
         &portfolio,
-        json!({ "name": "Dollar book", "kind": "book_entry", "currency": "USD" }),
+        json!({ "name": "Dollar book", "kind": "book_entry", "currency": "USD", "tracks_cash": true }),
     )
     .await;
     book_steps::record(
